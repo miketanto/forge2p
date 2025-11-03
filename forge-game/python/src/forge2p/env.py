@@ -83,6 +83,13 @@ else:
                     raise ValueError(f"Unknown card id {card_id}")
                 controller = self.game.priority_player
                 self.game.action.play_land(card, controller)
+            elif action.startswith("discard:"):
+                card_id = int(action.split(":", 1)[1])
+                card = self.game.find_card(card_id)
+                if card is None:
+                    raise ValueError(f"Unknown card id {card_id}")
+                controller = self.game.priority_player
+                self.game.action.discard_card(card, controller)
             elif action.startswith("tap-land:"):
                 card_id = int(action.split(":", 1)[1])
                 card = self.game.find_card(card_id)

@@ -125,6 +125,15 @@ class GameAction:
         self._game._register_action(controller.player_id)
         self._game.state_based_actions.check()
 
+    def discard_card(self, card: Card, controller: Player) -> None:
+        hand = controller.zone(ZoneType.HAND)
+        if card not in hand.cards:
+            raise ValueError("Card must be in hand to discard")
+        destination = controller.zone(ZoneType.GRAVEYARD)
+        self.change_zone(card, destination, cause="discard")
+        self._game._register_action(controller.player_id)
+        self._game.state_based_actions.check()
+
     def tap_for_mana(self, card: Card, controller: Player) -> None:
         if card.zone is None or card.zone.zone_type != ZoneType.BATTLEFIELD:
             raise ValueError("Card must be on the battlefield to tap for mana")

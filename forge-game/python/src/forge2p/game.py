@@ -250,6 +250,13 @@ class Game:
         battlefield = priority_player.zone(ZoneType.BATTLEFIELD)
         phase = self.phase_handler.current_phase
 
+        if (
+            phase == PhaseType.CLEANUP
+            and priority_player.player_id == self._active_player_id
+            and len(hand) > self.rules.max_hand_size
+        ):
+            return [f"discard:{card.card_id}" for card in hand]
+
         if phase in {PhaseType.MAIN_PRECOMBAT, PhaseType.MAIN_POSTCOMBAT} and (
             priority_player.player_id == self._active_player_id
         ):
@@ -419,7 +426,7 @@ class Game:
         if not groups or not blockers:
             return actions
 
-        max_blockers_per_attacker = min(2, len(blockers))
+        max_blockers_per_attacker = min(5, len(blockers))
 
         def backtrack(idx: int, available: List[Card], assignment: Dict[int, List[Card]]) -> None:
             if idx == len(groups):

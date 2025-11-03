@@ -20,7 +20,10 @@ from forge2p.rl_self_play import (
 def _load_policy(path: str, obs_dim: int, action_dim: int) -> SimpleSelfPlayPolicy:
     policy = SimpleSelfPlayPolicy(obs_dim, action_dim).to(DEVICE)
     state = torch.load(path, map_location=DEVICE)
-    policy.load_state_dict(state)
+    if isinstance(state, dict) and "policy_state" in state:
+        policy.load_state_dict(state["policy_state"])
+    else:
+        policy.load_state_dict(state)
     policy.eval()
     return policy
 
@@ -46,16 +49,11 @@ def evaluate_policy(policy_path: str, episodes: int, seed: int, deterministic: b
             legal_actions = list(info["legal_actions"])
             obs_tensor = extract_features(observation).to(DEVICE)
             with torch.no_grad():
-                action_embeddings = torch.stack(
-                    [encode_action(action) for action in legal_actions]
-                ).to(obs_tensor.device)
-                logits = policy.forward(obs_tensor, action_embeddings)
-                if deterministic:
-                    idx = torch.argmax(logits)
-                else:
-                    probs = torch.softmax(logits, dim=0)
-                    idx = torch.distributions.Categorical(probs).sample()
-                action = legal_actions[int(idx.item())]
+                action, _ = policy.select_action(
+                    obs_tensor,
+                    legal_actions,
+                    deterministic=deterministic,
+                )
             observation, reward, terminated, truncated, info = env.step(action)
             done = terminated or truncated
         if env.game.winner == env.game.players[0].player_id:

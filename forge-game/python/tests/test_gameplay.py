@@ -317,6 +317,42 @@ def test_mana_pool_clears_between_phases():
     assert player.mana_pool.as_dict() == {}
 
 
+def test_cleanup_forces_discard_to_hand_size():
+    game = build_game()
+    active = game.active_player
+    extras = [
+        Card(
+            card_id=4700 + idx,
+            name=f"Extra {idx}",
+            owner_id=active.player_id,
+            mana_cost="1",
+        )
+        for idx in range(2)
+    ]
+    for card in extras:
+        active.zone(ZoneType.HAND).add(card)
+
+    advance_to_phase(game, PhaseType.CLEANUP)
+
+    actions = game.legal_actions()
+    assert all(action.startswith("discard:") for action in actions)
+    assert len(actions) == len(active.zone(ZoneType.HAND))
+
+    game.action.discard_card(extras[0], active)
+    actions_after_first = game.legal_actions()
+    if len(active.zone(ZoneType.HAND)) > game.rules.max_hand_size:
+        assert all(action.startswith("discard:") for action in actions_after_first)
+
+    game.action.discard_card(extras[1], active)
+    while len(active.zone(ZoneType.HAND)) > game.rules.max_hand_size:
+        card_to_discard = active.zone(ZoneType.HAND).cards[0]
+        game.action.discard_card(card_to_discard, active)
+
+    actions_after_second = game.legal_actions()
+    assert "pass" in actions_after_second
+    assert all(not action.startswith("discard:") for action in actions_after_second)
+
+
 def test_tap_land_omitted_when_no_mana_sink():
     game = build_game()
     advance_to_phase(game, PhaseType.MAIN_PRECOMBAT)

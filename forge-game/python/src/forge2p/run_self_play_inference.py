@@ -50,6 +50,9 @@ def _describe_action(game, action: str) -> str:
     if action.startswith("tap-land:"):
         card_id = int(action.split(":", 1)[1])
         return f"Tap {_card_label(game, card_id)} for mana"
+    if action.startswith("discard:"):
+        card_id = int(action.split(":", 1)[1])
+        return f"Discard {_card_label(game, card_id)}"
     if action.startswith("cast:"):
         payload = action.split(":", 1)[1]
         card_segment = payload.split("->", 1)[0]
@@ -97,20 +100,17 @@ def _choose_action(
     deterministic: bool,
 ) -> str:
     with torch.no_grad():
-        action_embeddings = torch.stack([encode_action(act) for act in legal_actions]).to(obs_tensor.device)
-        logits = policy.forward(obs_tensor, action_embeddings)
-        if deterministic:
-            idx = torch.argmax(logits)
-        else:
-            probs = torch.softmax(logits, dim=0)
-            idx = torch.distributions.Categorical(probs).sample()
-        return legal_actions[int(idx.item())]
+        action, _ = policy.select_action(obs_tensor, legal_actions, deterministic=deterministic)
+        return action
 
 
 def _load_policy(path: str, obs_dim: int, action_dim: int) -> SimpleSelfPlayPolicy:
     policy = SimpleSelfPlayPolicy(obs_dim, action_dim).to(DEVICE)
     state = torch.load(path, map_location=DEVICE)
-    policy.load_state_dict(state)
+    if isinstance(state, dict) and "policy_state" in state:
+        policy.load_state_dict(state["policy_state"])
+    else:
+        policy.load_state_dict(state)
     policy.eval()
     return policy
 

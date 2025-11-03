@@ -13,3 +13,4 @@ class GameRules:
     starting_hand_size: int = 7
     mulligans_allowed: int = 1
     lands_per_turn: int = 1
+    max_hand_size: int = 7

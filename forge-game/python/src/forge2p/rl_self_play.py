@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import argparse
 import math
+import os
 import random
-from dataclasses import dataclass
-from typing import Iterable, List, Sequence, Tuple
+from dataclasses import dataclass, asdict
+from typing import Iterable, List, Optional, Sequence, Tuple
 
 import torch
 from torch import Tensor, nn
@@ -33,13 +35,27 @@ class SelfPlayConfig:
     seed: int = 7
     checkpoint_interval: int = 300
     evaluation_games: int = 10
+    resume_from: Optional[str] = None
 
 
 def _build_player(player_id: int, name: str, base_card_id: int) -> Player:
     player = Player(player_id=player_id, name=name)
     player.ensure_zones()
     library = player.zone(ZoneType.LIBRARY)
-    for offset in range(40):
+    deck_size = 40
+    land_count = 15
+    offset = 0
+    for _ in range(land_count):
+        land = Card(
+            card_id=base_card_id + offset,
+            name=f"Training Land {player_id}-{offset}",
+            owner_id=player_id,
+            types=("Land",),
+            mana_production="R",
+        )
+        library.add(land)
+        offset += 1
+    for _ in range(deck_size - land_count):
         filler = Card(
             card_id=base_card_id + offset,
             name=f"Filler {player_id}-{offset}",
@@ -50,6 +66,7 @@ def _build_player(player_id: int, name: str, base_card_id: int) -> Player:
             toughness=2,
         )
         library.add(filler)
+        offset += 1
     return player
 
 
@@ -197,7 +214,7 @@ def extract_features(observation: dict) -> Tensor:
     return features
 
 
-ACTION_TYPES = ("play-land", "tap-land", "cast", "attack", "block", "pass")
+ACTION_TYPES = ("play-land", "tap-land", "cast", "attack", "block", "discard", "pass")
 
 
 def encode_action(action: str) -> Tensor:
@@ -248,13 +265,36 @@ class SimpleSelfPlayPolicy(nn.Module):
         logits = self.scorer(torch.cat([obs_expanded, act_emb], dim=-1)).squeeze(-1)
         return logits
 
-    def select_action(self, obs: Tensor, legal_actions: Sequence[str]) -> Tuple[str, Tensor]:
+    def select_action(
+        self, obs: Tensor, legal_actions: Sequence[str], deterministic: bool = False
+    ) -> Tuple[str, Tensor]:
         action_feats = torch.stack([encode_action(action) for action in legal_actions]).to(obs.device)
         logits = self.forward(obs, action_feats)
-        probs = torch.softmax(logits, dim=0)
-        distribution = Categorical(probs)
-        idx = distribution.sample()
-        return legal_actions[int(idx.item())], distribution.log_prob(idx)
+        if deterministic:
+            idx = torch.argmax(logits)
+            log_probs = torch.log_softmax(logits, dim=0)
+            log_prob = log_probs[idx]
+        else:
+            probs = torch.softmax(logits, dim=0)
+            distribution = Categorical(probs)
+            idx = distribution.sample()
+            log_prob = distribution.log_prob(idx)
+        return legal_actions[int(idx.item())], log_prob
+
+
+def _load_policy_state(
+    path: str,
+    policy: SimpleSelfPlayPolicy,
+    optimizer: Optional[torch.optim.Optimizer] = None,
+) -> int:
+    state = torch.load(path, map_location=DEVICE)
+    if isinstance(state, dict) and "policy_state" in state:
+        policy.load_state_dict(state["policy_state"])
+        if optimizer is not None and "optimizer_state" in state:
+            optimizer.load_state_dict(state["optimizer_state"])
+        return int(state.get("episode", 0))
+    policy.load_state_dict(state)
+    return 0
 
 
 def run_episode(env: SelfPlayEnv, policy: SimpleSelfPlayPolicy) -> Tuple[List[Tensor], List[int]]:
@@ -329,10 +369,31 @@ def train_self_play(config: SelfPlayConfig | None = None) -> None:
     policy = SimpleSelfPlayPolicy(obs_dim, action_dim).to(DEVICE)
     optimizer = torch.optim.Adam(policy.parameters(), lr=cfg.learning_rate)
 
-    win_rates: List[float] = []
+    start_episode = 0
     previous_checkpoint_path: str | None = None
+    if cfg.resume_from:
+        resume_path = cfg.resume_from
+        if not os.path.exists(resume_path):
+            raise FileNotFoundError(f"Checkpoint {resume_path} does not exist")
+        start_episode = _load_policy_state(resume_path, policy, optimizer)
+        previous_checkpoint_path = resume_path
+        print(f"Resuming from {resume_path} (episode {start_episode})")
+
+    if start_episode >= cfg.episodes:
+        print("Resume episode meets or exceeds configured total episodes; no training performed.")
+        checkpoint = {
+            "episode": start_episode,
+            "policy_state": policy.state_dict(),
+            "optimizer_state": optimizer.state_dict(),
+            "config": asdict(cfg),
+        }
+        torch.save(checkpoint, "self_play_policy.pt")
+        env.close()
+        return
+
+    win_rates: List[float] = []
     checkpoint_interval = max(1, cfg.checkpoint_interval)
-    for episode in range(1, cfg.episodes + 1):
+    for episode in range(start_episode + 1, cfg.episodes + 1):
         log_probs, actors = run_episode(env, policy)
         winner = env.game.winner or env.game.priority_player.player_id
         loss_value = reinforce_update(log_probs, actors, winner, optimizer)
@@ -344,7 +405,13 @@ def train_self_play(config: SelfPlayConfig | None = None) -> None:
 
         if episode % checkpoint_interval == 0 or episode == cfg.episodes:
             checkpoint_path = f"self_play_policy_ep{episode:04d}.pt"
-            torch.save(policy.state_dict(), checkpoint_path)
+            checkpoint_payload = {
+                "episode": episode,
+                "policy_state": policy.state_dict(),
+                "optimizer_state": optimizer.state_dict(),
+                "config": asdict(cfg),
+            }
+            torch.save(checkpoint_payload, checkpoint_path)
             print(f"Checkpoint saved to {checkpoint_path}")
             if previous_checkpoint_path is not None and cfg.evaluation_games > 0:
                 py_state = random.getstate()
@@ -352,10 +419,10 @@ def train_self_play(config: SelfPlayConfig | None = None) -> None:
                 cuda_states = torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None
 
                 current_eval = SimpleSelfPlayPolicy(obs_dim, action_dim).to(DEVICE)
-                current_eval.load_state_dict(torch.load(checkpoint_path, map_location=DEVICE))
+                _load_policy_state(checkpoint_path, current_eval)
                 current_eval.eval()
                 previous_eval = SimpleSelfPlayPolicy(obs_dim, action_dim).to(DEVICE)
-                previous_eval.load_state_dict(torch.load(previous_checkpoint_path, map_location=DEVICE))
+                _load_policy_state(previous_checkpoint_path, previous_eval)
                 previous_eval.eval()
                 eval_seed = cfg.seed + episode * 13
                 head_to_head = evaluate_head_to_head(
@@ -374,10 +441,54 @@ def train_self_play(config: SelfPlayConfig | None = None) -> None:
                 if cuda_states is not None:
                     torch.cuda.set_rng_state_all(cuda_states)
             previous_checkpoint_path = checkpoint_path
-
-    torch.save(policy.state_dict(), "self_play_policy.pt")
+    final_payload = {
+        "episode": cfg.episodes,
+        "policy_state": policy.state_dict(),
+        "optimizer_state": optimizer.state_dict(),
+        "config": asdict(cfg),
+    }
+    torch.save(final_payload, "self_play_policy.pt")
     print("Training complete. Policy parameters saved to self_play_policy.pt")
+    env.close()
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Train the Forge 2P self-play policy.")
+    parser.add_argument("--episodes", type=int, default=SelfPlayConfig.episodes, help="Total episodes to train.")
+    parser.add_argument(
+        "--learning-rate", type=float, default=SelfPlayConfig.learning_rate, help="Optimizer learning rate."
+    )
+    parser.add_argument("--seed", type=int, default=SelfPlayConfig.seed, help="Base random seed.")
+    parser.add_argument(
+        "--checkpoint-interval",
+        type=int,
+        default=SelfPlayConfig.checkpoint_interval,
+        help="Episodes between checkpoint saves.",
+    )
+    parser.add_argument(
+        "--evaluation-games",
+        type=int,
+        default=SelfPlayConfig.evaluation_games,
+        help="Number of games for checkpoint head-to-head evaluation.",
+    )
+    parser.add_argument(
+        "--resume-from",
+        type=str,
+        default=None,
+        help="Path to a checkpoint to resume from.",
+    )
+    args = parser.parse_args()
+
+    config = SelfPlayConfig(
+        episodes=args.episodes,
+        learning_rate=args.learning_rate,
+        seed=args.seed,
+        checkpoint_interval=args.checkpoint_interval,
+        evaluation_games=args.evaluation_games,
+        resume_from=args.resume_from,
+    )
+    train_self_play(config)
 
 
 if __name__ == "__main__":
-    train_self_play()
+    main()
