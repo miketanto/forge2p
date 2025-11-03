@@ -1,0 +1,254 @@
+"""Game action helper methods."""
+
+from __future__ import annotations
+
+from typing import Dict, Iterable, List, Optional, TYPE_CHECKING
+
+from .card import Card
+from .combat import CombatState
+from .events import Event, EventType
+from .mana import ManaCost
+from .player import Player
+from .replacement import ReplacementHandler
+from .trigger import TriggerHandler
+from .zone import MagicStack, Zone, ZoneType
+
+if TYPE_CHECKING:  # pragma: no cover - typing helper
+    from .game import Game
+
+
+class GameAction:
+    """Encapsulates commonly invoked state mutations."""
+
+    def __init__(
+        self,
+        game: "Game",
+        stack: MagicStack,
+        replacement_handler: ReplacementHandler,
+        trigger_handler: TriggerHandler,
+        combat_state: CombatState,
+    ) -> None:
+        self._game = game
+        self.stack = stack
+        self.replacement_handler = replacement_handler
+        self.trigger_handler = trigger_handler
+        self.combat_state = combat_state
+        self._pending_targets: Dict[int, object] = {}
+
+    # ------------------------------------------------------------------
+    # Zone Changes
+
+    def change_zone(self, card: Card, destination: Zone, *, cause: Optional[str] = None) -> Card:
+        previous_zone = card.zone
+        card.move_to(destination)
+        event = Event(
+            EventType.CARD_MOVED,
+            {
+                "card_id": card.card_id,
+                "from": previous_zone.zone_type.name if previous_zone else None,
+                "to": destination.zone_type.name,
+                "cause": cause,
+            },
+        )
+        final_event = self.replacement_handler.apply(event)
+        self.trigger_handler.dispatch(final_event)
+        return card
+
+    def draw_cards(self, player: Player, count: int = 1) -> List[Card]:
+        drawn = player.draw(count)
+        for card in drawn:
+            self.trigger_handler.dispatch(
+                Event(
+                    EventType.CARD_MOVED,
+                    {
+                        "card_id": card.card_id,
+                        "from": ZoneType.LIBRARY.name,
+                        "to": ZoneType.HAND.name,
+                        "cause": "draw",
+                    },
+                )
+            )
+        if len(drawn) < count:
+            opponents = self._game.opponents(player.player_id)
+            if opponents:
+                self._game.finish(opponents[0].player_id)
+            else:
+                self._game.finish(player.player_id)
+        self._game.state_based_actions.check()
+        return drawn
+
+    # ------------------------------------------------------------------
+    # Casting & Resolving
+
+    def cast_spell(self, card: Card, controller: Player, target: Optional[object] = None) -> None:
+        hand = controller.zone(ZoneType.HAND)
+        if card not in hand.cards:
+            raise ValueError("Spell must be in hand to cast")
+
+        self._pending_targets.pop(card.card_id, None)
+        valid_targets = self._game.valid_targets(card)
+        if card.target_types:
+            if target is None:
+                raise ValueError(f"{card.name} requires a target")
+            if target not in valid_targets:
+                raise ValueError("Invalid target for spell")
+            self._pending_targets[card.card_id] = target
+        elif target is not None:
+            raise ValueError("Spell does not accept a target")
+
+        cost = ManaCost.parse(card.mana_cost)
+        if not controller.pay_cost(cost):
+            if not self._auto_pay_cost(controller, cost):
+                raise ValueError(f"Player {controller.player_id} cannot pay cost {cost} for {card.name}")
+            if not controller.pay_cost(cost):
+                raise ValueError(f"Player {controller.player_id} cannot pay cost {cost} for {card.name}")
+
+        card.controller_id = controller.player_id
+        self.change_zone(card, self._game.stack_zone, cause="cast")
+        self.trigger_handler.dispatch(
+            Event(EventType.CARD_CAST, {"card_id": card.card_id, "controller": controller.player_id})
+        )
+        self._game._register_action(controller.player_id)
+
+    def play_land(self, card: Card, controller: Player) -> None:
+        if not self._game.can_play_land():
+            raise ValueError("No available land plays this turn")
+        if not card.is_land():
+            raise ValueError("Card is not a land")
+        hand = controller.zone(ZoneType.HAND)
+        if card not in hand.cards:
+            raise ValueError("Land must be in hand to play")
+        card.controller_id = controller.player_id
+        self.change_zone(card, controller.zone(ZoneType.BATTLEFIELD), cause="play-land")
+        card.summoning_sick = False
+        self._game.register_land_play()
+        self._game._register_action(controller.player_id)
+        self._game.state_based_actions.check()
+
+    def tap_for_mana(self, card: Card, controller: Player) -> None:
+        if card.zone is None or card.zone.zone_type != ZoneType.BATTLEFIELD:
+            raise ValueError("Card must be on the battlefield to tap for mana")
+        if card.controller_id != controller.player_id:
+            raise ValueError("Cannot tap a card you do not control")
+        if card.tapped:
+            raise ValueError("Card is already tapped")
+        if not card.produces_mana():
+            raise ValueError("Card has no mana ability")
+        card.tap()
+        for symbol in card.mana_production or "":
+            controller.add_mana(symbol, 1)
+        self._game._register_action(controller.player_id)
+
+    def resolve_top_of_stack(self) -> Optional[Card]:
+        if len(self.stack) == 0:
+            return None
+        card = self.stack.pop()
+        destination: Zone
+        controller = self._game.player(card.controller_id or card.owner_id)
+        if card.is_creature():
+            destination = controller.zone(ZoneType.BATTLEFIELD)
+            card.summoning_sick = True
+            self.change_zone(card, destination, cause="resolve-permanent")
+        else:
+            target = self._pending_targets.pop(card.card_id, None)
+            self._resolve_spell_effect(card, target)
+            destination = controller.zone(ZoneType.GRAVEYARD)
+            self.change_zone(card, destination, cause="resolve-spell")
+        self._game.state_based_actions.check()
+        return card
+
+    # ------------------------------------------------------------------
+    # Combat Support
+
+    def declare_attackers(self, controller: Player, attackers: Iterable[Card]) -> None:
+        for attacker in attackers:
+            if attacker.controller_id != controller.player_id:
+                raise ValueError("Cannot attack with a card you do not control")
+            if not attacker.can_attack():
+                raise ValueError(f"{attacker.name} cannot attack")
+            attacker.tap()
+            self.combat_state.declare_attacker(attacker)
+        self._game._register_action(controller.player_id)
+
+    def declare_blocker(self, defender: Player, attacker_card: Card, blocker: Card) -> None:
+        if blocker.controller_id != defender.player_id:
+            raise ValueError("Blocker must be controlled by defending player")
+        if not blocker.can_block():
+            raise ValueError(f"{blocker.name} cannot block")
+        self.combat_state.declare_blocker(attacker_card.card_id, blocker)
+        self._game._register_action(defender.player_id)
+
+    def assign_combat_damage(self) -> None:
+        self.combat_state.assign_combat_damage()
+
+    def cleanup_combat(self) -> None:
+        fallen = self.combat_state.remove_dead()
+        for card in fallen:
+            owner = self._game.player(card.owner_id)
+            graveyard = owner.zone(ZoneType.GRAVEYARD)
+            self.change_zone(card, graveyard, cause="combat-lethal")
+        self._game.state_based_actions.check()
+
+    def _resolve_spell_effect(self, card: Card, target: Optional[object]) -> None:
+        if card.name == "Lightning Bolt":
+            if isinstance(target, Player):
+                target.lose_life(3)
+            elif isinstance(target, Card):
+                target.mark_damage(3)
+
+    def _auto_pay_cost(self, controller: Player, cost: ManaCost) -> bool:
+        pool_snapshot = dict(controller.mana_pool.as_dict())
+        colored_deficits: Dict[str, int] = {}
+        for symbol, amount in cost.colored.items():
+            sym = symbol.upper()
+            available = pool_snapshot.get(sym, 0)
+            if available >= amount:
+                pool_snapshot[sym] = available - amount
+            else:
+                colored_deficits[sym] = amount - available
+                pool_snapshot[sym] = 0
+
+        generic_needed = cost.generic
+        remaining_pool_generic = sum(pool_snapshot.values())
+        if remaining_pool_generic >= generic_needed:
+            generic_needed = 0
+        else:
+            generic_needed -= remaining_pool_generic
+
+        battlefield = controller.zone(ZoneType.BATTLEFIELD)
+        mana_units: List[tuple[Card, str]] = []
+        for card in battlefield:
+            if card.produces_mana() and not card.tapped:
+                for symbol in card.mana_production or "":
+                    mana_units.append((card, symbol.upper()))
+
+        tapped_cards: Dict[int, Card] = {}
+
+        def allocate_unit(match_symbol: str | None = None) -> bool:
+            for idx, (source_card, produced) in enumerate(mana_units):
+                if match_symbol is not None and produced != match_symbol:
+                    continue
+                mana_units.pop(idx)
+                tapped_cards[source_card.card_id] = source_card
+                return True
+            return False
+
+        for symbol, deficit in colored_deficits.items():
+            for _ in range(deficit):
+                if not allocate_unit(symbol):
+                    return False
+
+        if generic_needed > 0:
+            if len(mana_units) < generic_needed:
+                return False
+            for _ in range(generic_needed):
+                card, _ = mana_units.pop(0)
+                tapped_cards[card.card_id] = card
+
+        for card in tapped_cards.values():
+            card.tap()
+            for symbol in card.mana_production or "":
+                controller.add_mana(symbol, 1)
+
+        return True
+

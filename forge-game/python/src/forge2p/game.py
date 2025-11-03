@@ -1,0 +1,495 @@
+"""Core game orchestration."""
+
+from __future__ import annotations
+
+import random
+from dataclasses import dataclass, field
+from itertools import combinations
+from typing import Dict, Iterable, List, Optional, Sequence, Union
+
+from .action import GameAction
+from .card import Card
+from .combat import CombatState
+from .events import Event, EventType, PhaseChanged, TurnChanged
+from .mana import ManaCost, ManaPool
+from .phase import PhaseHandler, PhaseType
+from .player import Player
+from .replacement import ReplacementHandler
+from .rules import GameRules
+from .state_based import StateBasedActions
+from .static_effects import StaticEffects
+from .trigger import TriggerHandler
+from .zone import CostPaymentStack, MagicStack, ZoneType
+
+
+@dataclass
+class Game:
+    Target = Union[Card, Player]
+
+    """Minimal two-player game manager."""
+
+    players: Sequence[Player]
+    rules: GameRules = field(default_factory=GameRules)
+    random_seed: Optional[int] = None
+
+    def __post_init__(self) -> None:
+        if len(self.players) != 2:
+            raise ValueError("Minimal port currently supports exactly two players")
+
+        self._rng = random.Random(self.random_seed)
+        self._player_by_id: Dict[int, Player] = {p.player_id: p for p in self.players}
+        for player in self.players:
+            player.ensure_zones()
+            player.life = self.rules.starting_life
+
+        self.static_effects = StaticEffects()
+        self.trigger_handler = TriggerHandler()
+        self.replacement_handler = ReplacementHandler()
+        self.stack = MagicStack()
+        self.stack_zone = self.stack
+        self.cost_payment_stack = CostPaymentStack()
+        self.combat = CombatState()
+        self.state_based_actions = StateBasedActions(self)
+        self.action = GameAction(self, self.stack, self.replacement_handler, self.trigger_handler, self.combat)
+
+        starting_player_id = self.players[0].player_id
+        self.phase_handler = PhaseHandler(starting_player_id)
+        self._active_player_id = starting_player_id
+        self._started = False
+        self._pending_events: List[Event] = []
+        self._game_over = False
+        self._winner_id: Optional[int] = None
+        self._defending_player_id: Optional[int] = None
+        self._land_plays_remaining = self.rules.lands_per_turn
+        self._priority_passes = 0
+        self._priority_player_id = starting_player_id
+        self._untap_completed = False
+        self._set_priority(starting_player_id)
+
+    @property
+    def active_player(self) -> Player:
+        return self._player_by_id[self._active_player_id]
+
+    @property
+    def priority_player(self) -> Player:
+        return self.player(self._priority_player_id)
+
+    def opponents(self, player_id: int) -> List[Player]:
+        return [p for p in self.players if p.player_id != player_id]
+
+    def player(self, player_id: int) -> Player:
+        return self._player_by_id[player_id]
+
+    def valid_targets(self, card: Card) -> List[Target]:
+        if not card.target_types:
+            return []
+        targets: List[Game.Target] = []
+        seen: set[tuple[str, int]] = set()
+        normalized = {type_name.upper() for type_name in card.target_types}
+        if "PLAYER" in normalized:
+            for player in self.players:
+                key = ("player", player.player_id)
+                if key not in seen:
+                    targets.append(player)
+                    seen.add(key)
+        if "CREATURE" in normalized:
+            for player in self.players:
+                battlefield = player.zone(ZoneType.BATTLEFIELD)
+                for permanent in battlefield:
+                    if permanent.is_creature():
+                        key = ("card", permanent.card_id)
+                        if key not in seen:
+                            targets.append(permanent)
+                            seen.add(key)
+        return targets
+
+    def format_target(self, target: Target) -> str:
+        if isinstance(target, Player):
+            return f"player:{target.player_id}"
+        if isinstance(target, Card):
+            return f"card:{target.card_id}"
+        raise ValueError("Unsupported target type")
+
+    def resolve_target_spec(self, spec: str) -> Target:
+        prefix, value = spec.split(":", 1)
+        if prefix == "player":
+            return self.player(int(value))
+        if prefix == "card":
+            card = self.find_card(int(value))
+            if card is None:
+                raise ValueError(f"Unknown card target id {value}")
+            return card
+        raise ValueError(f"Unknown target spec {spec}")
+
+    def start(self) -> None:
+        if self._started:
+            return
+        for player in self.players:
+            self._shuffle_library(player)
+            player.draw(self.rules.starting_hand_size)
+        second_player_id = self.next_player_id(self._active_player_id)
+        self.player(second_player_id).draw(1)
+        self._started = True
+        self._priority_passes = 0
+        self._set_priority(self._active_player_id)
+        self._land_plays_remaining = self.rules.lands_per_turn
+        self._queue_event(Event(EventType.GAME_STARTED, {"active_player": self._active_player_id}))
+        self.state_based_actions.check()
+        self._drain_events()
+
+    def _shuffle_library(self, player: Player) -> None:
+        library_cards = list(player.zone(ZoneType.LIBRARY).cards)
+        self._rng.shuffle(library_cards)
+        player.zone(ZoneType.LIBRARY).cards[:] = library_cards
+
+    def next_player_id(self, player_id: int) -> int:
+        opponents = self.opponents(player_id)
+        if not opponents:
+            return player_id
+        return opponents[0].player_id
+
+    def advance_phase(self) -> PhaseType:
+        next_player_id = self.next_player_id(self._active_player_id)
+        previous_phase = self.phase_handler.current_phase
+        previous_active = self._active_player_id
+        phase_state = self.phase_handler.advance_phase(next_player_id)
+        self._active_player_id = phase_state.active_player_id
+        if previous_phase != phase_state.phase:
+            self._queue_event(PhaseChanged(previous_phase.name, phase_state.phase.name))
+        if previous_phase == PhaseType.CLEANUP:
+            self._queue_event(TurnChanged(previous_active, self._active_player_id))
+        self._priority_passes = 0
+        if phase_state.phase == PhaseType.UNTAP:
+            self._untap_completed = False
+        self._drain_mana_pools()
+        self._on_phase_start(phase_state.phase)
+        self.static_effects.apply_all()
+        self.state_based_actions.check()
+        self._drain_events()
+        return phase_state.phase
+
+    def pass_priority(self) -> None:
+        self._priority_passes += 1
+        if self._priority_passes >= len(self.players):
+            self._priority_passes = 0
+            self.advance_phase()
+            return
+        next_player_id = self.next_player_id(self._priority_player_id)
+        self._set_priority(next_player_id)
+
+    def _queue_event(self, event: Event) -> None:
+        replaced = self.replacement_handler.apply(event)
+        self._pending_events.append(replaced)
+
+    def _drain_events(self) -> None:
+        while self._pending_events:
+            event = self._pending_events.pop(0)
+            self.trigger_handler.dispatch(event)
+
+    def _on_phase_start(self, phase: PhaseType) -> None:
+        self._set_priority(self._active_player_id)
+        if phase == PhaseType.UNTAP:
+            self.active_player.untap_step()
+            self._land_plays_remaining = self.rules.lands_per_turn
+            self._untap_completed = True
+        elif phase in {PhaseType.UPKEEP, PhaseType.DRAW, PhaseType.MAIN_PRECOMBAT, PhaseType.MAIN_POSTCOMBAT}:
+            self._ensure_untap_ready()
+
+        if phase == PhaseType.UPKEEP:
+            self.active_player.upkeep_step()
+        elif phase == PhaseType.DRAW:
+            self.action.draw_cards(self.active_player, 1)
+        elif phase == PhaseType.BEGIN_COMBAT:
+            self._defending_player_id = self.next_player_id(self._active_player_id)
+            self.combat.clear()
+        elif phase == PhaseType.DECLARE_BLOCKERS:
+            if self._defending_player_id is not None:
+                self._set_priority(self._defending_player_id)
+        elif phase == PhaseType.COMBAT_DAMAGE:
+            self._resolve_combat_damage()
+        elif phase in {PhaseType.END, PhaseType.CLEANUP}:
+            self.active_player.end_step()
+            if phase == PhaseType.CLEANUP:
+                self.combat.clear()
+                self._defending_player_id = None
+
+    def _ensure_untap_ready(self) -> None:
+        if not self._untap_completed:
+            self.active_player.untap_step()
+            self._land_plays_remaining = self.rules.lands_per_turn
+            self._untap_completed = True
+
+    def _drain_mana_pools(self) -> None:
+        for player in self.players:
+            player.clear_mana_pool()
+
+    def serialize(self) -> dict[str, object]:
+        return {
+            "active_player": self._active_player_id,
+            "priority_player": self._priority_player_id,
+            "phase": self.phase_handler.current_phase.name,
+            "turn": self.phase_handler.turn_number,
+            "players": {
+                player.player_id: {
+                    "life": player.life,
+                    "zones": {z.name: zone.serialize() for z, zone in player.zones.items()},
+                    "mana_pool": player.mana_pool.as_dict(),
+                }
+                for player in self.players
+            },
+            "stack": self.stack.serialize(),
+            "combat": {
+                "attackers": [group.attacker.card_id for group in self.combat.groups()],
+            },
+        }
+
+    def legal_actions(self) -> List[str]:
+        actions: List[str] = []
+        priority_player = self.priority_player
+        hand = priority_player.zone(ZoneType.HAND)
+        battlefield = priority_player.zone(ZoneType.BATTLEFIELD)
+        phase = self.phase_handler.current_phase
+
+        if phase in {PhaseType.MAIN_PRECOMBAT, PhaseType.MAIN_POSTCOMBAT} and (
+            priority_player.player_id == self._active_player_id
+        ):
+            if self._land_plays_remaining > 0:
+                for card in hand:
+                    if card.is_land():
+                        actions.append(f"play-land:{card.card_id}")
+
+        untapped_mana_sources = [
+            permanent for permanent in battlefield if permanent.produces_mana() and not permanent.tapped
+        ]
+        mana_can_enable_action = False
+        if untapped_mana_sources:
+            prospective_pool = ManaPool()
+            for symbol, amount in priority_player.mana_pool.as_dict().items():
+                for _ in range(amount):
+                    prospective_pool.add(symbol, 1)
+            for source in untapped_mana_sources:
+                for symbol in source.mana_production or "":
+                    prospective_pool.add(symbol, 1)
+            for card in hand:
+                cost = ManaCost.parse(card.mana_cost)
+                if cost.generic == 0 and not cost.colored:
+                    continue
+                if self._can_cast_card(card, priority_player, phase, mana_pool=prospective_pool):
+                    mana_can_enable_action = True
+                    break
+
+        if mana_can_enable_action:
+            for permanent in untapped_mana_sources:
+                actions.append(f"tap-land:{permanent.card_id}")
+
+        for card in hand:
+            if not self._can_cast_card(card, priority_player, phase):
+                continue
+            targets = self.valid_targets(card)
+            if card.target_types:
+                for target in targets:
+                    actions.append(f"cast:{card.card_id}->{self.format_target(target)}")
+            else:
+                actions.append(f"cast:{card.card_id}")
+
+        if phase == PhaseType.DECLARE_ATTACKERS and priority_player.player_id == self._active_player_id:
+            attackers = [card for card in battlefield if card.can_attack()]
+            actions.extend(self._generate_attack_actions(attackers))
+
+        if (
+            phase == PhaseType.DECLARE_BLOCKERS
+            and self._defending_player_id is not None
+            and self._priority_player_id == self._defending_player_id
+        ):
+            blockers = [
+                card
+                for card in battlefield
+                if card.can_block() and not self.combat.is_blocker_assigned(card)
+            ]
+            actions.extend(self._generate_block_actions(blockers))
+
+        actions.append("pass")
+        return list(dict.fromkeys(actions))
+
+    def declare_attackers(self, attacker_ids: Iterable[int]) -> None:
+        if self.phase_handler.current_phase != PhaseType.DECLARE_ATTACKERS:
+            raise ValueError("Not in declare attackers phase")
+        if self._priority_player_id != self._active_player_id:
+            raise ValueError("Active player does not have priority to declare attackers")
+        attackers = [self.find_card(card_id) for card_id in attacker_ids]
+        if any(card is None for card in attackers):
+            raise ValueError("Unknown attacker id")
+        filtered = [card for card in attackers if card is not None]
+        self.action.declare_attackers(self.active_player, filtered)
+        self.state_based_actions.check()
+
+    def declare_blocker(self, attacker_id: int, blocker_id: int) -> None:
+        if self.phase_handler.current_phase != PhaseType.DECLARE_BLOCKERS:
+            raise ValueError("Not in declare blockers phase")
+        if self._defending_player_id is None or self._priority_player_id != self._defending_player_id:
+            raise ValueError("Defending player does not have priority to declare blockers")
+        attacker = self.find_card(attacker_id)
+        blocker = self.find_card(blocker_id)
+        if attacker is None or blocker is None:
+            raise ValueError("Unknown attacker or blocker")
+        if self._defending_player_id is None:
+            raise ValueError("No defending player set")
+        if self.combat.is_blocker_assigned(blocker):
+            raise ValueError("Blocker already assigned")
+        defender = self.player(self._defending_player_id)
+        self.action.declare_blocker(defender, attacker, blocker)
+        self.state_based_actions.check()
+
+    def declare_blocks(self, assignments: Dict[int, List[int]]) -> None:
+        if self.phase_handler.current_phase != PhaseType.DECLARE_BLOCKERS:
+            raise ValueError("Not in declare blockers phase")
+        if self._defending_player_id is None or self._priority_player_id != self._defending_player_id:
+            raise ValueError("Defending player does not have priority to declare blockers")
+        used_blockers: set[int] = set()
+        for attacker_id, blocker_ids in assignments.items():
+            for blocker_id in blocker_ids:
+                if blocker_id in used_blockers:
+                    raise ValueError("Blocker already assigned")
+                blocker_card = self.find_card(blocker_id)
+                if blocker_card is None:
+                    raise ValueError("Unknown blocker id")
+                if self.combat.is_blocker_assigned(blocker_card):
+                    raise ValueError("Blocker already assigned")
+                self.declare_blocker(attacker_id, blocker_id)
+                used_blockers.add(blocker_id)
+
+    def _resolve_combat_damage(self) -> None:
+        if self._defending_player_id is not None:
+            defender = self.player(self._defending_player_id)
+        else:
+            defender = None
+        if defender is not None:
+            for group in self.combat.groups():
+                if group.was_blocked:
+                    continue
+                damage = group.attacker.power or 0
+                if damage > 0:
+                    defender.lose_life(damage)
+        self.action.assign_combat_damage()
+        self.action.cleanup_combat()
+        self.state_based_actions.check()
+
+    def find_card(self, card_id: int) -> Optional[Card]:
+        for player in self.players:
+            for zone in player.zones.values():
+                for card in zone:
+                    if card.card_id == card_id:
+                        return card
+        for card in self.stack_zone:
+            if card.card_id == card_id:
+                return card
+        return None
+
+    def finish(self, winner_player_id: int) -> None:
+        if self._game_over:
+            return
+        self._game_over = True
+        self._winner_id = winner_player_id
+        self._queue_event(Event(EventType.GAME_FINISHED, {"winner": winner_player_id}))
+        self._drain_events()
+
+    @property
+    def winner(self) -> Optional[int]:
+        return self._winner_id
+
+    def _generate_attack_actions(self, attackers: List[Card]) -> List[str]:
+        actions: List[str] = []
+        if not attackers:
+            return actions
+        if len(attackers) <= 3:
+            for count in range(1, len(attackers) + 1):
+                for subset in combinations(attackers, count):
+                    ids = ",".join(str(card.card_id) for card in subset)
+                    actions.append(f"attack:{ids}")
+        else:
+            for card in attackers:
+                actions.append(f"attack:{card.card_id}")
+            ids = ",".join(str(card.card_id) for card in attackers)
+            actions.append(f"attack:{ids}")
+        return actions
+
+    def _generate_block_actions(self, blockers: List[Card]) -> List[str]:
+        actions: List[str] = []
+        groups = [group for group in self.combat.groups() if not group.blockers]
+        if not groups or not blockers:
+            return actions
+
+        max_blockers_per_attacker = min(2, len(blockers))
+
+        def backtrack(idx: int, available: List[Card], assignment: Dict[int, List[Card]]) -> None:
+            if idx == len(groups):
+                if assignment:
+                    parts = []
+                    for attacker_id, blockers_list in assignment.items():
+                        ids = ",".join(str(card.card_id) for card in blockers_list)
+                        parts.append(f"{attacker_id}->{ids}")
+                    actions.append("block:" + ";".join(parts))
+                return
+
+            group = groups[idx]
+            attacker = group.attacker
+
+            # Option to skip blocking this attacker
+            backtrack(idx + 1, available, assignment)
+
+            for count in range(1, min(max_blockers_per_attacker, len(available)) + 1):
+                for subset in combinations(available, count):
+                    assignment[attacker.card_id] = list(subset)
+                    remaining = [c for c in available if c not in subset]
+                    backtrack(idx + 1, remaining, assignment)
+                    assignment.pop(attacker.card_id, None)
+
+        backtrack(0, blockers, {})
+        return actions
+
+    def can_play_land(self) -> bool:
+        return self._land_plays_remaining > 0
+
+    def register_land_play(self) -> None:
+        if self._land_plays_remaining <= 0:
+            raise ValueError("No remaining land plays this turn")
+        self._land_plays_remaining -= 1
+
+    def _set_priority(self, player_id: int) -> None:
+        self._priority_player_id = player_id
+        for player in self.players:
+            if player.player_id == player_id:
+                player.grant_priority()
+            else:
+                player.reset_priority()
+
+    def _register_action(self, player_id: int) -> None:
+        self._priority_passes = 0
+        self._set_priority(player_id)
+
+    def _can_cast_card(
+        self, card: Card, player: Player, phase: PhaseType, mana_pool: Optional[ManaPool] = None
+    ) -> bool:
+        if card.is_land():
+            return False
+        cost = ManaCost.parse(card.mana_cost)
+        pool = mana_pool if mana_pool is not None else player.mana_pool
+        if not pool.can_pay(cost):
+            return False
+        if card.is_type("Instant"):
+            return True
+        if player.player_id != self._active_player_id:
+            return False
+        if phase in {PhaseType.MAIN_PRECOMBAT, PhaseType.MAIN_POSTCOMBAT} and len(self.stack) == 0:
+            return True
+        return False
+
+
+@dataclass
+class GameContext:
+    """Simple wrapper bundling active game data for agents."""
+
+    game: Game
+
+    def observation(self) -> dict[str, object]:
+        return self.game.serialize()

@@ -1,0 +1,38 @@
+Metadata-Version: 2.4
+Name: forge2p
+Version: 0.1.0
+Summary: Minimal two-player Forge-inspired game engine
+Author: Forge RL Port
+Requires-Python: >=3.10
+Description-Content-Type: text/markdown
+Provides-Extra: dev
+Requires-Dist: pytest; extra == "dev"
+Requires-Dist: mypy; extra == "dev"
+
+# forge2p Minimal Engine
+
+This folder contains an early Python port of the Forge game engine focused on
+supporting two-player constructed games.  The goal is to provide a foundation
+for reinforcement-learning experiments while remaining close in spirit to the
+original Java architecture.
+
+## Provided components
+
+- `Game` orchestrates players, phases, the stack, and event dispatch.
+- `PhaseHandler` reproduces the canonical Magic turn structure.
+- `MagicStack` and `CostPaymentStack` model the main stack and nested cost
+  contexts.
+- `TriggerHandler`, `ReplacementHandler`, and `StaticEffects` implement the
+  event-driven infrastructure used by replacement and continuous effects.
+- Zone abstractions (`Zone`, `ZoneType`) and mutable `Card` instances mirror how
+  cards move through the game.
+- `GameAction` offers convenience helpers for drawing, casting, and resolving
+  from zones.
+
+## Next steps
+
+The implementation is intentionally minimal: rules enforcement, priority
+passing, combat resolution, and comprehensive action enumeration still need to
+be ported.  Extend the provided scaffolding by progressively translating the
+Java logic (e.g., `GameAction.changeZone`, `TriggerHandler`, `PhaseHandler`) and
+adding unit tests to protect behaviour parity with the reference engine.

@@ -1,0 +1,96 @@
+"""Card representation used by the minimal engine."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Dict, Optional, Tuple, TYPE_CHECKING
+
+if TYPE_CHECKING:  # pragma: no cover - typing helper
+    from .zone import Zone
+
+
+@dataclass
+class Card:
+    """Mutable card instance tied to a game state."""
+
+    card_id: int
+    name: str
+    owner_id: int
+    mana_cost: Optional[str] = None
+    types: Tuple[str, ...] = ()
+    subtypes: Tuple[str, ...] = ()
+    power: Optional[int] = None
+    toughness: Optional[int] = None
+    mana_production: Optional[str] = None
+    zone: Optional["Zone"] = None
+    controller_id: Optional[int] = None
+    tapped: bool = False
+    counters: Dict[str, int] = field(default_factory=dict)
+    summoning_sick: bool = True
+    damage_marked: int = 0
+    target_types: Tuple[str, ...] = ()
+
+    def export_public_view(self) -> dict[str, str]:
+        """Serialize public card information."""
+
+        return {
+            "id": str(self.card_id),
+            "name": self.name,
+            "zone": self.zone.zone_type.name if self.zone else "UNKNOWN",
+            "controller": str(self.controller_id) if self.controller_id is not None else "",
+        }
+
+    def move_to(self, zone: "Zone", position: Optional[int] = None) -> None:
+        """Move this card to a new zone."""
+
+        if self.zone is zone:
+            return
+        if self.zone is not None:
+            self.zone.remove(self)
+        zone.add(self, position=position)
+
+    def add_counters(self, counter_type: str, amount: int = 1) -> None:
+        self.counters[counter_type] = self.counters.get(counter_type, 0) + amount
+
+    def remove_counters(self, counter_type: str, amount: int = 1) -> None:
+        existing = self.counters.get(counter_type, 0)
+        if amount >= existing:
+            self.counters.pop(counter_type, None)
+        else:
+            self.counters[counter_type] = existing - amount
+
+    # --- Combat/state helpers -------------------------------------------------
+
+    def is_type(self, type_name: str) -> bool:
+        return type_name.upper() in (t.upper() for t in self.types)
+
+    def is_creature(self) -> bool:
+        return self.is_type("CREATURE") and self.power is not None and self.toughness is not None
+
+    def is_land(self) -> bool:
+        return self.is_type("LAND")
+
+    def can_attack(self) -> bool:
+        return self.is_creature() and not self.tapped and not self.summoning_sick
+
+    def can_block(self) -> bool:
+        return self.is_creature() and not self.tapped
+
+    def produces_mana(self) -> bool:
+        return bool(self.mana_production)
+
+    def tap(self) -> None:
+        self.tapped = True
+
+    def untap(self) -> None:
+        self.tapped = False
+
+    def mark_damage(self, amount: int) -> None:
+        self.damage_marked += amount
+
+    def reset_damage(self) -> None:
+        self.damage_marked = 0
+
+    def lethal_damage_received(self) -> bool:
+        return self.is_creature() and self.damage_marked >= (self.toughness or 0)
+
