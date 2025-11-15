@@ -97,6 +97,17 @@ else:
                     raise ValueError(f"Unknown card id {card_id}")
                 controller = self.game.priority_player
                 self.game.action.tap_for_mana(card, controller)
+            elif action.startswith("activate:"):
+                payload, *target_spec = action.split("->", 1)
+                _, card_id_str, ability_key = payload.split(":", 2)
+                card = self.game.find_card(int(card_id_str))
+                if card is None:
+                    raise ValueError(f"Unknown card id {card_id_str}")
+                controller = self.game.priority_player
+                target = None
+                if target_spec:
+                    target = self.game.resolve_target_spec(target_spec[0])
+                self.game.action.activate_ability(card, ability_key, controller, target)
             elif action.startswith("attack:"):
                 ids_segment = action.split(":", 1)[1]
                 attackers = [int(part) for part in ids_segment.split(",") if part]

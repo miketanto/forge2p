@@ -8,17 +8,11 @@ import random
 
 import torch
 
-from forge2p.rl_self_play import (
-    DEVICE,
-    SelfPlayEnv,
-    SimpleSelfPlayPolicy,
-    encode_action,
-    extract_features,
-)
+from forge2p.rl_self_play import DEVICE, SelfPlayEnv, SimpleSelfPlayPolicy, _build_observation_encoder, encode_action
 
 
-def _load_policy(path: str, obs_dim: int, action_dim: int) -> SimpleSelfPlayPolicy:
-    policy = SimpleSelfPlayPolicy(obs_dim, action_dim).to(DEVICE)
+def _load_policy(path: str, obs_dim: int, action_dim: int, encoder) -> SimpleSelfPlayPolicy:
+    policy = SimpleSelfPlayPolicy(obs_dim, action_dim, encoder=encoder).to(DEVICE)
     state = torch.load(path, map_location=DEVICE)
     if isinstance(state, dict) and "policy_state" in state:
         policy.load_state_dict(state["policy_state"])
@@ -28,15 +22,17 @@ def _load_policy(path: str, obs_dim: int, action_dim: int) -> SimpleSelfPlayPoli
     return policy
 
 
-def evaluate_policy(policy_path: str, episodes: int, seed: int, deterministic: bool = False) -> float:
+def evaluate_policy(policy_path: str, episodes: int, seed: int, deterministic: bool = False, use_zone_cache: bool = False) -> float:
     random.seed(seed)
     torch.manual_seed(seed)
 
     env = SelfPlayEnv(seed=seed)
     observation, info = env.reset()
-    obs_dim = extract_features(observation).numel()
+    encoder = _build_observation_encoder(use_zone_cache)
+    obs_dim = encoder(observation, env.game).numel()
     action_dim = encode_action("pass").numel()
-    policy = _load_policy(policy_path, obs_dim, action_dim)
+    policy = _load_policy(policy_path, obs_dim, action_dim, encoder)
+    policy.reset_cache()
 
     wins = 0
     for episode in range(episodes):
@@ -44,14 +40,15 @@ def evaluate_policy(policy_path: str, episodes: int, seed: int, deterministic: b
         random.seed(episode_seed)
         torch.manual_seed(episode_seed)
         observation, info = env.reset(seed=episode_seed)
+        policy.reset_cache()
         done = False
         while not done:
             legal_actions = list(info["legal_actions"])
-            obs_tensor = extract_features(observation).to(DEVICE)
             with torch.no_grad():
                 action, _ = policy.select_action(
-                    obs_tensor,
+                    observation,
                     legal_actions,
+                    env.game,
                     deterministic=deterministic,
                 )
             observation, reward, terminated, truncated, info = env.step(action)
@@ -91,8 +88,13 @@ def main() -> None:
         action="store_true",
         help="Use the highest-probability action instead of sampling.",
     )
+    parser.add_argument(
+        "--cache-zone-embeddings",
+        action="store_true",
+        help="Cache per-zone card tensors to reduce encoder overhead during evaluation.",
+    )
     args = parser.parse_args()
-    evaluate_policy(args.policy, args.episodes, args.seed, args.deterministic)
+    evaluate_policy(args.policy, args.episodes, args.seed, args.deterministic, args.cache_zone_embeddings)
 
 
 if __name__ == "__main__":

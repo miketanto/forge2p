@@ -9,13 +9,7 @@ from typing import List
 
 import torch
 
-from forge2p.rl_self_play import (
-    DEVICE,
-    SelfPlayEnv,
-    SimpleSelfPlayPolicy,
-    encode_action,
-    extract_features,
-)
+from forge2p.rl_self_play import DEVICE, SelfPlayEnv, SimpleSelfPlayPolicy, encode_action, _build_observation_encoder
 from forge2p.zone import ZoneType
 
 
@@ -95,17 +89,19 @@ def _describe_action(game, action: str) -> str:
 
 def _choose_action(
     policy: SimpleSelfPlayPolicy,
-    obs_tensor: torch.Tensor,
+    observation: dict,
     legal_actions: List[str],
+    game,
     deterministic: bool,
 ) -> str:
     with torch.no_grad():
-        action, _ = policy.select_action(obs_tensor, legal_actions, deterministic=deterministic)
+        action, _ = policy.select_action(observation, legal_actions, game, deterministic=deterministic)
         return action
 
 
-def _load_policy(path: str, obs_dim: int, action_dim: int) -> SimpleSelfPlayPolicy:
-    policy = SimpleSelfPlayPolicy(obs_dim, action_dim).to(DEVICE)
+def _load_policy(path: str, action_dim: int, use_zone_cache: bool) -> SimpleSelfPlayPolicy:
+    encoder = _build_observation_encoder(use_zone_cache)
+    policy = SimpleSelfPlayPolicy(encoder.output_dim, action_dim, encoder=encoder).to(DEVICE)
     state = torch.load(path, map_location=DEVICE)
     if isinstance(state, dict) and "policy_state" in state:
         policy.load_state_dict(state["policy_state"])
@@ -120,15 +116,16 @@ def run_inference(
     episodes: int,
     seed: int,
     deterministic: bool,
+    use_zone_cache: bool,
 ) -> None:
     random.seed(seed)
     torch.manual_seed(seed)
 
     env = SelfPlayEnv(seed=seed)
     observation, info = env.reset()
-    obs_dim = extract_features(observation).numel()
     action_dim = encode_action("pass").numel()
-    policy = _load_policy(policy_path, obs_dim, action_dim)
+    policy = _load_policy(policy_path, action_dim, use_zone_cache)
+    policy.reset_cache()
 
     for episode in range(episodes):
         if episode > 0:
@@ -136,14 +133,14 @@ def run_inference(
             random.seed(episode_seed)
             torch.manual_seed(episode_seed)
             observation, info = env.reset(seed=episode_seed)
+            policy.reset_cache()
         print(f"=== Episode {episode + 1} ===")
         step = 0
         done = False
         last_reported_turn: int | None = None
         while not done:
             legal_actions = list(info["legal_actions"])
-            obs_tensor = extract_features(observation).to(DEVICE)
-            action = _choose_action(policy, obs_tensor, legal_actions, deterministic)
+            action = _choose_action(policy, observation, legal_actions, env.game, deterministic)
             description = _describe_action(env.game, action)
             if not description:
                 observation, reward, terminated, truncated, info = env.step(action)
@@ -181,8 +178,13 @@ def main() -> None:
         action="store_true",
         help="Use the highest-probability action instead of sampling.",
     )
+    parser.add_argument(
+        "--cache-zone-embeddings",
+        action="store_true",
+        help="Cache per-zone card tensors to speed up inference when board state changes slowly.",
+    )
     args = parser.parse_args()
-    run_inference(args.policy, args.episodes, args.seed, args.deterministic)
+    run_inference(args.policy, args.episodes, args.seed, args.deterministic, args.cache_zone_embeddings)
 
 
 if __name__ == "__main__":

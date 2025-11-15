@@ -19,10 +19,42 @@ from .game import Game
 from .phase import PhaseType
 from .player import Player
 from .zone import ZoneType
+from .features import CardTemplateVocab, ObservationEncoder
 
 
 STARTING_LIFE = 20
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+_PHASE_ORDER: List[PhaseType] = PhaseType.default_sequence()
+
+_ZONE_CARD_CAPACITY = {
+    "HAND": 10.0,
+    "BATTLEFIELD": 10.0,
+    "GRAVEYARD": 20.0,
+    "LIBRARY": 60.0,
+}
+
+
+def _build_observation_encoder(use_zone_cache: bool = False) -> ObservationEncoder:
+    return ObservationEncoder(
+        CardTemplateVocab(),
+        starting_life=STARTING_LIFE,
+        phase_order=_PHASE_ORDER,
+        zone_capacities=_ZONE_CARD_CAPACITY,
+        use_zone_cache=use_zone_cache,
+    )
+
+
+_ACTIVE_OBSERVATION_ENCODER: ObservationEncoder = _build_observation_encoder()
+
+
+def _set_active_encoder(encoder: ObservationEncoder) -> None:
+    global _ACTIVE_OBSERVATION_ENCODER
+    _ACTIVE_OBSERVATION_ENCODER = encoder
+
+
+def _active_encoder() -> ObservationEncoder:
+    return _ACTIVE_OBSERVATION_ENCODER
 
 
 @dataclass
@@ -36,6 +68,8 @@ class SelfPlayConfig:
     checkpoint_interval: int = 300
     evaluation_games: int = 10
     resume_from: Optional[str] = None
+    cache_zone_embeddings: bool = False
+    previous_opponent_prob: float = 0.0
 
 
 def _build_player(player_id: int, name: str, base_card_id: int) -> Player:
@@ -45,28 +79,62 @@ def _build_player(player_id: int, name: str, base_card_id: int) -> Player:
     deck_size = 40
     land_count = 15
     offset = 0
+    def add_card(**kwargs) -> None:
+        nonlocal offset
+        library.add(
+            Card(
+                card_id=base_card_id + offset,
+                owner_id=player_id,
+                **kwargs,
+            )
+        )
+        offset += 1
     for _ in range(land_count):
-        land = Card(
-            card_id=base_card_id + offset,
+        add_card(
             name=f"Training Land {player_id}-{offset}",
-            owner_id=player_id,
             types=("Land",),
             mana_production="R",
         )
-        library.add(land)
-        offset += 1
-    for _ in range(deck_size - land_count):
-        filler = Card(
-            card_id=base_card_id + offset,
+
+    # Add higher-impact spells and creatures to diversify gameplay.
+    for _ in range(2):
+        add_card(
+            name="Lightning Bolt",
+            mana_cost="R",
+            types=("Instant",),
+            target_types=("Player", "Creature"),
+        )
+    for _ in range(4):
+        add_card(
+            name="Flameheart Bruiser",
+            mana_cost="3",
+            types=("Creature",),
+            power=3,
+            toughness=4,
+        )
+    for _ in range(3):
+        add_card(
+            name="Magma Behemoth",
+            mana_cost="5",
+            types=("Creature",),
+            power=4,
+            toughness=5,
+        )
+    for _ in range(2):
+        add_card(
+            name="Lava Axe",
+            mana_cost="3R",
+            types=("Sorcery",),
+        )
+
+    while offset < deck_size:
+        add_card(
             name=f"Filler {player_id}-{offset}",
-            owner_id=player_id,
             mana_cost="2",
             types=("Creature",),
             power=2,
             toughness=2,
         )
-        library.add(filler)
-        offset += 1
     return player
 
 
@@ -111,6 +179,14 @@ def _configure_opening_hand(player: Player, base_id: int) -> None:
         ),
         Card(
             card_id=base_id + 5,
+            name="Lightning Bolt",
+            owner_id=player.player_id,
+            mana_cost="R",
+            types=("Instant",),
+            target_types=("Player", "Creature"),
+        ),
+        Card(
+            card_id=base_id + 6,
             name="Viashino Pyromancer",
             owner_id=player.player_id,
             mana_cost="R",
@@ -119,11 +195,13 @@ def _configure_opening_hand(player: Player, base_id: int) -> None:
             toughness=1,
         ),
         Card(
-            card_id=base_id + 6,
-            name="Lava Axe",
+            card_id=base_id + 7,
+            name="Flameheart Bruiser",
             owner_id=player.player_id,
-            mana_cost="3R",
-            types=("Sorcery",),
+            mana_cost="3",
+            types=("Creature",),
+            power=3,
+            toughness=4,
         ),
     ]
 
@@ -189,29 +267,8 @@ class SelfPlayEnv(Forge2PEnv):
         self._starting_player_index = 1 - self._starting_player_index
 
 
-def extract_features(observation: dict) -> Tensor:
-    active_id = observation["active_player"]
-    players = observation["players"]
-    active = players[active_id]
-    opponent_id = next(pid for pid in players.keys() if pid != active_id)
-    opponent = players[opponent_id]
-
-    def zone_size(player_data: dict, zone_name: str) -> int:
-        return len(player_data["zones"].get(zone_name, []))
-
-    stack_size = len(observation["stack"])
-    features = torch.tensor(
-        [
-            active["life"] / STARTING_LIFE,
-            opponent["life"] / STARTING_LIFE,
-            zone_size(active, "HAND") / 7.0,
-            zone_size(active, "BATTLEFIELD") / 10.0,
-            zone_size(opponent, "BATTLEFIELD") / 10.0,
-            stack_size / 5.0,
-        ],
-        dtype=torch.float32,
-    )
-    return features
+def extract_features(observation: dict, game: Optional[Game] = None) -> Tensor:
+    return _active_encoder()(observation, game)
 
 
 ACTION_TYPES = ("play-land", "tap-land", "cast", "attack", "block", "discard", "pass")
@@ -244,8 +301,16 @@ def encode_action(action: str) -> Tensor:
 
 
 class SimpleSelfPlayPolicy(nn.Module):
-    def __init__(self, obs_dim: int, action_dim: int, hidden: int = 64) -> None:
+    def __init__(
+        self,
+        obs_dim: int,
+        action_dim: int,
+        encoder: ObservationEncoder | None = None,
+        hidden: int = 64,
+    ) -> None:
         super().__init__()
+        self.encoder = encoder if encoder is not None else _build_observation_encoder()
+        _set_active_encoder(self.encoder)
         self.obs_encoder = nn.Sequential(
             nn.Linear(obs_dim, hidden),
             nn.ReLU(),
@@ -258,6 +323,34 @@ class SimpleSelfPlayPolicy(nn.Module):
         )
         self.scorer = nn.Linear(hidden * 2, 1)
 
+    def reset_cache(self) -> None:
+        if hasattr(self.encoder, "clear_cache"):
+            self.encoder.clear_cache()
+
+    def state_dict(self, destination=None, prefix: str = "", keep_vars: bool = False):  # type: ignore[override]
+        state = super().state_dict(destination=destination, prefix=prefix, keep_vars=keep_vars)
+        key = f"{prefix}encoder_vocab_state" if prefix else "encoder_vocab_state"
+        state[key] = self.encoder.vocab.state_dict()
+        return state
+
+    def load_state_dict(self, state_dict, strict: bool = True):  # type: ignore[override]
+        vocab_key = None
+        for key in list(state_dict.keys()):
+            if key.endswith("encoder_vocab_state"):
+                vocab_key = key
+                break
+        vocab_state = None
+        if vocab_key is not None:
+            vocab_state = state_dict.pop(vocab_key)
+        result = super().load_state_dict(state_dict, strict=strict)
+        if vocab_state is not None:
+            self.encoder.vocab.load_state_dict(vocab_state)
+        return result
+
+    def encode_observation(self, observation: dict, game: Optional[Game]) -> Tensor:
+        features = self.encoder(observation, game)
+        return features.to(self.scorer.weight.device)
+
     def forward(self, obs: Tensor, action_embeddings: Tensor) -> Tensor:
         obs_emb = self.obs_encoder(obs)
         obs_expanded = obs_emb.unsqueeze(0).expand(action_embeddings.size(0), -1)
@@ -266,8 +359,13 @@ class SimpleSelfPlayPolicy(nn.Module):
         return logits
 
     def select_action(
-        self, obs: Tensor, legal_actions: Sequence[str], deterministic: bool = False
+        self,
+        observation: dict,
+        legal_actions: Sequence[str],
+        game: Optional[Game],
+        deterministic: bool = False,
     ) -> Tuple[str, Tensor]:
+        obs = self.encode_observation(observation, game)
         action_feats = torch.stack([encode_action(action) for action in legal_actions]).to(obs.device)
         logits = self.forward(obs, action_feats)
         if deterministic:
@@ -292,20 +390,22 @@ def _load_policy_state(
         policy.load_state_dict(state["policy_state"])
         if optimizer is not None and "optimizer_state" in state:
             optimizer.load_state_dict(state["optimizer_state"])
+        _set_active_encoder(policy.encoder)
         return int(state.get("episode", 0))
     policy.load_state_dict(state)
+    _set_active_encoder(policy.encoder)
     return 0
 
 
 def run_episode(env: SelfPlayEnv, policy: SimpleSelfPlayPolicy) -> Tuple[List[Tensor], List[int]]:
     observation, info = env.reset()
+    policy.reset_cache()
     log_probs: List[Tensor] = []
     actors: List[int] = []
     done = False
     while not done:
-        obs_tensor = extract_features(observation).to(DEVICE)
         legal_actions = info["legal_actions"]
-        action, log_prob = policy.select_action(obs_tensor, legal_actions)
+        action, log_prob = policy.select_action(observation, legal_actions, env.game)
         acting_player = env.game.priority_player.player_id
         observation, reward, terminated, truncated, info = env.step(action)
         log_probs.append(log_prob)
@@ -332,14 +432,15 @@ def evaluate_head_to_head(
         random.seed(episode_seed)
         torch.manual_seed(episode_seed)
         observation, info = env.reset(seed=episode_seed)
+        policy_new.reset_cache()
+        policy_old.reset_cache()
         done = False
         while not done:
             acting_player = env.game.priority_player.player_id
             policy = policy_new if acting_player == new_player_id else policy_old
             legal_actions = list(info["legal_actions"])
-            obs_tensor = extract_features(observation).to(DEVICE)
             with torch.no_grad():
-                action, _ = policy.select_action(obs_tensor, legal_actions)
+                action, _ = policy.select_action(observation, legal_actions, env.game)
             observation, reward, terminated, truncated, info = env.step(action)
             done = terminated or truncated
         if env.game.winner == new_player_id:
@@ -364,9 +465,11 @@ def reinforce_update(log_probs: List[Tensor], actors: List[int], winner: int, op
 def train_self_play(config: SelfPlayConfig | None = None) -> None:
     cfg = config or SelfPlayConfig()
     env = SelfPlayEnv(seed=cfg.seed)
-    obs_dim = extract_features(env.reset()[0]).numel()
+    obs_sample, _ = env.reset()
+    encoder = _build_observation_encoder(cfg.cache_zone_embeddings)
+    obs_dim = encoder(obs_sample, env.game).numel()
     action_dim = encode_action("pass").numel()
-    policy = SimpleSelfPlayPolicy(obs_dim, action_dim).to(DEVICE)
+    policy = SimpleSelfPlayPolicy(obs_dim, action_dim, encoder=encoder).to(DEVICE)
     optimizer = torch.optim.Adam(policy.parameters(), lr=cfg.learning_rate)
 
     start_episode = 0
@@ -418,10 +521,18 @@ def train_self_play(config: SelfPlayConfig | None = None) -> None:
                 torch_state = torch.get_rng_state()
                 cuda_states = torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None
 
-                current_eval = SimpleSelfPlayPolicy(obs_dim, action_dim).to(DEVICE)
+                current_eval = SimpleSelfPlayPolicy(
+                    obs_dim,
+                    action_dim,
+                    encoder=_build_observation_encoder(cfg.cache_zone_embeddings),
+                ).to(DEVICE)
                 _load_policy_state(checkpoint_path, current_eval)
                 current_eval.eval()
-                previous_eval = SimpleSelfPlayPolicy(obs_dim, action_dim).to(DEVICE)
+                previous_eval = SimpleSelfPlayPolicy(
+                    obs_dim,
+                    action_dim,
+                    encoder=_build_observation_encoder(cfg.cache_zone_embeddings),
+                ).to(DEVICE)
                 _load_policy_state(previous_checkpoint_path, previous_eval)
                 previous_eval.eval()
                 eval_seed = cfg.seed + episode * 13
@@ -477,6 +588,11 @@ def main() -> None:
         default=None,
         help="Path to a checkpoint to resume from.",
     )
+    parser.add_argument(
+        "--cache-zone-embeddings",
+        action="store_true",
+        help="Cache per-zone card tensors to avoid recomputing unchanged embeddings each step.",
+    )
     args = parser.parse_args()
 
     config = SelfPlayConfig(
@@ -486,6 +602,7 @@ def main() -> None:
         checkpoint_interval=args.checkpoint_interval,
         evaluation_games=args.evaluation_games,
         resume_from=args.resume_from,
+        cache_zone_embeddings=args.cache_zone_embeddings,
     )
     train_self_play(config)
 

@@ -110,7 +110,7 @@ def run_inference(
 
     env = SelfPlayEnv(seed=seed)
     observation, info = env.reset()
-    obs_dim = extract_features(observation).numel()
+    obs_dim = extract_features(observation, env.game).numel()
     action_dim = encode_action(info["legal_actions"][0]).numel()
     policy = _load_policy(policy_path, obs_dim, action_dim)
 
@@ -129,7 +129,7 @@ def run_inference(
         }
         while not done:
             legal_actions = list(info["legal_actions"])
-            obs_tensor = extract_features(observation).to(DEVICE)
+            obs_tensor = extract_features(observation, env.game).to(DEVICE)
             acting_player = env.game.priority_player.player_id
             state = hidden_states[acting_player]
             with torch.no_grad():

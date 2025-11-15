@@ -7,10 +7,20 @@ from typing import Dict, Iterable, List, Optional, TYPE_CHECKING
 from .card import Card
 from .combat import CombatState
 from .events import Event, EventType
+from .game_action_util import (
+    ActivatedAbilityContext,
+    PermanentContext,
+    SpellContext,
+    apply_enter_the_battlefield,
+    apply_spell_effect,
+    build_triggered_abilities,
+    deal_damage,
+    get_activated_ability,
+)
 from .mana import ManaCost
 from .player import Player
 from .replacement import ReplacementHandler
-from .trigger import TriggerHandler
+from .trigger import Trigger, TriggerHandler
 from .zone import MagicStack, Zone, ZoneType
 
 if TYPE_CHECKING:  # pragma: no cover - typing helper
@@ -34,12 +44,15 @@ class GameAction:
         self.trigger_handler = trigger_handler
         self.combat_state = combat_state
         self._pending_targets: Dict[int, object] = {}
+        self._permanent_triggers: Dict[int, List[Trigger]] = {}
 
     # ------------------------------------------------------------------
     # Zone Changes
 
     def change_zone(self, card: Card, destination: Zone, *, cause: Optional[str] = None) -> Card:
         previous_zone = card.zone
+        if previous_zone is not None and previous_zone.zone_type == ZoneType.BATTLEFIELD:
+            self._unregister_permanent_triggers(card.card_id)
         card.move_to(destination)
         event = Event(
             EventType.CARD_MOVED,
@@ -52,6 +65,16 @@ class GameAction:
         )
         final_event = self.replacement_handler.apply(event)
         self.trigger_handler.dispatch(final_event)
+        if destination.zone_type == ZoneType.BATTLEFIELD:
+            controller_id = card.controller_id or card.owner_id
+            if controller_id is not None:
+                controller = self._game.player(controller_id)
+                context = PermanentContext(game=self._game, permanent=card, controller=controller)
+                if apply_enter_the_battlefield(context):
+                    self._game.state_based_actions.check()
+                triggers = build_triggered_abilities(context)
+                if triggers:
+                    self._register_permanent_triggers(card.card_id, triggers)
         return card
 
     def draw_cards(self, player: Player, count: int = 1) -> List[Card]:
@@ -166,6 +189,53 @@ class GameAction:
         self._game.state_based_actions.check()
         return card
 
+    def activate_ability(
+        self,
+        card: Card,
+        ability_key: str,
+        controller: Player,
+        target: Optional[object] = None,
+    ) -> None:
+        template = get_activated_ability(card, ability_key)
+        if template is None:
+            raise ValueError(f"No ability '{ability_key}' registered for {card.name}")
+        if card.zone is None or card.zone.zone_type != ZoneType.BATTLEFIELD:
+            raise ValueError("Activated abilities require the permanent to be on the battlefield")
+        if card.controller_id not in {None, controller.player_id}:
+            raise ValueError("Cannot activate abilities of permanents you do not control")
+        if template.cost_tap:
+            if card.tapped:
+                raise ValueError("Permanent is already tapped")
+            if card.is_creature() and card.summoning_sick and not template.is_mana_ability:
+                raise ValueError("Creatures with summoning sickness cannot use this ability")
+        if template.mana_cost:
+            cost = ManaCost.parse(template.mana_cost)
+            if not controller.pay_cost(cost):
+                if not self._auto_pay_cost(controller, cost):
+                    raise ValueError("Unable to pay activated ability cost")
+                if not controller.pay_cost(cost):
+                    raise ValueError("Unable to pay activated ability cost")
+        if template.cost_tap:
+            card.tap()
+        context = ActivatedAbilityContext(game=self._game, source=card, controller=controller)
+        if template.target_type is not None and target is None and not template.target_optional:
+            raise ValueError("Ability requires a target")
+        template.effect(context, target)
+        self._game.state_based_actions.check()
+        self._game._register_action(controller.player_id)
+
+    def _register_permanent_triggers(self, card_id: int, triggers: List[Trigger]) -> None:
+        if card_id in self._permanent_triggers:
+            self._unregister_permanent_triggers(card_id)
+        self._permanent_triggers[card_id] = triggers
+        for trigger in triggers:
+            self.trigger_handler.register(trigger)
+
+    def _unregister_permanent_triggers(self, card_id: int) -> None:
+        triggers = self._permanent_triggers.pop(card_id, [])
+        for trigger in triggers:
+            self.trigger_handler.unregister(trigger)
+
     # ------------------------------------------------------------------
     # Combat Support
 
@@ -199,11 +269,16 @@ class GameAction:
         self._game.state_based_actions.check()
 
     def _resolve_spell_effect(self, card: Card, target: Optional[object]) -> None:
-        if card.name == "Lightning Bolt":
-            if isinstance(target, Player):
-                target.lose_life(3)
-            elif isinstance(target, Card):
-                target.mark_damage(3)
+        controller_id = card.controller_id or card.owner_id
+        if controller_id is None:
+            raise ValueError("Spell resolution requires a controller")
+        controller = self._game.player(controller_id)
+        context = SpellContext(game=self._game, source=card, controller=controller)
+        applied = apply_spell_effect(context, target)
+        if applied:
+            return
+        if card.name == "Lightning Bolt" and target is not None:
+            deal_damage(target, 3)
 
     def _auto_pay_cost(self, controller: Player, cost: ManaCost) -> bool:
         pool_snapshot = dict(controller.mana_pool.as_dict())

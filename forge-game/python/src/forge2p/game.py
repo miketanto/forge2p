@@ -11,6 +11,12 @@ from .action import GameAction
 from .card import Card
 from .combat import CombatState
 from .events import Event, EventType, PhaseChanged, TurnChanged
+from .game_action_util import (
+    ActivatedAbilityContext,
+    activated_ability_available,
+    activated_ability_targets,
+    activated_abilities_for_card,
+)
 from .mana import ManaCost, ManaPool
 from .phase import PhaseHandler, PhaseType
 from .player import Player
@@ -298,6 +304,24 @@ class Game:
                     actions.append(f"cast:{card.card_id}->{self.format_target(target)}")
             else:
                 actions.append(f"cast:{card.card_id}")
+
+        for permanent in battlefield:
+            context = ActivatedAbilityContext(game=self, source=permanent, controller=priority_player)
+            for ability in activated_abilities_for_card(permanent):
+                if not activated_ability_available(context, ability):
+                    continue
+                targets = activated_ability_targets(context, ability)
+                if ability.target_type is None:
+                    actions.append(f"activate:{permanent.card_id}:{ability.key}")
+                    continue
+                if not targets and not ability.target_optional:
+                    continue
+                for target in targets:
+                    actions.append(
+                        f"activate:{permanent.card_id}:{ability.key}->{self.format_target(target)}"
+                    )
+                if ability.target_optional:
+                    actions.append(f"activate:{permanent.card_id}:{ability.key}")
 
         if phase == PhaseType.DECLARE_ATTACKERS and priority_player.player_id == self._active_player_id:
             attackers = [card for card in battlefield if card.can_attack()]

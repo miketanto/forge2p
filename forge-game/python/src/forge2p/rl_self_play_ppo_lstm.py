@@ -155,7 +155,7 @@ def run_episode(env: SelfPlayEnv, policy: RecurrentPPOPolicy, deterministic: boo
     }
     done = False
     while not done:
-        obs_tensor = extract_features(observation).to(DEVICE)
+        obs_tensor = extract_features(observation, env.game).to(DEVICE)
         legal_actions = list(info["legal_actions"])
         acting_player = env.game.priority_player.player_id
         state = hidden_states.setdefault(acting_player, policy.initial_state(device=DEVICE))
@@ -267,7 +267,7 @@ def evaluate_head_to_head(
         while not done:
             acting_player = env.game.priority_player.player_id
             legal_actions = list(info["legal_actions"])
-            obs_tensor = extract_features(observation).to(DEVICE)
+            obs_tensor = extract_features(observation, env.game).to(DEVICE)
             if acting_player == new_player_id:
                 policy_eval = policy_new
                 states = states_new
@@ -294,7 +294,7 @@ def train_self_play(config: Optional[PPOSelfPlayConfig] = None) -> None:
     cfg = config or PPOSelfPlayConfig()
     env = SelfPlayEnv(seed=cfg.seed)
     obs_sample, info_sample = env.reset()
-    obs_dim = extract_features(obs_sample).numel()
+    obs_dim = extract_features(obs_sample, env.game).numel()
     action_dim = encode_action(info_sample["legal_actions"][0]).numel()
     policy = RecurrentPPOPolicy(obs_dim, action_dim).to(DEVICE)
     optimizer = torch.optim.Adam(policy.parameters(), lr=cfg.learning_rate)

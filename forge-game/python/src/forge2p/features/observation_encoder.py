@@ -1,0 +1,426 @@
+"""Learnable observation encoders for Forge 2P environments."""
+
+from __future__ import annotations
+
+from typing import Dict, Iterable, List, Optional, Sequence, Tuple
+
+import torch
+from torch import Tensor, nn
+
+from ..card import Card
+from ..game import Game
+from ..phase import PhaseType
+
+
+def _estimate_cmc(mana_cost: Optional[str]) -> float:
+    if not mana_cost:
+        return 0.0
+    total = 0
+    buffer = ""
+    for char in mana_cost:
+        if char.isdigit():
+            buffer += char
+            continue
+        if buffer:
+            total += int(buffer)
+            buffer = ""
+        if char.isalpha():
+            total += 1
+    if buffer:
+        total += int(buffer)
+    return float(total)
+
+
+class CardTemplateVocab:
+    """Maps canonical card templates to dense indices for embeddings."""
+
+    def __init__(self, capacity: int = 4096) -> None:
+        self.capacity = capacity
+        self._key_to_index: Dict[Tuple, int] = {}
+
+    def reset(self) -> None:
+        self._key_to_index.clear()
+
+    def _template_key(self, card: Card) -> Tuple:
+        types = tuple(card.types or ())
+        subtypes = tuple(card.subtypes or ())
+        target_types = tuple(sorted(card.target_types or ()))
+        return (
+            card.name,
+            types,
+            subtypes,
+            card.mana_cost or "",
+            card.mana_production or "",
+            int(card.power or 0),
+            int(card.toughness or 0),
+            target_types,
+        )
+
+    def index_for(self, card: Card) -> int:
+        key = self._template_key(card)
+        existing = self._key_to_index.get(key)
+        if existing is not None:
+            return existing
+        if len(self._key_to_index) >= self.capacity:
+            # Hash fallback for overflow; keeps behaviour deterministic across runs.
+            return hash(key) % self.capacity
+        index = len(self._key_to_index)
+        self._key_to_index[key] = index
+        return index
+
+    def state_dict(self) -> Dict[str, object]:
+        return {
+            "capacity": self.capacity,
+            "items": list(self._key_to_index.items()),
+        }
+
+    def load_state_dict(self, state: Dict[str, object]) -> None:
+        capacity = state.get("capacity")
+        if capacity is not None:
+            self.capacity = int(capacity)
+        items = state.get("items", [])
+        self._key_to_index = {tuple(key): int(idx) for key, idx in items}  # type: ignore[arg-type]
+
+    def __len__(self) -> int:  # pragma: no cover - trivial
+        return len(self._key_to_index)
+
+
+class CardFeatureEncoder(nn.Module):
+    """Produces per-card representations combining learnable embeddings and descriptors."""
+
+    def __init__(self, vocab: CardTemplateVocab, embedding_dim: int = 32) -> None:
+        super().__init__()
+        self.vocab = vocab
+        self.embedding = nn.Embedding(vocab.capacity, embedding_dim)
+        # Descriptor: [cmc, power, toughness, is_creature, is_land, produces_mana,
+        # tapped, summoning_sick, damage_marked, counter_total, targets_player, targets_creature]
+        self._descriptor_size = 12
+
+    @property
+    def output_dim(self) -> int:
+        return self.embedding.embedding_dim + self._descriptor_size
+
+    @property
+    def descriptor_size(self) -> int:
+        return self._descriptor_size
+
+    def encode_card(self, card: Card) -> Tensor:
+        device = self.embedding.weight.device
+        index = self.vocab.index_for(card)
+        index_tensor = torch.tensor(index, dtype=torch.long, device=device)
+        template_vec = self.embedding(index_tensor)
+        descriptor = self._descriptor_tensor(card, device)
+        return torch.cat([template_vec, descriptor], dim=-1)
+
+    def encode_cached(self, indices: Tensor, descriptors: Tensor) -> Tensor:
+        if indices.numel() == 0:
+            return torch.zeros((0, self.output_dim), dtype=torch.float32, device=indices.device)
+        template_vecs = self.embedding(indices)
+        return torch.cat([template_vecs, descriptors], dim=-1)
+
+    def descriptor_values(self, card: Card) -> List[float]:
+        cmc = _estimate_cmc(card.mana_cost) / 6.0
+        power = float(card.power or 0) / 10.0
+        toughness = float(card.toughness or 0) / 10.0
+        is_creature = 1.0 if card.is_creature() else 0.0
+        is_land = 1.0 if card.is_land() else 0.0
+        produces_mana = 1.0 if card.produces_mana() else 0.0
+        tapped = 1.0 if card.tapped else 0.0
+        summoning_sick = 1.0 if card.summoning_sick else 0.0
+        damage = float(card.damage_marked) / 10.0
+        counter_total = float(sum(card.counters.values())) / 5.0
+        targets_player = 1.0 if "Player" in card.target_types else 0.0
+        targets_creature = 1.0 if "Creature" in card.target_types else 0.0
+        return [
+            cmc,
+            power,
+            toughness,
+            is_creature,
+            is_land,
+            produces_mana,
+            tapped,
+            summoning_sick,
+            damage,
+            counter_total,
+            targets_player,
+            targets_creature,
+        ]
+
+    def _descriptor_tensor(self, card: Card, device: torch.device) -> Tensor:
+        return torch.tensor(self.descriptor_values(card), dtype=torch.float32, device=device)
+
+
+class ZoneEncoder(nn.Module):
+    """Aggregates a variable-sized set of card representations into a fixed embedding."""
+
+    def __init__(self, card_encoder: CardFeatureEncoder, capacity: float, hidden_dim: int = 64) -> None:
+        super().__init__()
+        self.card_encoder = card_encoder
+        self.capacity = max(capacity, 1.0)
+        stats_dim = 5  # total, creatures, lands, mana sources, tapped ratio
+        card_dim = card_encoder.output_dim
+        self.proj = nn.Sequential(
+            nn.Linear(card_dim * 2 + stats_dim, hidden_dim),
+            nn.LayerNorm(hidden_dim),
+            nn.ReLU(),
+        )
+        self.output_dim = hidden_dim
+
+    def forward(self, indices: Tensor, descriptors: Tensor, stats: Tensor) -> Tensor:
+        device = self.card_encoder.embedding.weight.device
+        if indices.numel() == 0:
+            return torch.zeros(self.output_dim, dtype=torch.float32, device=device)
+        if indices.device != device:
+            indices = indices.to(device)
+        if descriptors.device != device:
+            descriptors = descriptors.to(device)
+        if stats.device != device:
+            stats = stats.to(device)
+        encoded = self.card_encoder.encode_cached(indices, descriptors)
+        mean_vec = encoded.mean(dim=0)
+        max_vec = encoded.max(dim=0).values
+        combined = torch.cat([mean_vec, max_vec, stats], dim=-1)
+        return self.proj(combined)
+
+
+class ObservationEncoder(nn.Module):
+    """Encodes full game observations into dense feature vectors."""
+
+    def __init__(
+        self,
+        card_vocab: CardTemplateVocab,
+        starting_life: float,
+        phase_order: Sequence[PhaseType],
+        zone_capacities: Dict[str, float],
+        card_embedding_dim: int = 32,
+        zone_embedding_dim: int = 64,
+        use_zone_cache: bool = False,
+    ) -> None:
+        super().__init__()
+        self.vocab = card_vocab
+        self.starting_life = float(starting_life)
+        self.phase_order = list(phase_order)
+        self.phase_index = {phase.name: idx for idx, phase in enumerate(self.phase_order)}
+        self.card_encoder = CardFeatureEncoder(card_vocab, embedding_dim=card_embedding_dim)
+        self.zone_capacities = dict(zone_capacities)
+        self.use_zone_cache = use_zone_cache
+        self.zone_specs = [
+            ("self_hand", "SELF", "HAND"),
+            ("self_battlefield", "SELF", "BATTLEFIELD"),
+            ("opp_battlefield", "OPPONENT", "BATTLEFIELD"),
+            ("self_graveyard", "SELF", "GRAVEYARD"),
+            ("opp_graveyard", "OPPONENT", "GRAVEYARD"),
+            ("self_library", "SELF", "LIBRARY"),
+        ]
+        self.zone_encoders = nn.ModuleDict(
+            {
+                spec[0]: ZoneEncoder(self.card_encoder, zone_capacities.get(spec[2], 10.0), hidden_dim=zone_embedding_dim)
+                for spec in self.zone_specs
+            }
+        )
+        base_dim = 2 + 1 + len(self.phase_order) + 2
+        self._zone_offsets: Dict[str, int] = {}
+        offset = base_dim
+        for label, _, _ in self.zone_specs:
+            self._zone_offsets[label] = offset
+            offset += self.zone_encoders[label].output_dim
+        self._base_feature_dim = base_dim
+        self._output_dim = offset
+        self._zone_cache: Dict[str, Tuple[Tuple, Tensor, Tensor, Tensor]] = {}
+
+    @property
+    def device(self) -> torch.device:
+        return self.card_encoder.embedding.weight.device
+
+    @property
+    def output_dim(self) -> int:
+        return self._output_dim
+
+    def forward(self, observation: dict, game: Optional[Game]) -> Tensor:  # type: ignore[override]
+        players = observation.get("players", {})
+        perspective_id = observation.get("priority_player", observation.get("active_player"))
+        if game is None or perspective_id not in players:
+            return self._fallback(observation)
+
+        opponent_id = next(pid for pid in players.keys() if pid != perspective_id)
+        perspective = players[perspective_id]
+        opponent = players[opponent_id]
+
+        phase_vector = torch.zeros(len(self.phase_order), dtype=torch.float32, device=self.device)
+        phase_name = observation.get("phase")
+        phase_idx = self.phase_index.get(phase_name)
+        if phase_idx is not None:
+            phase_vector[phase_idx] = 1.0
+
+        turn_tensor = torch.tensor([observation.get("turn", 1) / 20.0], dtype=torch.float32, device=self.device)
+        life_tensor = torch.tensor(
+            [
+                perspective.get("life", self.starting_life) / self.starting_life,
+                opponent.get("life", self.starting_life) / self.starting_life,
+            ],
+            dtype=torch.float32,
+            device=self.device,
+        )
+
+        mana_tensor = torch.tensor(
+            [
+                self._mana_total(perspective) / 6.0,
+                self._mana_total(opponent) / 6.0,
+            ],
+            dtype=torch.float32,
+            device=self.device,
+        )
+
+        zone_features: List[Tensor] = []
+        for label, owner, zone_name in self.zone_specs:
+            cards = self._resolve_cards(game, perspective if owner == "SELF" else opponent, zone_name)
+            indices, descriptors, stats = self._prepare_zone(label, cards, zone_name)
+            zone_features.append(self.zone_encoders[label](indices, descriptors, stats))
+
+        features = torch.cat([life_tensor, turn_tensor, phase_vector, mana_tensor, *zone_features], dim=-1)
+        return features
+
+    def _fallback(self, observation: dict) -> Tensor:
+        players = observation.get("players", {})
+        active_id = observation.get("active_player")
+        opponent_id = next((pid for pid in players.keys() if pid != active_id), None)
+        device = self.device
+        buffer = torch.zeros(self._output_dim, dtype=torch.float32, device=device)
+        if active_id is None or opponent_id is None:
+            return buffer
+        active = players[active_id]
+        opponent = players[opponent_id]
+        stack_size = len(observation.get("stack", []))
+        buffer[0] = active.get("life", self.starting_life) / self.starting_life
+        buffer[1] = opponent.get("life", self.starting_life) / self.starting_life
+        buffer[2] = observation.get("turn", 1) / 20.0
+        phase_name = observation.get("phase")
+        if phase_name in self.phase_index:
+            phase_pos = 3 + self.phase_index[phase_name]
+            buffer[phase_pos] = 1.0
+        mana_offset = 3 + len(self.phase_order)
+        buffer[mana_offset] = self._mana_total(active) / 6.0
+        buffer[mana_offset + 1] = self._mana_total(opponent) / 6.0
+        # Use simple normalized counts for first zone embedding slots as a coarse proxy.
+        zone_counts = {
+            "self_hand": len(active.get("zones", {}).get("HAND", [])) / 10.0,
+            "self_battlefield": len(active.get("zones", {}).get("BATTLEFIELD", [])) / 10.0,
+            "opp_battlefield": len(opponent.get("zones", {}).get("BATTLEFIELD", [])) / 10.0,
+            "self_graveyard": len(active.get("zones", {}).get("GRAVEYARD", [])) / 20.0,
+            "opp_graveyard": len(opponent.get("zones", {}).get("GRAVEYARD", [])) / 20.0,
+            "self_library": len(active.get("zones", {}).get("LIBRARY", [])) / 60.0,
+        }
+        for label, _, _ in self.zone_specs:
+            offset = self._zone_offsets[label]
+            buffer[offset] = zone_counts.get(label, 0.0)
+        if stack_size:
+            buffer[-1] = min(stack_size / 5.0, 1.0)
+        return buffer
+
+    def _resolve_cards(self, game: Game, player_entry: dict, zone_name: str) -> List[Card]:
+        zone_entries = player_entry.get("zones", {}).get(zone_name, [])
+        cards: List[Card] = []
+        for entry in zone_entries:
+            card_id = entry.get("id")
+            if card_id is None:
+                continue
+            try:
+                resolved = game.find_card(int(card_id))
+            except (ValueError, TypeError):
+                resolved = None
+            if resolved is not None:
+                cards.append(resolved)
+        return cards
+
+    @staticmethod
+    def _mana_total(player_entry: dict) -> float:
+        pool = player_entry.get("mana_pool", {})
+        if isinstance(pool, dict):
+            return float(sum(pool.values()))
+        return 0.0
+
+    def _prepare_zone(self, label: str, cards: Sequence[Card], zone_name: str) -> Tuple[Tensor, Tensor, Tensor]:
+        device = self.device
+        if not cards:
+            descriptor_dim = self.card_encoder.descriptor_size
+            indices = torch.zeros(0, dtype=torch.long, device=device)
+            descriptors = torch.zeros((0, descriptor_dim), dtype=torch.float32, device=device)
+            stats = torch.zeros(5, dtype=torch.float32, device=device)
+            if self.use_zone_cache:
+                self._zone_cache.pop(label, None)
+            return indices, descriptors, stats
+
+        capacity = self.zone_capacities.get(zone_name, 10.0)
+        total_cards = float(len(cards))
+        creatures = 0.0
+        lands = 0.0
+        mana_sources = 0.0
+        tapped = 0.0
+        signature_parts: List[Tuple] = []
+        indices_list: List[int] = [] if not self.use_zone_cache else []
+        descriptors_list: List[List[float]] = [] if not self.use_zone_cache else []
+        for card in cards:
+            if not self.use_zone_cache:
+                indices_list.append(self.vocab.index_for(card))
+                descriptors_list.append(self.card_encoder.descriptor_values(card))
+            if card.is_creature():
+                creatures += 1.0
+            if card.is_land():
+                lands += 1.0
+            if card.produces_mana():
+                mana_sources += 1.0
+            if card.tapped:
+                tapped += 1.0
+            counters_signature = tuple(sorted(card.counters.items())) if card.counters else ()
+            signature_parts.append(
+                (
+                    card.card_id,
+                    card.controller_id,
+                    card.tapped,
+                    card.summoning_sick,
+                    card.damage_marked,
+                    counters_signature,
+                    card.zone.zone_type.name if card.zone else "UNKNOWN",
+                    card.power,
+                    card.toughness,
+                )
+            )
+
+        signature = tuple(signature_parts)
+        if self.use_zone_cache:
+            cached = self._zone_cache.get(label)
+            if cached is not None and cached[0] == signature:
+                return cached[1], cached[2], cached[3]
+
+        if self.use_zone_cache:
+            indices_list = []
+            descriptors_list = []
+            for card in cards:
+                indices_list.append(self.vocab.index_for(card))
+                descriptors_list.append(self.card_encoder.descriptor_values(card))
+
+        indices = torch.tensor(indices_list, dtype=torch.long, device=device)
+        descriptors = torch.tensor(descriptors_list, dtype=torch.float32, device=device)
+        stats = torch.tensor(
+            [
+                total_cards / max(capacity, 1.0),
+                creatures / max(capacity, 1.0),
+                lands / max(capacity, 1.0),
+                mana_sources / max(capacity, 1.0),
+                tapped / max(total_cards, 1.0),
+            ],
+            dtype=torch.float32,
+            device=device,
+        )
+
+        if self.use_zone_cache:
+            self._zone_cache[label] = (signature, indices, descriptors, stats)
+        return indices, descriptors, stats
+
+    def clear_cache(self) -> None:
+        self._zone_cache.clear()
+
+    def _apply(self, fn):  # type: ignore[override]
+        super()._apply(fn)
+        self.clear_cache()
+        return self

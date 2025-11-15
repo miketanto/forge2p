@@ -9,7 +9,7 @@ from typing import Dict, List, Tuple
 
 import torch
 
-from forge2p.rl_self_play import DEVICE, SelfPlayEnv, encode_action, extract_features
+from forge2p.rl_self_play import DEVICE, SelfPlayEnv, _build_observation_encoder, encode_action
 from forge2p.rl_self_play_lstm import RecurrentSelfPlayPolicy
 from forge2p.zone import ZoneType
 
@@ -88,8 +88,8 @@ def _describe_action(game, action: str) -> str:
     return action
 
 
-def _load_policy(path: str, obs_dim: int, action_dim: int) -> RecurrentSelfPlayPolicy:
-    policy = RecurrentSelfPlayPolicy(obs_dim, action_dim).to(DEVICE)
+def _load_policy(path: str, obs_dim: int, action_dim: int, encoder) -> RecurrentSelfPlayPolicy:
+    policy = RecurrentSelfPlayPolicy(obs_dim, action_dim, encoder=encoder).to(DEVICE)
     state = torch.load(path, map_location=DEVICE)
     if isinstance(state, dict) and "policy_state" in state:
         policy.load_state_dict(state["policy_state"])
@@ -104,15 +104,18 @@ def run_inference(
     episodes: int,
     seed: int,
     deterministic: bool,
+    use_zone_cache: bool,
 ) -> None:
     random.seed(seed)
     torch.manual_seed(seed)
 
     env = SelfPlayEnv(seed=seed)
     observation, info = env.reset()
-    obs_dim = extract_features(observation).numel()
+    encoder = _build_observation_encoder(use_zone_cache)
+    obs_dim = encoder(observation, env.game).numel()
     action_dim = encode_action("pass").numel()
-    policy = _load_policy(policy_path, obs_dim, action_dim)
+    policy = _load_policy(policy_path, obs_dim, action_dim, encoder)
+    policy.reset_cache()
 
     for episode in range(episodes):
         if episode > 0:
@@ -120,6 +123,7 @@ def run_inference(
             random.seed(episode_seed)
             torch.manual_seed(episode_seed)
             observation, info = env.reset(seed=episode_seed)
+            policy.reset_cache()
         print(f"=== Episode {episode + 1} ===")
         step = 0
         done = False
@@ -129,13 +133,13 @@ def run_inference(
         }
         while not done:
             legal_actions = list(info["legal_actions"])
-            obs_tensor = extract_features(observation).to(DEVICE)
             acting_player = env.game.priority_player.player_id
-            h_state = hidden_states[acting_player]
+            h_state = hidden_states.setdefault(acting_player, policy.initial_state(device=DEVICE))
             with torch.no_grad():
                 action, _, next_state = policy.select_action(
-                    obs_tensor,
+                    observation,
                     legal_actions,
+                    env.game,
                     state=h_state,
                     deterministic=deterministic,
                 )
@@ -145,6 +149,9 @@ def run_inference(
                 observation, reward, terminated, truncated, info = env.step(action)
                 done = terminated or truncated
                 step += 1
+                if not done:
+                    next_player = env.game.priority_player.player_id
+                    hidden_states.setdefault(next_player, policy.initial_state(device=DEVICE))
                 continue
             phase = env.game.phase_handler.current_phase.name
             turn = env.game.phase_handler.turn_number
@@ -159,6 +166,9 @@ def run_inference(
             observation, reward, terminated, truncated, info = env.step(action)
             done = terminated or truncated
             step += 1
+            if not done:
+                next_player = env.game.priority_player.player_id
+                hidden_states.setdefault(next_player, policy.initial_state(device=DEVICE))
         winner = env.game.winner
         if winner is not None:
             print(f"Winner: {_player_label(env.game, winner)}\n")
@@ -181,8 +191,13 @@ def main() -> None:
         action="store_true",
         help="Use the highest-probability action instead of sampling.",
     )
+    parser.add_argument(
+        "--cache-zone-embeddings",
+        action="store_true",
+        help="Cache per-zone card tensors to speed up inference when state changes are small.",
+    )
     args = parser.parse_args()
-    run_inference(args.policy, args.episodes, args.seed, args.deterministic)
+    run_inference(args.policy, args.episodes, args.seed, args.deterministic, args.cache_zone_embeddings)
 
 
 if __name__ == "__main__":
