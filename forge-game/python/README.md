@@ -49,3 +49,41 @@ Install Gymnasium to enable the RL adaptor:
 ```bash
 /path/to/.venv/bin/pip install -e .[rl]
 ```
+
+## PPO LSTM training (with imitation warm start)
+
+Use the imitation-capable trainer to warm-start PPO from the recorded human (or visualizer) decisions captured in `data/trajectory.json` before self-play resumes:
+
+```bash
+cd python
+PYTHONPATH=src /path/to/.venv/bin/python -m forge2p.rl_self_play_ppo_lstm_il \
+  --episodes 2000 \
+  --update-every 5 \
+  --imitation-data data/trajectory.json \
+  --imitation-epochs 1 \
+  --imitation-batch-size 128
+```
+
+- `--imitation-data` points at the FastAPI visualizer export (e.g., `trajectory.json`). The trainer automatically accepts JSON/JSONL trajectories.
+- `--imitation-epochs 1` runs one full imitation pass before PPO self-play, ensuring the policy initializes from the provided demonstrations.
+- Tweak `--episodes`, `--update-every`, or other PPO flags as needed—the imitation pretraining always completes before the first self-play rollout.
+
+### Preparing trajectories from the visualizer export
+
+The FastAPI visualizer records every priority pass as its own JSONL row (`data/trajectory.jsonl`).
+Aggregate those entries into the `steps` format expected by the imitation loader before
+pointing `--imitation-data` at the file:
+
+```bash
+cd python
+/path/to/.venv/bin/python tools/convert_visualizer_trajectory.py \
+  data/trajectory.jsonl \
+  data/trajectory.json
+```
+
+- The converter keeps the `action` string and `is_human` flag for every row and groups
+  consecutive moves into one trajectory per game. Use `--keep-fields` if you need additional
+  metadata.
+- Set `--increment-seed` when the JSONL log contains multiple games so each synthesized
+  trajectory uses a distinct seed value.
+- The output (`data/trajectory.json`) is what you should pass via `--imitation-data`.

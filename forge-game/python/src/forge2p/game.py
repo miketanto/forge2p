@@ -16,6 +16,7 @@ from .game_action_util import (
     activated_ability_available,
     activated_ability_targets,
     activated_abilities_for_card,
+    can_generate_cost,
 )
 from .mana import ManaCost, ManaPool
 from .phase import PhaseHandler, PhaseType
@@ -271,30 +272,6 @@ class Game:
                     if card.is_land():
                         actions.append(f"play-land:{card.card_id}")
 
-        untapped_mana_sources = [
-            permanent for permanent in battlefield if permanent.produces_mana() and not permanent.tapped
-        ]
-        mana_can_enable_action = False
-        if untapped_mana_sources:
-            prospective_pool = ManaPool()
-            for symbol, amount in priority_player.mana_pool.as_dict().items():
-                for _ in range(amount):
-                    prospective_pool.add(symbol, 1)
-            for source in untapped_mana_sources:
-                for symbol in source.mana_production or "":
-                    prospective_pool.add(symbol, 1)
-            for card in hand:
-                cost = ManaCost.parse(card.mana_cost)
-                if cost.generic == 0 and not cost.colored:
-                    continue
-                if self._can_cast_card(card, priority_player, phase, mana_pool=prospective_pool):
-                    mana_can_enable_action = True
-                    break
-
-        if mana_can_enable_action:
-            for permanent in untapped_mana_sources:
-                actions.append(f"tap-land:{permanent.card_id}")
-
         for card in hand:
             if not self._can_cast_card(card, priority_player, phase):
                 continue
@@ -506,7 +483,8 @@ class Game:
         cost = ManaCost.parse(card.mana_cost)
         pool = mana_pool if mana_pool is not None else player.mana_pool
         if not pool.can_pay(cost):
-            return False
+            if not can_generate_cost(player, cost):
+                return False
         if card.is_type("Instant"):
             return True
         if player.player_id != self._active_player_id:

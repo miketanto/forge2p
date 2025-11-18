@@ -1,0 +1,3623 @@
+[
+  {
+    "seed": 10,
+    "steps": [
+      {
+        "action": "play-land:30001",
+        "is_human": true
+      },
+      {
+        "action": "pass",
+        "is_human": true
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": true
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "play-land:40001",
+        "is_human": false
+      },
+      {
+        "action": "cast:40005->player:1",
+        "is_human": false
+      },
+      {
+        "action": "pay-mana:40001",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "play-land:30002",
+        "is_human": true
+      },
+      {
+        "action": "cast:30003",
+        "is_human": true
+      },
+      {
+        "action": "pay-mana:30001",
+        "is_human": true
+      },
+      {
+        "action": "pay-mana:30002",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "cast:40006->card:30003",
+        "is_human": false
+      },
+      {
+        "action": "pay-mana:40001",
+        "is_human": false
+      },
+      {
+        "action": "play-land:40002",
+        "is_human": false
+      },
+      {
+        "action": "cast:20036->player:1",
+        "is_human": false
+      },
+      {
+        "action": "pay-mana:40002",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "cast:30007",
+        "is_human": true
+      },
+      {
+        "action": "pay-mana:30001",
+        "is_human": true
+      },
+      {
+        "action": "pay-mana:30002",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "play-land:20010",
+        "is_human": false
+      },
+      {
+        "action": "cast:40003",
+        "is_human": false
+      },
+      {
+        "action": "pay-mana:20010",
+        "is_human": false
+      },
+      {
+        "action": "pay-mana:40001",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": true
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "attack:30007",
+        "is_human": true
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "block:30007->40003",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "cast:10017",
+        "is_human": true
+      },
+      {
+        "action": "pay-mana:30001",
+        "is_human": true
+      },
+      {
+        "action": "pay-mana:30002",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "play-land:20014",
+        "is_human": false
+      },
+      {
+        "action": "cast:40004",
+        "is_human": false
+      },
+      {
+        "action": "pay-mana:40001",
+        "is_human": false
+      },
+      {
+        "action": "pay-mana:40002",
+        "is_human": false
+      },
+      {
+        "action": "pay-mana:20010",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "play-land:10005",
+        "is_human": true
+      },
+      {
+        "action": "cast:30006->card:40004",
+        "is_human": true
+      },
+      {
+        "action": "pay-mana:30001",
+        "is_human": true
+      },
+      {
+        "action": "cast:10020",
+        "is_human": true
+      },
+      {
+        "action": "pay-mana:30002",
+        "is_human": true
+      },
+      {
+        "action": "pay-mana:10005",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "attack:10017",
+        "is_human": true
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "play-land:20013",
+        "is_human": false
+      },
+      {
+        "action": "cast:40007",
+        "is_human": false
+      },
+      {
+        "action": "pay-mana:40001",
+        "is_human": false
+      },
+      {
+        "action": "pay-mana:40002",
+        "is_human": false
+      },
+      {
+        "action": "cast:20021",
+        "is_human": false
+      },
+      {
+        "action": "pay-mana:20010",
+        "is_human": false
+      },
+      {
+        "action": "pay-mana:20014",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "play-land:10001",
+        "is_human": true
+      },
+      {
+        "action": "pass",
+        "is_human": true
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "attack:10017,10020",
+        "is_human": true
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "block:10017->40007;10020->20021",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "cast:10031",
+        "is_human": true
+      },
+      {
+        "action": "pay-mana:30001",
+        "is_human": true
+      },
+      {
+        "action": "pay-mana:30002",
+        "is_human": true
+      },
+      {
+        "action": "pay-mana:10005",
+        "is_human": true
+      },
+      {
+        "action": "pass",
+        "is_human": true
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "cast:20017",
+        "is_human": false
+      },
+      {
+        "action": "pay-mana:40001",
+        "is_human": false
+      },
+      {
+        "action": "pay-mana:40002",
+        "is_human": false
+      },
+      {
+        "action": "cast:20031",
+        "is_human": false
+      },
+      {
+        "action": "pay-mana:20010",
+        "is_human": false
+      },
+      {
+        "action": "pay-mana:20014",
+        "is_human": false
+      },
+      {
+        "action": "pay-mana:20013",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "cast:30005->card:20031",
+        "is_human": true
+      },
+      {
+        "action": "pay-mana:30001",
+        "is_human": true
+      },
+      {
+        "action": "pass",
+        "is_human": true
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "attack:10031",
+        "is_human": true
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "block:10031->20017",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "cast:30004",
+        "is_human": true
+      },
+      {
+        "action": "pay-mana:30002",
+        "is_human": true
+      },
+      {
+        "action": "pay-mana:10005",
+        "is_human": true
+      },
+      {
+        "action": "pay-mana:10001",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "cast:20039->card:10031",
+        "is_human": false
+      },
+      {
+        "action": "pay-mana:40001",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "play-land:10015",
+        "is_human": true
+      },
+      {
+        "action": "pass",
+        "is_human": true
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "attack:30004",
+        "is_human": true
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "cast:10025",
+        "is_human": true
+      },
+      {
+        "action": "pay-mana:30001",
+        "is_human": true
+      },
+      {
+        "action": "pay-mana:30002",
+        "is_human": true
+      },
+      {
+        "action": "cast:10016",
+        "is_human": true
+      },
+      {
+        "action": "pay-mana:10005",
+        "is_human": true
+      },
+      {
+        "action": "pay-mana:10001",
+        "is_human": true
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "cast:20020",
+        "is_human": false
+      },
+      {
+        "action": "pay-mana:40001",
+        "is_human": false
+      },
+      {
+        "action": "pay-mana:40002",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "play-land:10010",
+        "is_human": true
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "attack:30004,10025,10016",
+        "is_human": true
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "block:10016->20020",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "cast:20018",
+        "is_human": false
+      },
+      {
+        "action": "pay-mana:40001",
+        "is_human": false
+      },
+      {
+        "action": "pay-mana:40002",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "cast:10038->card:20018",
+        "is_human": true
+      },
+      {
+        "action": "pay-mana:30001",
+        "is_human": true
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "attack:30004,10025",
+        "is_human": true
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "cast:20030",
+        "is_human": false
+      },
+      {
+        "action": "pay-mana:40001",
+        "is_human": false
+      },
+      {
+        "action": "pay-mana:40002",
+        "is_human": false
+      },
+      {
+        "action": "pay-mana:20010",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "play-land:10007",
+        "is_human": true
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": true
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "cast:20016",
+        "is_human": false
+      },
+      {
+        "action": "pay-mana:40001",
+        "is_human": false
+      },
+      {
+        "action": "pay-mana:40002",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "attack:20030",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "block:20030->30004,10025",
+        "is_human": true
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "play-land:10011",
+        "is_human": true
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "attack:30004",
+        "is_human": true
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "block:30004->20016",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "play-land:20005",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": true
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "attack:30004",
+        "is_human": true
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": true
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "play-land:20007",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": true
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "attack:30004",
+        "is_human": true
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": true
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "cast:20026",
+        "is_human": false
+      },
+      {
+        "action": "pay-mana:40001",
+        "is_human": false
+      },
+      {
+        "action": "pay-mana:40002",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "play-land:10004",
+        "is_human": true
+      },
+      {
+        "action": "pass",
+        "is_human": true
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "attack:30004",
+        "is_human": true
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "block:30004->20026",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": true
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "cast:20022",
+        "is_human": false
+      },
+      {
+        "action": "pay-mana:40001",
+        "is_human": false
+      },
+      {
+        "action": "pay-mana:40002",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": true
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "attack:30004",
+        "is_human": true
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "block:30004->20022",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "cast:10034",
+        "is_human": true
+      },
+      {
+        "action": "pay-mana:30001",
+        "is_human": true
+      },
+      {
+        "action": "pay-mana:30002",
+        "is_human": true
+      },
+      {
+        "action": "pay-mana:10005",
+        "is_human": true
+      },
+      {
+        "action": "cast:10021",
+        "is_human": true
+      },
+      {
+        "action": "pay-mana:10001",
+        "is_human": true
+      },
+      {
+        "action": "pay-mana:10015",
+        "is_human": true
+      },
+      {
+        "action": "pass",
+        "is_human": true
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "play-land:20001",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "play-land:10012",
+        "is_human": true
+      },
+      {
+        "action": "cast:10037->player:2",
+        "is_human": true
+      },
+      {
+        "action": "pay-mana:30001",
+        "is_human": true
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "attack:30004,10034,10021",
+        "is_human": true
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      },
+      {
+        "action": "pass",
+        "is_human": false
+      }
+    ]
+  }
+]

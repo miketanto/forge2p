@@ -104,14 +104,19 @@ def run_inference(
     episodes: int,
     seed: int,
     deterministic: bool,
+    mirror_draws: bool,
 ) -> None:
     random.seed(seed)
     torch.manual_seed(seed)
 
-    env = SelfPlayEnv(seed=seed)
+    env = SelfPlayEnv(seed=seed, mirror_draws=mirror_draws)
     observation, info = env.reset()
     obs_dim = extract_features(observation, env.game).numel()
-    action_dim = encode_action(info["legal_actions"][0]).numel()
+    action_dim = encode_action(
+        info["legal_actions"][0],
+        env.game,
+        env.game.priority_player.player_id,
+    ).numel()
     policy = _load_policy(policy_path, obs_dim, action_dim)
 
     for episode in range(episodes):
@@ -137,6 +142,8 @@ def run_inference(
                     obs_tensor,
                     legal_actions,
                     state,
+                    env.game,
+                    acting_player,
                     deterministic=deterministic,
                 )
             hidden_states[acting_player] = next_state
@@ -179,8 +186,13 @@ def main() -> None:
         action="store_true",
         help="Use the highest-probability action instead of sampling.",
     )
+    parser.add_argument(
+        "--mirror-draws",
+        action="store_true",
+        help="Force both libraries to share the post-shuffle order so mirrored draws occur for all seeds.",
+    )
     args = parser.parse_args()
-    run_inference(args.policy, args.episodes, args.seed, args.deterministic)
+    run_inference(args.policy, args.episodes, args.seed, args.deterministic, args.mirror_draws)
 
 
 if __name__ == "__main__":

@@ -19,6 +19,7 @@ from .rl_self_play import (
     SelfPlayEnv,
     _build_observation_encoder,
     _set_active_encoder,
+    compute_epsilon,
     encode_action,
 )
 
@@ -107,21 +108,51 @@ class RecurrentSelfPlayPolicy(nn.Module):
         game,
         state: Optional[Tuple[Tensor, Tensor]] = None,
         deterministic: bool = False,
+        epsilon: float = 0.0,
     ) -> Tuple[str, Tensor, Tuple[Tensor, Tensor]]:
         obs = self.encode_observation(observation, game)
         if state is None:
             state = self.initial_state(device=obs.device)
-        action_feats = torch.stack([encode_action(action) for action in legal_actions]).to(obs.device)
+        acting_player_id = game.priority_player.player_id if game is not None else None
+        action_feats = torch.stack(
+            [encode_action(action, game, acting_player_id) for action in legal_actions]
+        ).to(obs.device)
         logits, next_state = self.forward(obs, state, action_feats)
+        log_probs = torch.log_softmax(logits, dim=0)
         if deterministic:
-            idx = torch.argmax(logits)
-            log_prob = torch.log_softmax(logits, dim=0)[idx]
+            idx = torch.argmax(logits).item()
+            log_prob = log_probs[idx]
         else:
-            probs = torch.softmax(logits, dim=0)
-            distribution = Categorical(probs)
-            idx = distribution.sample()
-            log_prob = distribution.log_prob(idx)
-        return legal_actions[int(idx.item())], log_prob, next_state
+            use_random = epsilon > 0.0 and random.random() < epsilon
+            if use_random:
+                idx = int(torch.randint(logits.size(0), (1,), device=logits.device).item())
+                log_prob = log_probs[idx]
+            else:
+                distribution = Categorical(logits=logits)
+                sample = distribution.sample()
+                idx = int(sample.item())
+                log_prob = distribution.log_prob(sample)
+        return legal_actions[idx], log_prob, next_state
+
+
+def batched_reinforce_update(
+    batch: Sequence[Tuple[List[Tensor], List[int], int]],
+    optimizer: torch.optim.Optimizer,
+    outcome_weight: float = 1.0,
+) -> float:
+    total_actions = sum(len(log_probs) for log_probs, _, _ in batch)
+    if total_actions == 0:
+        return 0.0
+    loss = torch.tensor(0.0, device=DEVICE)
+    for log_probs, actors, winner in batch:
+        for log_prob, player_id in zip(log_probs, actors):
+            outcome = outcome_weight if player_id == winner else -outcome_weight
+            loss = loss - log_prob * outcome
+    loss = loss / float(total_actions)
+    optimizer.zero_grad()
+    loss.backward()
+    optimizer.step()
+    return loss.detach().cpu().item()
 
 
 def reinforce_update(
@@ -133,14 +164,7 @@ def reinforce_update(
 ) -> float:
     if not log_probs:
         return 0.0
-    loss = torch.tensor(0.0, device=DEVICE)
-    for log_prob, player_id in zip(log_probs, actors):
-        outcome = outcome_weight if player_id == winner else -outcome_weight
-        loss = loss - log_prob * outcome
-    optimizer.zero_grad()
-    loss.backward()
-    optimizer.step()
-    return loss.detach().cpu().item()
+    return batched_reinforce_update([(log_probs, actors, winner)], optimizer, outcome_weight)
 
 
 def load_policy_state(
@@ -162,8 +186,13 @@ def run_episode(
     env: SelfPlayEnv,
     policy: RecurrentSelfPlayPolicy,
     opponent_policy: Optional[RecurrentSelfPlayPolicy] = None,
+    epsilon: float = 0.0,
+    episode_seed: Optional[int] = None,
 ) -> Tuple[List[Tensor], List[int]]:
-    observation, info = env.reset()
+    if episode_seed is not None:
+        observation, info = env.reset(seed=episode_seed)
+    else:
+        observation, info = env.reset()
     policy.reset_cache()
     if opponent_policy is not None:
         opponent_policy.reset_cache()
@@ -203,6 +232,7 @@ def run_episode(
                 legal_actions,
                 env.game,
                 state,
+                epsilon=epsilon,
             )
         hidden_pool[acting_player] = next_state
         observation, reward, terminated, truncated, info = env.step(action)
@@ -225,10 +255,11 @@ def evaluate_head_to_head(
     policy_old: RecurrentSelfPlayPolicy,
     episodes: int,
     seed: int,
+    mirror_draws: bool = False,
 ) -> float:
     if episodes <= 0:
         return 0.0
-    env = SelfPlayEnv(seed=seed)
+    env = SelfPlayEnv(seed=seed, alternate_starting_player=False, mirror_draws=mirror_draws)
     new_player_id = env.game.players[0].player_id
     wins = 0
     for episode in range(episodes):
@@ -273,7 +304,14 @@ def evaluate_head_to_head(
 
 def train_self_play(config: Optional[SelfPlayConfig] = None) -> None:
     cfg = config or SelfPlayConfig()
-    env = SelfPlayEnv(seed=cfg.seed)
+    random.seed(cfg.seed)
+    torch.manual_seed(cfg.seed)
+    env_seed = cfg.env_seed if cfg.env_seed is not None else cfg.seed
+    env = SelfPlayEnv(
+        seed=env_seed,
+        alternate_starting_player=cfg.randomize_env,
+        mirror_draws=cfg.mirror_draws,
+    )
     obs_sample, _ = env.reset()
     encoder = _build_observation_encoder(cfg.cache_zone_embeddings)
     obs_dim = encoder(obs_sample, env.game).numel()
@@ -305,6 +343,9 @@ def train_self_play(config: Optional[SelfPlayConfig] = None) -> None:
 
     win_rates: List[float] = []
     checkpoint_interval = max(1, cfg.checkpoint_interval)
+    batch_limit = max(1, cfg.batch_size)
+    batch_data: List[Tuple[List[Tensor], List[int], int]] = []
+    loss_value = 0.0
     for episode in range(start_episode + 1, cfg.episodes + 1):
         opponent_policy: Optional[RecurrentSelfPlayPolicy] = None
         use_previous = (
@@ -320,17 +361,35 @@ def train_self_play(config: Optional[SelfPlayConfig] = None) -> None:
             ).to(DEVICE)
             load_policy_state(previous_checkpoint_path, opponent_policy)
             opponent_policy.eval()
-        log_probs, actors = run_episode(env, policy, opponent_policy)
+        episode_seed = None
+        if cfg.randomize_env:
+            episode_seed = random.randint(0, 2**31 - 1)
+        epsilon_value = compute_epsilon(cfg, episode)
+        log_probs, actors = run_episode(
+            env,
+            policy,
+            opponent_policy,
+            epsilon=epsilon_value,
+            episode_seed=episode_seed,
+        )
         winner = env.game.winner or env.game.priority_player.player_id
-        loss_value = reinforce_update(log_probs, actors, winner, optimizer)
+        batch_data.append((log_probs, actors, winner))
+        if len(batch_data) >= batch_limit:
+            loss_value = batched_reinforce_update(batch_data, optimizer)
+            batch_data.clear()
         win = 1.0 if winner == env.game.players[0].player_id else 0.0
         win_rates.append(win)
         if episode % 50 == 0:
             recent = win_rates[-50:]
             avg_win = sum(recent) / len(recent)
-            print(f"Episode {episode:04d} | Loss {loss_value:.3f} | Recent win% {avg_win:.2%}")
+            print(
+                f"Episode {episode:04d} | Loss {loss_value:.3f} | Recent win% {avg_win:.2%} | Eps {epsilon_value:.3f}"
+            )
 
         if episode % checkpoint_interval == 0 or episode == cfg.episodes:
+            if batch_data:
+                loss_value = batched_reinforce_update(batch_data, optimizer)
+                batch_data.clear()
             checkpoint_path = f"self_play_policy_lstm_ep{episode:04d}.pt"
             checkpoint_payload = {
                 "episode": episode,
@@ -365,6 +424,7 @@ def train_self_play(config: Optional[SelfPlayConfig] = None) -> None:
                     previous_eval,
                     cfg.evaluation_games,
                     seed=eval_seed,
+                    mirror_draws=cfg.mirror_draws,
                 )
                 print(
                     " "
@@ -395,6 +455,12 @@ def main() -> None:
     )
     parser.add_argument("--seed", type=int, default=SelfPlayConfig.seed, help="Base random seed.")
     parser.add_argument(
+        "--env-seed",
+        type=int,
+        default=None,
+        help="Seed used to build the deterministic self-play scenario (defaults to --seed).",
+    )
+    parser.add_argument(
         "--checkpoint-interval",
         type=int,
         default=SelfPlayConfig.checkpoint_interval,
@@ -423,17 +489,58 @@ def main() -> None:
         default=0.3,
         help="Probability of sampling the previous checkpoint as the opponent during training episodes.",
     )
+    parser.add_argument(
+        "--batch-size",
+        type=int,
+        default=SelfPlayConfig.batch_size,
+        help="Number of episodes to accumulate before each policy update.",
+    )
+    parser.add_argument(
+        "--randomize-env",
+        action="store_true",
+        help="Shuffle decks and alternate starting seats using new seeds every episode.",
+    )
+    parser.add_argument(
+        "--mirror-draws",
+        action="store_true",
+        help="Force both libraries to share the post-shuffle order so mirrored draws occur for all seeds.",
+    )
+    parser.add_argument(
+        "--epsilon",
+        type=float,
+        default=SelfPlayConfig.epsilon,
+        help="Minimum exploration rate after decay for epsilon-greedy sampling during training episodes.",
+    )
+    parser.add_argument(
+        "--epsilon-start",
+        type=float,
+        default=SelfPlayConfig.epsilon_start,
+        help="Initial epsilon value before decay.",
+    )
+    parser.add_argument(
+        "--epsilon-decay-episodes",
+        type=int,
+        default=SelfPlayConfig.epsilon_decay_episodes,
+        help="Episodes over which epsilon decays linearly (defaults to total episodes).",
+    )
     args = parser.parse_args()
 
     config = SelfPlayConfig(
         episodes=args.episodes,
         learning_rate=args.learning_rate,
         seed=args.seed,
+        env_seed=args.env_seed,
         checkpoint_interval=args.checkpoint_interval,
         evaluation_games=args.evaluation_games,
         resume_from=args.resume_from,
         cache_zone_embeddings=args.cache_zone_embeddings,
         previous_opponent_prob=args.previous_opponent_prob,
+        batch_size=args.batch_size,
+        randomize_env=args.randomize_env,
+        mirror_draws=args.mirror_draws,
+        epsilon=args.epsilon,
+        epsilon_start=args.epsilon_start,
+        epsilon_decay_episodes=args.epsilon_decay_episodes,
     )
     train_self_play(config)
 

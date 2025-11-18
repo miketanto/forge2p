@@ -117,11 +117,12 @@ def run_inference(
     seed: int,
     deterministic: bool,
     use_zone_cache: bool,
+    mirror_draws: bool,
 ) -> None:
     random.seed(seed)
     torch.manual_seed(seed)
 
-    env = SelfPlayEnv(seed=seed)
+    env = SelfPlayEnv(seed=seed, mirror_draws=mirror_draws)
     observation, info = env.reset()
     action_dim = encode_action("pass").numel()
     policy = _load_policy(policy_path, action_dim, use_zone_cache)
@@ -183,8 +184,20 @@ def main() -> None:
         action="store_true",
         help="Cache per-zone card tensors to speed up inference when board state changes slowly.",
     )
+    parser.add_argument(
+        "--mirror-draws",
+        action="store_true",
+        help="Force both libraries to share the post-shuffle order so mirrored draws occur for all seeds.",
+    )
     args = parser.parse_args()
-    run_inference(args.policy, args.episodes, args.seed, args.deterministic, args.cache_zone_embeddings)
+    run_inference(
+        args.policy,
+        args.episodes,
+        args.seed,
+        args.deterministic,
+        args.cache_zone_embeddings,
+        args.mirror_draws,
+    )
 
 
 if __name__ == "__main__":

@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import argparse
 import random
-from typing import Dict, List, Tuple
+from typing import Dict, Iterable, List, Tuple
 
 import torch
 
@@ -42,12 +42,12 @@ def _describe_action(game, action: str) -> str:
     if action.startswith("play-land:"):
         card_id = int(action.split(":", 1)[1])
         return f"Play land {_card_label(game, card_id)}"
-    if action.startswith("tap-land:"):
-        card_id = int(action.split(":", 1)[1])
-        return f"Tap {_card_label(game, card_id)} for mana"
     if action.startswith("discard:"):
         card_id = int(action.split(":", 1)[1])
         return f"Discard {_card_label(game, card_id)}"
+    if action.startswith("pay-mana:"):
+        card_id = int(action.split(":", 1)[1])
+        return f"Pay mana using {_card_label(game, card_id)}"
     if action.startswith("cast:"):
         payload = action.split(":", 1)[1]
         card_segment = payload.split("->", 1)[0]
@@ -64,6 +64,22 @@ def _describe_action(game, action: str) -> str:
                 target_text = target_spec
             return f"Cast {_card_label(game, card_id)} targeting {target_text}"
         return f"Cast {_card_label(game, card_id)}"
+    if action.startswith("activate:"):
+        payload = action.split(":", 1)[1]
+        card_segment, ability_key = payload.split(":", 1)
+        card_id = int(card_segment)
+        if "->" in ability_key:
+            ability_key, target_spec = ability_key.split("->", 1)
+            if target_spec.startswith("player:"):
+                target_id = int(target_spec.split(":", 1)[1])
+                target_text = _player_label(game, target_id)
+            elif target_spec.startswith("card:"):
+                target_id = int(target_spec.split(":", 1)[1])
+                target_text = _card_label(game, target_id)
+            else:
+                target_text = target_spec
+            return f"Activate {ability_key} on {_card_label(game, card_id)} targeting {target_text}"
+        return f"Activate {ability_key} on {_card_label(game, card_id)}"
     if action.startswith("attack:"):
         ids_segment = action.split(":", 1)[1]
         if not ids_segment:
@@ -88,6 +104,18 @@ def _describe_action(game, action: str) -> str:
     return action
 
 
+def _print_action_space(game, actions: Iterable[str]) -> None:
+    actions = list(actions)
+    if not actions:
+        print("    Legal actions: (none)")
+        return
+    print("    Legal actions:")
+    for idx, action in enumerate(actions, start=1):
+        description = _describe_action(game, action)
+        pretty = description or action
+        print(f"      [{idx:02d}] {action} -> {pretty}")
+
+
 def _load_policy(path: str, obs_dim: int, action_dim: int, encoder) -> RecurrentSelfPlayPolicy:
     policy = RecurrentSelfPlayPolicy(obs_dim, action_dim, encoder=encoder).to(DEVICE)
     state = torch.load(path, map_location=DEVICE)
@@ -105,11 +133,12 @@ def run_inference(
     seed: int,
     deterministic: bool,
     use_zone_cache: bool,
+    mirror_draws: bool,
 ) -> None:
     random.seed(seed)
     torch.manual_seed(seed)
 
-    env = SelfPlayEnv(seed=seed)
+    env = SelfPlayEnv(seed=seed, mirror_draws=mirror_draws)
     observation, info = env.reset()
     encoder = _build_observation_encoder(use_zone_cache)
     obs_dim = encoder(observation, env.game).numel()
@@ -157,6 +186,7 @@ def run_inference(
             turn = env.game.phase_handler.turn_number
             if turn != last_reported_turn:
                 print(f"--- Turn {turn} Status: {_format_turn_status(env.game)}")
+                _print_action_space(env.game, legal_actions)
                 last_reported_turn = turn
             priority_player = env.game.priority_player
             priority_label = f"{priority_player.name} (P{priority_player.player_id})"
@@ -196,8 +226,20 @@ def main() -> None:
         action="store_true",
         help="Cache per-zone card tensors to speed up inference when state changes are small.",
     )
+    parser.add_argument(
+        "--mirror-draws",
+        action="store_true",
+        help="Force both libraries to share the post-shuffle order so mirrored draws occur for all seeds.",
+    )
     args = parser.parse_args()
-    run_inference(args.policy, args.episodes, args.seed, args.deterministic, args.cache_zone_embeddings)
+    run_inference(
+        args.policy,
+        args.episodes,
+        args.seed,
+        args.deterministic,
+        args.cache_zone_embeddings,
+        args.mirror_draws,
+    )
 
 
 if __name__ == "__main__":

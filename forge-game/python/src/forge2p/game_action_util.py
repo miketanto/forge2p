@@ -160,7 +160,7 @@ def activated_ability_available(context: ActivatedAbilityContext, template: Acti
             return False
     if template.mana_cost:
         cost = ManaCost.parse(template.mana_cost)
-        if not _can_generate_cost(controller, cost):
+        if not can_generate_cost(controller, cost):
             return False
     return True
 
@@ -218,7 +218,7 @@ def deal_damage(target: object, amount: int) -> None:
     raise ValueError("Unsupported damage target type")
 
 
-def _can_generate_cost(controller: Player, cost: ManaCost) -> bool:
+def can_generate_cost(controller: Player, cost: ManaCost) -> bool:
     """Rudimentary check that the controller can produce the required mana."""
 
     pool_snapshot = dict(controller.mana_pool.as_dict())
@@ -261,87 +261,12 @@ def _can_generate_cost(controller: Player, cost: ManaCost) -> bool:
 def _register_default_content() -> None:
     """Populate the registries with the minimal self-play card pool."""
 
-    def bolt(context: SpellContext, target: Optional[object]) -> None:
+    def drill_shot(context: SpellContext, target: Optional[object]) -> None:
         if target is None:
-            raise ValueError("Lightning Bolt requires a target")
+            raise ValueError("Drill Shot requires a target")
         deal_damage(target, 3)
 
-    register_spell_effect("Lightning Bolt", bolt)
-
-    def lava_axe(context: SpellContext, target: Optional[object]) -> None:
-        recipient: Optional[object] = target
-        if recipient is None:
-            opponents = context.game.opponents(context.controller.player_id)
-            recipient = opponents[0] if opponents else None
-        if not isinstance(recipient, Player):
-            raise ValueError("Lava Axe must damage a player target")
-        deal_damage(recipient, 5)
-
-    register_spell_effect("Lava Axe", lava_axe)
-
-    def pyromancer_etb(context: PermanentContext) -> None:
-        opponents = context.game.opponents(context.controller.player_id)
-        if not opponents:
-            return
-        deal_damage(opponents[0], 2)
-        context.game.state_based_actions.check()
-
-    register_enter_the_battlefield_effect("Viashino Pyromancer", pyromancer_etb)
-
-    def bruiser_ability(context: ActivatedAbilityContext, target: Optional[object]) -> None:
-        recipient = target
-        if recipient is None:
-            opponents = context.game.opponents(context.controller.player_id)
-            recipient = opponents[0] if opponents else None
-        if recipient is None:
-            return
-        if not isinstance(recipient, Player):
-            raise ValueError("Flameheart Bruiser ability must target a player")
-        deal_damage(recipient, 1)
-        context.game.state_based_actions.check()
-
-    register_activated_ability(
-        "Flameheart Bruiser",
-        ActivatedAbilityTemplate(
-            key="searing-strike",
-            effect=bruiser_ability,
-            cost_tap=True,
-            target_type="opponent",
-            description="Tap: deal 1 damage to an opponent",
-        ),
-    )
-
-    def bruiser_trigger_condition(context: PermanentContext) -> Callable[[Event], bool]:
-        def _condition(event: Event) -> bool:
-            if context.permanent.zone is None or context.permanent.zone.zone_type != ZoneType.BATTLEFIELD:
-                return False
-            if event.type != EventType.PHASE_CHANGED:
-                return False
-            return (
-                event.payload.get("current") == PhaseType.BEGIN_COMBAT.name
-                and context.game.active_player.player_id == context.controller.player_id
-            )
-
-        return _condition
-
-    def bruiser_trigger_effect(context: PermanentContext) -> Callable[[Event], None]:
-        def _effect(event: Event) -> None:
-            opponents = context.game.opponents(context.controller.player_id)
-            if opponents:
-                deal_damage(opponents[0], 1)
-                context.game.state_based_actions.check()
-
-        return _effect
-
-    register_triggered_ability(
-        "Flameheart Bruiser",
-        TriggeredAbilityTemplate(
-            event_type=EventType.PHASE_CHANGED,
-            condition_factory=bruiser_trigger_condition,
-            effect_factory=bruiser_trigger_effect,
-            description="At the beginning of combat on your turn, deal 1 damage to an opponent.",
-        ),
-    )
+    register_spell_effect("Drill Shot", drill_shot)
 
 
 _register_default_content()

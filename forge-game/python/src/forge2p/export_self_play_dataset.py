@@ -15,8 +15,8 @@ from forge2p.rl_self_play import DEVICE, SelfPlayEnv, _build_observation_encoder
 from forge2p.rl_self_play_lstm import RecurrentSelfPlayPolicy, load_policy_state
 
 
-def _load_policy(policy_path: str, use_zone_cache: bool) -> Tuple[RecurrentSelfPlayPolicy, int, int]:
-    env = SelfPlayEnv(seed=7)
+def _load_policy(policy_path: str, use_zone_cache: bool, mirror_draws: bool) -> Tuple[RecurrentSelfPlayPolicy, int, int]:
+    env = SelfPlayEnv(seed=7, mirror_draws=mirror_draws)
     observation, _ = env.reset()
     encoder = _build_observation_encoder(use_zone_cache)
     obs_dim = encoder(observation, env.game).numel()
@@ -43,8 +43,9 @@ def generate_dataset(
     seed: int,
     deterministic: bool,
     use_zone_cache: bool,
+    mirror_draws: bool,
 ) -> None:
-    policy, obs_dim, action_dim = _load_policy(policy_path, use_zone_cache)
+    policy, obs_dim, action_dim = _load_policy(policy_path, use_zone_cache, mirror_draws)
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     with output_path.open("w", encoding="utf-8") as handle:
@@ -52,7 +53,7 @@ def generate_dataset(
             episode_seed = _episode_seed(seed, episode_index)
             random.seed(episode_seed)
             torch.manual_seed(episode_seed)
-            env = SelfPlayEnv(seed=episode_seed)
+            env = SelfPlayEnv(seed=episode_seed, mirror_draws=mirror_draws)
             observation, info = env.reset()
             policy.reset_cache()
             torch.set_grad_enabled(False)
@@ -67,7 +68,9 @@ def generate_dataset(
                 acting_player = env.game.priority_player.player_id
                 state = hidden_states.setdefault(acting_player, policy.initial_state(device=DEVICE))
                 obs_tensor = policy.encode_observation(observation, env.game)
-                action_embeddings = torch.stack([encode_action(action) for action in legal_actions]).to(DEVICE)
+                action_embeddings = torch.stack(
+                    [encode_action(action, env.game, acting_player) for action in legal_actions]
+                ).to(DEVICE)
                 logits, next_state = policy.forward(obs_tensor, state, action_embeddings)
                 probs = torch.softmax(logits, dim=0)
                 if deterministic:
@@ -142,6 +145,11 @@ def main() -> None:
         action="store_true",
         help="Enable zone-level embedding cache when building the observation encoder.",
     )
+    parser.add_argument(
+        "--mirror-draws",
+        action="store_true",
+        help="Force both libraries to share the post-shuffle order so mirrored draws occur for all seeds.",
+    )
     args = parser.parse_args()
 
     generate_dataset(
@@ -151,6 +159,7 @@ def main() -> None:
         seed=args.seed,
         deterministic=args.deterministic,
         use_zone_cache=args.cache_zone_embeddings,
+        mirror_draws=args.mirror_draws,
     )
 
 

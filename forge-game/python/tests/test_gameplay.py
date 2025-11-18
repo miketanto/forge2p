@@ -31,7 +31,7 @@ def test_cast_creature_moves_to_battlefield():
     assert creature.controller_id == player.player_id
 
 
-def test_legal_actions_include_land_and_tap():
+def test_legal_actions_include_land_and_cast():
     game = build_game()
     advance_to_phase(game, PhaseType.MAIN_PRECOMBAT)
     player = game.active_player
@@ -66,7 +66,8 @@ def test_legal_actions_include_land_and_tap():
     actions = game.legal_actions()
 
     assert f"play-land:{hand_land.card_id}" in actions
-    assert f"tap-land:{battlefield_land.card_id}" in actions
+    assert f"cast:{spell.card_id}" in actions
+    assert all(not action.startswith("tap-land:") for action in actions)
 
 
 def test_attack_action_subsets():
@@ -125,7 +126,7 @@ def test_play_land_consumes_land_play():
     assert f"play-land:{hand_land.card_id}" not in subsequent_actions
 
 
-def test_cast_action_requires_floating_mana():
+def test_cast_action_available_without_floating_mana():
     game = build_game()
     advance_to_phase(game, PhaseType.MAIN_PRECOMBAT)
     player = game.active_player
@@ -152,12 +153,7 @@ def test_cast_action_requires_floating_mana():
     player.zone(ZoneType.BATTLEFIELD).add(mountain)
 
     actions_before = game.legal_actions()
-    assert f"cast:{creature.card_id}" not in actions_before
-
-    game.action.tap_for_mana(mountain, player)
-
-    actions_after = game.legal_actions()
-    assert f"cast:{creature.card_id}" in actions_after
+    assert f"cast:{creature.card_id}" in actions_before
 
 
 def test_auto_untap_triggers_before_main_phase():
@@ -330,7 +326,7 @@ def test_cleanup_forces_discard_to_hand_size():
     assert all(not action.startswith("discard:") for action in actions_after_second)
 
 
-def test_tap_land_omitted_when_no_mana_sink():
+def test_no_cast_actions_when_hand_empty():
     game = build_game()
     advance_to_phase(game, PhaseType.MAIN_PRECOMBAT)
     player = game.active_player
@@ -350,10 +346,10 @@ def test_tap_land_omitted_when_no_mana_sink():
 
     actions = game.legal_actions()
 
-    assert f"tap-land:{land.card_id}" not in actions
+    assert all(not action.startswith("cast:") for action in actions)
 
 
-def test_tap_land_available_when_spell_needs_mana():
+def test_cast_action_present_when_spell_needs_mana():
     game = build_game()
     advance_to_phase(game, PhaseType.MAIN_PRECOMBAT)
     player = game.active_player
@@ -362,10 +358,11 @@ def test_tap_land_available_when_spell_needs_mana():
 
     bolt = Card(
         card_id=4611,
-        name="Lightning Bolt",
+        name="Drill Shot",
         owner_id=player.player_id,
         mana_cost="R",
-        types=("Instant",),
+        types=("Sorcery",),
+        target_types=("Player", "Creature"),
     )
     player.zone(ZoneType.HAND).add(bolt)
 
@@ -382,7 +379,7 @@ def test_tap_land_available_when_spell_needs_mana():
 
     actions = game.legal_actions()
 
-    assert f"tap-land:{land.card_id}" in actions
+    assert any(action.startswith(f"cast:{bolt.card_id}") for action in actions)
 
 
 def test_block_action_present_for_defender_priority():
@@ -484,7 +481,7 @@ def test_sorcery_speed_restriction_and_instant_responses():
 
     instant = Card(
         card_id=4500,
-        name="Lightning Bolt",
+        name="Quick Spark",
         owner_id=active.player_id,
         mana_cost="R",
         types=("Instant",),
@@ -492,10 +489,11 @@ def test_sorcery_speed_restriction_and_instant_responses():
     )
     sorcery = Card(
         card_id=4501,
-        name="Flame Burst",
+        name="Drill Shot",
         owner_id=active.player_id,
-        mana_cost="1R",
+        mana_cost="R",
         types=("Sorcery",),
+        target_types=("Player", "Creature"),
     )
 
     active.zone(ZoneType.HAND).add(instant)
@@ -535,10 +533,10 @@ def test_targeted_spell_requires_target():
     active = game.active_player
     bolt = Card(
         card_id=4600,
-        name="Lightning Bolt",
+        name="Drill Shot",
         owner_id=active.player_id,
         mana_cost="R",
-        types=("Instant",),
+        types=("Sorcery",),
         target_types=("Player", "Creature"),
     )
     active.zone(ZoneType.HAND).add(bolt)
@@ -550,72 +548,36 @@ def test_targeted_spell_requires_target():
     assert active.mana_pool.total_mana() == 1
 
 
-def test_lightning_bolt_eliminates_blocker_before_damage():
+def test_drill_shot_eliminates_creature():
     game = build_game()
+    advance_to_phase(game, PhaseType.MAIN_PRECOMBAT)
     active = game.active_player
     defender = game.opponents(active.player_id)[0]
 
-    goblin = Card(
-        card_id=4700,
-        name="Goblin Guide",
-        owner_id=active.player_id,
-        types=("Creature",),
-        power=2,
-        toughness=2,
-    )
-    goblin.summoning_sick = False
-    goblin.controller_id = active.player_id
-    active.zone(ZoneType.BATTLEFIELD).add(goblin)
-
-    mountain = Card(
-        card_id=4701,
-        name="Mountain",
-        owner_id=active.player_id,
-        types=("Land",),
-        mana_production="R",
-    )
-    mountain.controller_id = active.player_id
-    active.zone(ZoneType.BATTLEFIELD).add(mountain)
-
-    bolt = Card(
-        card_id=4702,
-        name="Lightning Bolt",
-        owner_id=active.player_id,
-        mana_cost="R",
-        types=("Instant",),
-        target_types=("Player", "Creature"),
-    )
-    active.zone(ZoneType.HAND).add(bolt)
-
-    blocker = Card(
+    target_creature = Card(
         card_id=4703,
-        name="Pyromancer",
+        name="Target Dummy",
         owner_id=defender.player_id,
         types=("Creature",),
-        power=2,
-        toughness=2,
+        power=3,
+        toughness=3,
     )
-    blocker.controller_id = defender.player_id
-    blocker.summoning_sick = False
-    defender.zone(ZoneType.BATTLEFIELD).add(blocker)
+    target_creature.controller_id = defender.player_id
+    target_creature.summoning_sick = False
+    defender.zone(ZoneType.BATTLEFIELD).add(target_creature)
 
-    advance_to_phase(game, PhaseType.DECLARE_ATTACKERS)
-    game.declare_attackers([goblin.card_id])
-    game.pass_priority()
-    game.pass_priority()
-    game.declare_blocker(goblin.card_id, blocker.card_id)
-    game.pass_priority()
+    spell = Card(
+        card_id=4702,
+        name="Drill Shot",
+        owner_id=active.player_id,
+        mana_cost="R",
+        types=("Sorcery",),
+        target_types=("Player", "Creature"),
+    )
+    active.zone(ZoneType.HAND).add(spell)
+    active.add_mana("R", 1)
 
-    game.action.tap_for_mana(mountain, active)
-    game.action.cast_spell(bolt, active, target=blocker)
+    game.action.cast_spell(spell, active, target=target_creature)
     game.action.resolve_top_of_stack()
 
-    assert blocker.zone.zone_type is ZoneType.GRAVEYARD
-
-    while game.phase_handler.current_phase != PhaseType.COMBAT_DAMAGE:
-        game.advance_phase()
-    starting_life = defender.life
-    game.advance_phase()
-
-    assert defender.life == starting_life
-    assert goblin.zone.zone_type is ZoneType.BATTLEFIELD
+    assert target_creature.zone.zone_type is ZoneType.GRAVEYARD

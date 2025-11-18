@@ -277,7 +277,7 @@ class GameAction:
         applied = apply_spell_effect(context, target)
         if applied:
             return
-        if card.name == "Lightning Bolt" and target is not None:
+        if card.name == "Drill Shot" and target is not None:
             deal_damage(target, 3)
 
     def _auto_pay_cost(self, controller: Player, cost: ManaCost) -> bool:

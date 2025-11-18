@@ -92,9 +92,19 @@ class CardFeatureEncoder(nn.Module):
         super().__init__()
         self.vocab = vocab
         self.embedding = nn.Embedding(vocab.capacity, embedding_dim)
-        # Descriptor: [cmc, power, toughness, is_creature, is_land, produces_mana,
-        # tapped, summoning_sick, damage_marked, counter_total, targets_player, targets_creature]
-        self._descriptor_size = 12
+        # Descriptor captures explicit combat stats and state flags. Ordering matters for cache reuse.
+        # [cmc, power_norm, toughness_norm, power_plus, power_minus,
+        #  can_attack, can_block, is_creature, is_land, produces_mana,
+        #  tapped, summoning_sick, damage_marked, counter_total,
+        #  targets_player, targets_creature]
+        self._descriptor_size = 16
+        token_dim = self.embedding.embedding_dim + self._descriptor_size
+        self._token_mlp = nn.Sequential(
+            nn.LayerNorm(token_dim),
+            nn.Linear(token_dim, token_dim),
+            nn.ReLU(),
+            nn.Linear(token_dim, token_dim),
+        )
 
     @property
     def output_dim(self) -> int:
@@ -110,18 +120,26 @@ class CardFeatureEncoder(nn.Module):
         index_tensor = torch.tensor(index, dtype=torch.long, device=device)
         template_vec = self.embedding(index_tensor)
         descriptor = self._descriptor_tensor(card, device)
-        return torch.cat([template_vec, descriptor], dim=-1)
+        combined = torch.cat([template_vec, descriptor], dim=-1)
+        return self._project_tokens(combined)
 
     def encode_cached(self, indices: Tensor, descriptors: Tensor) -> Tensor:
         if indices.numel() == 0:
             return torch.zeros((0, self.output_dim), dtype=torch.float32, device=indices.device)
         template_vecs = self.embedding(indices)
-        return torch.cat([template_vecs, descriptors], dim=-1)
+        combined = torch.cat([template_vecs, descriptors], dim=-1)
+        return self._project_tokens(combined)
 
     def descriptor_values(self, card: Card) -> List[float]:
         cmc = _estimate_cmc(card.mana_cost) / 6.0
-        power = float(card.power or 0) / 10.0
-        toughness = float(card.toughness or 0) / 10.0
+        raw_power = float(card.power or 0)
+        raw_toughness = float(card.toughness or 0)
+        power = raw_power / 10.0
+        toughness = raw_toughness / 10.0
+        power_plus = (raw_power + raw_toughness) / 20.0
+        power_minus = (raw_power - raw_toughness) / 10.0
+        can_attack = 1.0 if card.can_attack() else 0.0
+        can_block = 1.0 if card.can_block() else 0.0
         is_creature = 1.0 if card.is_creature() else 0.0
         is_land = 1.0 if card.is_land() else 0.0
         produces_mana = 1.0 if card.produces_mana() else 0.0
@@ -135,6 +153,10 @@ class CardFeatureEncoder(nn.Module):
             cmc,
             power,
             toughness,
+            power_plus,
+            power_minus,
+            can_attack,
+            can_block,
             is_creature,
             is_land,
             produces_mana,
@@ -149,6 +171,11 @@ class CardFeatureEncoder(nn.Module):
     def _descriptor_tensor(self, card: Card, device: torch.device) -> Tensor:
         return torch.tensor(self.descriptor_values(card), dtype=torch.float32, device=device)
 
+    def _project_tokens(self, combined: Tensor) -> Tensor:
+        if combined.dim() == 1:
+            return self._token_mlp(combined.unsqueeze(0)).squeeze(0)
+        return self._token_mlp(combined)
+
 
 class ZoneEncoder(nn.Module):
     """Aggregates a variable-sized set of card representations into a fixed embedding."""
@@ -157,7 +184,7 @@ class ZoneEncoder(nn.Module):
         super().__init__()
         self.card_encoder = card_encoder
         self.capacity = max(capacity, 1.0)
-        stats_dim = 5  # total, creatures, lands, mana sources, tapped ratio
+        stats_dim = 9  # total, creatures, lands, mana sources, tapped ratio, avg/max power/toughness
         card_dim = card_encoder.output_dim
         self.proj = nn.Sequential(
             nn.Linear(card_dim * 2 + stats_dim, hidden_dim),
@@ -345,7 +372,7 @@ class ObservationEncoder(nn.Module):
             descriptor_dim = self.card_encoder.descriptor_size
             indices = torch.zeros(0, dtype=torch.long, device=device)
             descriptors = torch.zeros((0, descriptor_dim), dtype=torch.float32, device=device)
-            stats = torch.zeros(5, dtype=torch.float32, device=device)
+            stats = torch.zeros(9, dtype=torch.float32, device=device)
             if self.use_zone_cache:
                 self._zone_cache.pop(label, None)
             return indices, descriptors, stats
@@ -356,6 +383,10 @@ class ObservationEncoder(nn.Module):
         lands = 0.0
         mana_sources = 0.0
         tapped = 0.0
+        total_power = 0.0
+        total_toughness = 0.0
+        max_power = 0.0
+        max_toughness = 0.0
         signature_parts: List[Tuple] = []
         indices_list: List[int] = [] if not self.use_zone_cache else []
         descriptors_list: List[List[float]] = [] if not self.use_zone_cache else []
@@ -371,6 +402,16 @@ class ObservationEncoder(nn.Module):
                 mana_sources += 1.0
             if card.tapped:
                 tapped += 1.0
+            if card.power is not None:
+                power_val = float(card.power)
+                total_power += power_val
+                if power_val > max_power:
+                    max_power = power_val
+            if card.toughness is not None:
+                toughness_val = float(card.toughness)
+                total_toughness += toughness_val
+                if toughness_val > max_toughness:
+                    max_toughness = toughness_val
             counters_signature = tuple(sorted(card.counters.items())) if card.counters else ()
             signature_parts.append(
                 (
@@ -401,13 +442,18 @@ class ObservationEncoder(nn.Module):
 
         indices = torch.tensor(indices_list, dtype=torch.long, device=device)
         descriptors = torch.tensor(descriptors_list, dtype=torch.float32, device=device)
+        avg_denom = max(total_cards, 1.0)
         stats = torch.tensor(
             [
                 total_cards / max(capacity, 1.0),
                 creatures / max(capacity, 1.0),
                 lands / max(capacity, 1.0),
                 mana_sources / max(capacity, 1.0),
-                tapped / max(total_cards, 1.0),
+                tapped / avg_denom,
+                (total_power / avg_denom) / 10.0,
+                max_power / 10.0,
+                (total_toughness / avg_denom) / 10.0,
+                max_toughness / 10.0,
             ],
             dtype=torch.float32,
             device=device,

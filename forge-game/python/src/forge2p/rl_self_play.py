@@ -7,7 +7,7 @@ import math
 import os
 import random
 from dataclasses import dataclass, asdict
-from typing import Iterable, List, Optional, Sequence, Tuple
+from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 import torch
 from torch import Tensor, nn
@@ -57,6 +57,17 @@ def _active_encoder() -> ObservationEncoder:
     return _ACTIVE_OBSERVATION_ENCODER
 
 
+CARD_SIGNATURE = Tuple[
+    Optional[str],
+    Tuple[str, ...],
+    Tuple[str, ...],
+    Optional[int],
+    Optional[int],
+    Optional[str],
+    Tuple[str, ...],
+]
+
+
 @dataclass
 class SelfPlayConfig:
     """Hyperparameters for the self-play demo."""
@@ -65,20 +76,26 @@ class SelfPlayConfig:
     learning_rate: float = 1e-3
     gamma: float = 1.0  # episodic win/loss signal
     seed: int = 7
+    env_seed: Optional[int] = None
     checkpoint_interval: int = 300
     evaluation_games: int = 10
     resume_from: Optional[str] = None
     cache_zone_embeddings: bool = False
     previous_opponent_prob: float = 0.0
+    epsilon: float = 0.05
+    epsilon_start: float = 1.0
+    epsilon_decay_episodes: Optional[int] = None
+    batch_size: int = 1
+    randomize_env: bool = False
+    mirror_draws: bool = False
 
 
 def _build_player(player_id: int, name: str, base_card_id: int) -> Player:
     player = Player(player_id=player_id, name=name)
     player.ensure_zones()
     library = player.zone(ZoneType.LIBRARY)
-    deck_size = 40
-    land_count = 15
     offset = 0
+
     def add_card(**kwargs) -> None:
         nonlocal offset
         library.add(
@@ -89,50 +106,50 @@ def _build_player(player_id: int, name: str, base_card_id: int) -> Player:
             )
         )
         offset += 1
-    for _ in range(land_count):
+
+    # Lands
+    for _ in range(16):
         add_card(
             name=f"Training Land {player_id}-{offset}",
             types=("Land",),
             mana_production="R",
         )
 
-    # Add higher-impact spells and creatures to diversify gameplay.
-    for _ in range(2):
+    # Simple creatures without activated abilities.
+    for _ in range(12):
         add_card(
-            name="Lightning Bolt",
-            mana_cost="R",
-            types=("Instant",),
-            target_types=("Player", "Creature"),
-        )
-    for _ in range(4):
-        add_card(
-            name="Flameheart Bruiser",
-            mana_cost="3",
-            types=("Creature",),
-            power=3,
-            toughness=4,
-        )
-    for _ in range(3):
-        add_card(
-            name="Magma Behemoth",
-            mana_cost="5",
-            types=("Creature",),
-            power=4,
-            toughness=5,
-        )
-    for _ in range(2):
-        add_card(
-            name="Lava Axe",
-            mana_cost="3R",
-            types=("Sorcery",),
-        )
-
-    while offset < deck_size:
-        add_card(
-            name=f"Filler {player_id}-{offset}",
-            mana_cost="2",
+            name="Sparring Recruit",
+            mana_cost="1R",
             types=("Creature",),
             power=2,
+            toughness=2,
+        )
+
+    for _ in range(8):
+        add_card(
+            name="Training Captain",
+            mana_cost="2R",
+            types=("Creature",),
+            power=2,
+            toughness=3,
+        )
+
+    # Sorcery-speed burn spell.
+    for _ in range(4):
+        add_card(
+            name="Drill Shot",
+            mana_cost="R",
+            types=("Sorcery",),
+            target_types=("Player", "Creature"),
+        )
+
+    # Fill remaining slots with additional creatures for a 40-card deck.
+    while offset < 40:
+        add_card(
+            name="Reserve Infantry",
+            mana_cost="2R",
+            types=("Creature",),
+            power=3,
             toughness=2,
         )
     return player
@@ -162,46 +179,46 @@ def _configure_opening_hand(player: Player, base_id: int) -> None:
         ),
         Card(
             card_id=base_id + 3,
-            name="Goblin Guide",
+            name="Sparring Recruit",
             owner_id=player.player_id,
-            mana_cost="R",
+            mana_cost="1R",
             types=("Creature",),
             power=2,
             toughness=2,
         ),
         Card(
             card_id=base_id + 4,
-            name="Lightning Bolt",
+            name="Training Captain",
             owner_id=player.player_id,
-            mana_cost="R",
-            types=("Instant",),
-            target_types=("Player", "Creature"),
+            mana_cost="2R",
+            types=("Creature",),
+            power=2,
+            toughness=3,
         ),
         Card(
             card_id=base_id + 5,
-            name="Lightning Bolt",
+            name="Drill Shot",
             owner_id=player.player_id,
             mana_cost="R",
-            types=("Instant",),
+            types=("Sorcery",),
             target_types=("Player", "Creature"),
         ),
         Card(
             card_id=base_id + 6,
-            name="Viashino Pyromancer",
+            name="Drill Shot",
             owner_id=player.player_id,
             mana_cost="R",
-            types=("Creature",),
-            power=2,
-            toughness=1,
+            types=("Sorcery",),
+            target_types=("Player", "Creature"),
         ),
         Card(
             card_id=base_id + 7,
-            name="Flameheart Bruiser",
+            name="Sparring Recruit",
             owner_id=player.player_id,
-            mana_cost="3",
+            mana_cost="1R",
             types=("Creature",),
-            power=3,
-            toughness=4,
+            power=2,
+            toughness=2,
         ),
     ]
 
@@ -212,8 +229,10 @@ def _configure_opening_hand(player: Player, base_id: int) -> None:
 class SelfPlayEnv(Forge2PEnv):
     """Environment wrapper that resets to a deterministic red-mirror setup."""
 
-    def __init__(self, seed: int) -> None:
+    def __init__(self, seed: int, alternate_starting_player: bool = True, mirror_draws: bool = False) -> None:
         self._seed = seed
+        self._alternate_starting_player = alternate_starting_player
+        self._mirror_draws = mirror_draws
         game = self._build_game(seed)
         super().__init__(game)
         self._starting_player_index = 0
@@ -256,6 +275,9 @@ class SelfPlayEnv(Forge2PEnv):
                 player.zone(ZoneType.GRAVEYARD).add(permanent)
             _configure_opening_hand(player, base)
 
+        if self._mirror_draws:
+            self._mirror_library_order()
+
         for player in self.game.players:
             if player.player_id != starting_player.player_id:
                 player.draw(1)
@@ -264,27 +286,95 @@ class SelfPlayEnv(Forge2PEnv):
         while self.game.phase_handler.current_phase != PhaseType.MAIN_PRECOMBAT:
             self.game.advance_phase()
         self.game.state_based_actions.check()
-        self._starting_player_index = 1 - self._starting_player_index
+        if self._alternate_starting_player:
+            self._starting_player_index = 1 - self._starting_player_index
+        else:
+            self._starting_player_index = 0
+
+    @staticmethod
+    def _card_signature(card: Card) -> CARD_SIGNATURE:
+        return (
+            card.mana_cost,
+            card.types,
+            card.subtypes,
+            card.power,
+            card.toughness,
+            card.mana_production,
+            card.target_types,
+        )
+
+    def _mirror_library_order(self) -> None:
+        if len(self.game.players) < 2:
+            return
+        reference_library = self.game.players[0].zone(ZoneType.LIBRARY)
+        reference_cards = list(reference_library.cards)
+        for player in self.game.players[1:]:
+            library = player.zone(ZoneType.LIBRARY)
+            # Align each opponent library to the reference ordering so both players draw the same sequence.
+            buckets: Dict[CARD_SIGNATURE, List[Card]] = {}
+            for card in list(library.cards):
+                key = self._card_signature(card)
+                buckets.setdefault(key, []).append(card)
+            for candidates in buckets.values():
+                candidates.sort(key=lambda c: c.card_id)
+            new_order: List[Card] = []
+            for ref_card in reference_cards:
+                key = self._card_signature(ref_card)
+                candidates = buckets.get(key)
+                if candidates:
+                    new_order.append(candidates.pop(0))
+            for remaining in buckets.values():
+                new_order.extend(remaining)
+            library.cards[:] = new_order
+            for card in library.cards:
+                card.zone = library
 
 
 def extract_features(observation: dict, game: Optional[Game] = None) -> Tensor:
     return _active_encoder()(observation, game)
 
 
-ACTION_TYPES = ("play-land", "tap-land", "cast", "attack", "block", "discard", "pass")
+ACTION_TYPES = ("play-land", "cast", "pay-mana", "activate", "attack", "block", "discard", "pass")
 
 
-def encode_action(action: str) -> Tensor:
+def encode_action(action: str, game: Optional[Game] = None, acting_player_id: Optional[int] = None) -> Tensor:
     prefix = action.split(":", 1)[0]
     features: List[float] = [1.0 if prefix == label else 0.0 for label in ACTION_TYPES]
     target_flags = [0.0, 0.0]
-    if prefix == "cast" and "->" in action:
+    target_detail = [0.0, 0.0]
+    card_detail = [0.0, 0.0]
+    if prefix in {"cast", "activate"} and "->" in action:
         _, target_spec = action.split("->", 1)
         if target_spec.startswith("player"):
             target_flags[0] = 1.0
+            player_id = int(target_spec.split(":", 1)[1])
+            if acting_player_id is not None:
+                if player_id == acting_player_id:
+                    target_detail[0] = 1.0
+                else:
+                    target_detail[1] = 1.0
+            else:
+                target_detail[0] = 1.0 if player_id == 1 else 0.0
+                target_detail[1] = 1.0 if player_id == 2 else 0.0
         elif target_spec.startswith("card"):
             target_flags[1] = 1.0
+            if game is not None:
+                try:
+                    card_id = int(target_spec.split(":", 1)[1])
+                except ValueError:
+                    card_id = None
+                if card_id is not None:
+                    card = game.find_card(card_id)
+                    if card is not None:
+                        controller_id = card.controller_id or card.owner_id
+                        if controller_id is not None and acting_player_id is not None:
+                            if controller_id == acting_player_id:
+                                card_detail[0] = 1.0
+                            else:
+                                card_detail[1] = 1.0
     features.extend(target_flags)
+    features.extend(target_detail)
+    features.extend(card_detail)
     if prefix == "attack":
         attackers = action.split(":", 1)[1]
         count = len([token for token in attackers.split(",") if token])
@@ -298,6 +388,19 @@ def encode_action(action: str) -> Tensor:
     else:
         features.append(0.0)
     return torch.tensor(features, dtype=torch.float32)
+
+
+def compute_epsilon(cfg: SelfPlayConfig, episode_index: int) -> float:
+    """Linearly decay epsilon from cfg.epsilon_start to cfg.epsilon over training."""
+    start = getattr(cfg, "epsilon_start", cfg.epsilon)
+    final = cfg.epsilon
+    if episode_index <= 1 or start == final:
+        return start
+    decay_span = cfg.epsilon_decay_episodes or cfg.episodes
+    if decay_span <= 0:
+        return final
+    progress = min(1.0, max(0, episode_index - 1) / float(decay_span))
+    return start + (final - start) * progress
 
 
 class SimpleSelfPlayPolicy(nn.Module):
@@ -366,7 +469,10 @@ class SimpleSelfPlayPolicy(nn.Module):
         deterministic: bool = False,
     ) -> Tuple[str, Tensor]:
         obs = self.encode_observation(observation, game)
-        action_feats = torch.stack([encode_action(action) for action in legal_actions]).to(obs.device)
+        acting_player_id = game.priority_player.player_id if game is not None else None
+        action_feats = torch.stack(
+            [encode_action(action, game, acting_player_id) for action in legal_actions]
+        ).to(obs.device)
         logits = self.forward(obs, action_feats)
         if deterministic:
             idx = torch.argmax(logits)
@@ -421,10 +527,11 @@ def evaluate_head_to_head(
     policy_old: SimpleSelfPlayPolicy,
     episodes: int,
     seed: int,
+    mirror_draws: bool = False,
 ) -> float:
     if episodes <= 0:
         return 0.0
-    env = SelfPlayEnv(seed=seed)
+    env = SelfPlayEnv(seed=seed, mirror_draws=mirror_draws)
     new_player_id = env.game.players[0].player_id
     wins = 0
     for episode in range(episodes):
@@ -464,7 +571,8 @@ def reinforce_update(log_probs: List[Tensor], actors: List[int], winner: int, op
 
 def train_self_play(config: SelfPlayConfig | None = None) -> None:
     cfg = config or SelfPlayConfig()
-    env = SelfPlayEnv(seed=cfg.seed)
+    env_seed = cfg.env_seed if cfg.env_seed is not None else cfg.seed
+    env = SelfPlayEnv(seed=env_seed, mirror_draws=cfg.mirror_draws)
     obs_sample, _ = env.reset()
     encoder = _build_observation_encoder(cfg.cache_zone_embeddings)
     obs_dim = encoder(obs_sample, env.game).numel()
@@ -541,6 +649,7 @@ def train_self_play(config: SelfPlayConfig | None = None) -> None:
                     previous_eval,
                     cfg.evaluation_games,
                     seed=eval_seed,
+                    mirror_draws=cfg.mirror_draws,
                 )
                 print(
                     " "
@@ -571,6 +680,12 @@ def main() -> None:
     )
     parser.add_argument("--seed", type=int, default=SelfPlayConfig.seed, help="Base random seed.")
     parser.add_argument(
+        "--env-seed",
+        type=int,
+        default=None,
+        help="Seed used to build the deterministic self-play scenario (defaults to --seed).",
+    )
+    parser.add_argument(
         "--checkpoint-interval",
         type=int,
         default=SelfPlayConfig.checkpoint_interval,
@@ -593,16 +708,57 @@ def main() -> None:
         action="store_true",
         help="Cache per-zone card tensors to avoid recomputing unchanged embeddings each step.",
     )
+    parser.add_argument(
+        "--epsilon",
+        type=float,
+        default=SelfPlayConfig.epsilon,
+        help="Minimum exploration rate after decay for epsilon-greedy action selection during training.",
+    )
+    parser.add_argument(
+        "--epsilon-start",
+        type=float,
+        default=SelfPlayConfig.epsilon_start,
+        help="Initial epsilon value before decay.",
+    )
+    parser.add_argument(
+        "--epsilon-decay-episodes",
+        type=int,
+        default=SelfPlayConfig.epsilon_decay_episodes,
+        help="Episodes over which epsilon decays linearly (defaults to total episodes).",
+    )
+    parser.add_argument(
+        "--batch-size",
+        type=int,
+        default=SelfPlayConfig.batch_size,
+        help="Number of episodes to accumulate before each policy update.",
+    )
+    parser.add_argument(
+        "--randomize-env",
+        action="store_true",
+        help="Shuffle the self-play environment and alternate starting player every episode.",
+    )
+    parser.add_argument(
+        "--mirror-draws",
+        action="store_true",
+        help="Force both libraries to share the same shuffled order so mirrored draws occur for all seeds.",
+    )
     args = parser.parse_args()
 
     config = SelfPlayConfig(
         episodes=args.episodes,
         learning_rate=args.learning_rate,
         seed=args.seed,
+        env_seed=args.env_seed,
         checkpoint_interval=args.checkpoint_interval,
         evaluation_games=args.evaluation_games,
         resume_from=args.resume_from,
         cache_zone_embeddings=args.cache_zone_embeddings,
+        epsilon=args.epsilon,
+        epsilon_start=args.epsilon_start,
+        epsilon_decay_episodes=args.epsilon_decay_episodes,
+        batch_size=args.batch_size,
+        randomize_env=args.randomize_env,
+        mirror_draws=args.mirror_draws,
     )
     train_self_play(config)
 
