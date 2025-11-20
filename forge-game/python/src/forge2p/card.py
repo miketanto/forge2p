@@ -30,14 +30,26 @@ class Card:
     damage_marked: int = 0
     target_types: Tuple[str, ...] = ()
 
-    def export_public_view(self) -> dict[str, str]:
-        """Serialize public card information."""
+    def export_public_view(self) -> dict[str, object]:
+        """Serialize public card information for observations."""
 
         return {
             "id": str(self.card_id),
             "name": self.name,
             "zone": self.zone.zone_type.name if self.zone else "UNKNOWN",
             "controller": str(self.controller_id) if self.controller_id is not None else "",
+            "owner": str(self.owner_id),
+            "mana_cost": self.mana_cost or "",
+            "mana_production": self.mana_production or "",
+            "types": list(self.types),
+            "subtypes": list(self.subtypes),
+            "power": self.power,
+            "toughness": self.toughness,
+            "tapped": self.tapped,
+            "summoning_sick": self.summoning_sick,
+            "damage_marked": self.damage_marked,
+            "counters": dict(self.counters),
+            "target_types": list(self.target_types),
         }
 
     def move_to(self, zone: "Zone", position: Optional[int] = None) -> None:

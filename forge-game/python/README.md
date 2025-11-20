@@ -87,3 +87,28 @@ cd python
 - Set `--increment-seed` when the JSONL log contains multiple games so each synthesized
   trajectory uses a distinct seed value.
 - The output (`data/trajectory.json`) is what you should pass via `--imitation-data`.
+
+## PPO LSTM with a trainable observation encoder
+
+`forge2p.rl_self_play_ppo_lstm_encoder` keeps the observation encoder modules (card/zone embeddings)
+inside the policy so they are optimized jointly with the LSTM actor-critic. This lets PPO discover
+new card descriptors instead of relying on frozen, precomputed features.
+
+```bash
+cd python
+PYTHONPATH=src /path/to/.venv/bin/python -m forge2p.rl_self_play_ppo_lstm_encoder \
+  --episodes 3000 \
+  --min-batch-size 512 \
+  --zone-embedding-dim 96 \
+  --card-embedding-dim 64 \
+  --disable-epsilon
+```
+
+- All standard checkpoint-opponent flags from `rl_self_play_ppo_lstm.py` are supported. Resume files
+  also capture `card_vocab_state`, so the learned encoder and its template vocabulary can be restored
+  exactly.
+- Additional flags control encoder capacity: `--card-embedding-dim`, `--zone-embedding-dim`, and
+  `--use-zone-cache` (helps when battlefields contain many permanents).
+- PPO updates recompute observations from the serialized game state now that `Card.export_public_view`
+  includes combat stats, counters, and controller metadata. No full `Game` snapshot is required to
+  keep gradients flowing through the encoder.

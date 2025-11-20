@@ -55,7 +55,7 @@ class Zone:
     def __len__(self) -> int:
         return len(self.cards)
 
-    def serialize(self) -> list[dict[str, str]]:
+    def serialize(self) -> list[dict[str, object]]:
         return [card.export_public_view() for card in self.cards]
 
 

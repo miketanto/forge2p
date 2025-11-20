@@ -187,7 +187,7 @@ class ZoneEncoder(nn.Module):
         stats_dim = 9  # total, creatures, lands, mana sources, tapped ratio, avg/max power/toughness
         card_dim = card_encoder.output_dim
         self.proj = nn.Sequential(
-            nn.Linear(card_dim * 2 + stats_dim, hidden_dim),
+            nn.Linear(card_dim * 3 + stats_dim, hidden_dim),
             nn.LayerNorm(hidden_dim),
             nn.ReLU(),
         )
@@ -206,7 +206,8 @@ class ZoneEncoder(nn.Module):
         encoded = self.card_encoder.encode_cached(indices, descriptors)
         mean_vec = encoded.mean(dim=0)
         max_vec = encoded.max(dim=0).values
-        combined = torch.cat([mean_vec, max_vec, stats], dim=-1)
+        sum_vec = encoded.sum(dim=0)
+        combined = torch.cat([mean_vec, max_vec, sum_vec, stats], dim=-1)
         return self.proj(combined)
 
 
@@ -344,20 +345,82 @@ class ObservationEncoder(nn.Module):
             buffer[-1] = min(stack_size / 5.0, 1.0)
         return buffer
 
-    def _resolve_cards(self, game: Game, player_entry: dict, zone_name: str) -> List[Card]:
+    def _resolve_cards(self, game: Optional[Game], player_entry: dict, zone_name: str) -> List[Card]:
         zone_entries = player_entry.get("zones", {}).get(zone_name, [])
         cards: List[Card] = []
+        if game is not None:
+            for entry in zone_entries:
+                card_id = entry.get("id")
+                if card_id is None:
+                    continue
+                try:
+                    resolved = game.find_card(int(card_id))
+                except (ValueError, TypeError):
+                    resolved = None
+                if resolved is not None:
+                    cards.append(resolved)
+            return cards
         for entry in zone_entries:
-            card_id = entry.get("id")
-            if card_id is None:
-                continue
-            try:
-                resolved = game.find_card(int(card_id))
-            except (ValueError, TypeError):
-                resolved = None
-            if resolved is not None:
-                cards.append(resolved)
+            reconstructed = self._card_from_serialized_entry(entry)
+            if reconstructed is not None:
+                cards.append(reconstructed)
         return cards
+
+    @staticmethod
+    def _int_from(value: object, default: Optional[int] = None) -> Optional[int]:
+        if value is None:
+            return default
+        if isinstance(value, bool):
+            return int(value)
+        if isinstance(value, (int, float)):
+            return int(value)
+        if isinstance(value, str) and value.strip():
+            try:
+                return int(value)
+            except ValueError:
+                return default
+        return default
+
+    @staticmethod
+    def _bool_from(value: object, default: bool = False) -> bool:
+        if isinstance(value, bool):
+            return value
+        if isinstance(value, (int, float)):
+            return bool(value)
+        if isinstance(value, str):
+            lowered = value.strip().lower()
+            if lowered in {"1", "true", "yes", "y"}:
+                return True
+            if lowered in {"0", "false", "no", "n"}:
+                return False
+        return default
+
+    def _card_from_serialized_entry(self, entry: dict) -> Optional[Card]:
+        card_id = self._int_from(entry.get("id"))
+        if card_id is None:
+            return None
+        owner_id = self._int_from(entry.get("owner"), default=0) or 0
+        controller_id = self._int_from(entry.get("controller"))
+        card = Card(
+            card_id=card_id,
+            name=entry.get("name", "Unknown"),
+            owner_id=owner_id,
+            mana_cost=entry.get("mana_cost") or None,
+            types=tuple(entry.get("types", ())),
+            subtypes=tuple(entry.get("subtypes", ())),
+            power=self._int_from(entry.get("power")),
+            toughness=self._int_from(entry.get("toughness")),
+            mana_production=entry.get("mana_production") or None,
+            controller_id=controller_id,
+            tapped=self._bool_from(entry.get("tapped"), False),
+            summoning_sick=self._bool_from(entry.get("summoning_sick"), True),
+            damage_marked=self._int_from(entry.get("damage_marked"), 0) or 0,
+            target_types=tuple(entry.get("target_types", ())),
+        )
+        counters = entry.get("counters") or {}
+        if isinstance(counters, dict):
+            card.counters = {str(key): int(value) for key, value in counters.items()}
+        return card
 
     @staticmethod
     def _mana_total(player_entry: dict) -> float:

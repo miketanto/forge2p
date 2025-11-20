@@ -42,6 +42,7 @@ class PPOSelfPlayConfig:
     mirror_draws: bool = False
     last_checkpoint_opponent_prob: float = 0.0
     random_checkpoint_opponent_prob: float = 0.0
+    use_epsilon: bool = True
 
 
 class RecurrentPPOPolicy(nn.Module):
@@ -403,7 +404,7 @@ def train_self_play(config: Optional[PPOSelfPlayConfig] = None) -> None:
         episode_seed = None
         if cfg.randomize_env:
             episode_seed = random.randint(0, 2**31 - 1)
-        epsilon_value = compute_epsilon(cfg, episode)
+        epsilon_value = compute_epsilon(cfg, episode) if cfg.use_epsilon else 0.0
         opponent_policy: Optional[RecurrentPPOPolicy] = None
         opponent_path: Optional[str] = None
         sample_roll = random.random()
@@ -436,7 +437,7 @@ def train_self_play(config: Optional[PPOSelfPlayConfig] = None) -> None:
         buffer.extend(transitions)
         win_history.append(1.0 if winner == env.game.players[0].player_id else 0.0)
 
-        if len(buffer) >= cfg.min_batch_size or episode % cfg.update_every == 0:
+        if len(buffer) >= cfg.min_batch_size:
             loss_value = ppo_update(policy, optimizer, buffer, cfg)
             buffer.clear()
         else:
@@ -449,7 +450,7 @@ def train_self_play(config: Optional[PPOSelfPlayConfig] = None) -> None:
                 printable_loss = f"{loss_value:.3f}" if not math.isnan(loss_value) else "n/a"
                 print(
                     f"Episode {episode:04d} | Loss {printable_loss} | Recent win% {avg_win:.2%}"
-                    f" | Eps {epsilon_value:.3f}"
+                    f" | buffer len {len(buffer):.3f}"
                 )
 
         if episode % checkpoint_interval == 0 or episode == cfg.episodes:
@@ -587,6 +588,11 @@ def main() -> None:
         default=PPOSelfPlayConfig.epsilon_decay_episodes,
         help="Episodes over which epsilon decays linearly (defaults to total episodes).",
     )
+    parser.add_argument(
+        "--disable-epsilon",
+        action="store_true",
+        help="Disable epsilon-greedy exploration; rely on entropy regularization only.",
+    )
     args = parser.parse_args()
 
     total_opponent_prob = args.last_opponent_prob + args.random_opponent_prob
@@ -612,6 +618,7 @@ def main() -> None:
         epsilon_decay_episodes=args.epsilon_decay_episodes,
         last_checkpoint_opponent_prob=args.last_opponent_prob,
         random_checkpoint_opponent_prob=args.random_opponent_prob,
+        use_epsilon=not args.disable_epsilon,
     )
     train_self_play(config)
 

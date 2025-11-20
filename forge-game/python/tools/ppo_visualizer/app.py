@@ -16,15 +16,38 @@ from forge2p.phase import PhaseType
 from forge2p.rl_self_play import (
     DEVICE,
     SelfPlayEnv,
-    _build_observation_encoder,
+    _build_observation_encoder as _build_fixed_encoder,
     _set_active_encoder,
     encode_action,
     extract_features,
 )
 from forge2p.rl_self_play_ppo_lstm import RecurrentPPOPolicy
+from forge2p.rl_self_play_ppo_lstm_encoder import (
+    RecurrentPPOEncoderPolicy,
+    _build_observation_encoder as _build_e2e_encoder,
+)
 from forge2p.zone import ZoneType
 
 app = FastAPI(title="Forge PPO Visualizer", version="1.0")
+
+_CARD_DESCRIPTOR_LABELS = [
+    "cmc",
+    "power",
+    "toughness",
+    "power_plus",
+    "power_minus",
+    "can_attack",
+    "can_block",
+    "is_creature",
+    "is_land",
+    "produces_mana",
+    "tapped",
+    "summoning_sick",
+    "damage",
+    "counter_total",
+    "targets_player",
+    "targets_creature",
+]
 
 
 @dataclass
@@ -39,14 +62,16 @@ class PendingEvaluation:
 @dataclass
 class SessionState:
     env: SelfPlayEnv
-    policies: Dict[int, RecurrentPPOPolicy]
+    policies: Dict[int, torch.nn.Module]
     observation: dict
     info: dict
     hidden_states: Dict[int, Tuple[torch.Tensor, torch.Tensor]]
     deterministic: bool
     step_index: int
-    encoder: object
+    encoder: Optional[object]
+    policy_types: Dict[int, str]
     policy_labels: Dict[int, str]
+    show_encoder_debug: bool
     human_player: Optional[int] = None
     awaiting_human: bool = False
     trajectory: List[Dict[str, object]] = field(default_factory=list)
@@ -61,6 +86,7 @@ class StartRequest(BaseModel):
     cache_zone_embeddings: bool = False
     opponent_policy_path: Optional[str] = None
     human_player: Optional[int] = None
+    include_encoder_debug: bool = False
 
 
 class StepRequest(BaseModel):
@@ -101,6 +127,7 @@ button { margin-right: 0.5rem; }
 <label>Seed<br /><input id=\"seed\" name=\"seed\" type=\"number\" value=\"7\" /></label><br />
 <label><input id=\"deterministic\" name=\"deterministic\" type=\"checkbox\" /> Deterministic policy</label><br />
 <label><input id=\"cache\" name=\"cache\" type=\"checkbox\" /> Cache zone embeddings</label><br />
+<label><input id=\"encoder-debug\" name=\"encoder-debug\" type=\"checkbox\" /> Show encoder debug info</label><br />
 <fieldset>
 <legend>Human player</legend>
 <label><input type=\"radio\" name=\"human-player\" value=\"\" checked /> None (watch policies)</label><br />
@@ -137,7 +164,8 @@ async function startSession(event) {
         seed: parseInt(document.getElementById('seed').value || '7', 10),
         deterministic: document.getElementById('deterministic').checked,
         cache_zone_embeddings: document.getElementById('cache').checked,
-        human_player: humanValue === '' ? null : parseInt(humanValue, 10)
+        human_player: humanValue === '' ? null : parseInt(humanValue, 10),
+        include_encoder_debug: document.getElementById('encoder-debug').checked
     };
   const response = await fetch('/start', {
     method: 'POST',
@@ -255,6 +283,35 @@ function renderState(data) {
     });
     html += '</tbody></table>';
   }
+    if (data.encoder_debug && data.encoder_debug.length > 0) {
+        html += '<h3>Encoder debug</h3>';
+        data.encoder_debug.forEach(player => {
+            html += '<div><strong>' + player.name + ' (P' + player.player_id + ')</strong>';
+            const renderZone = (zoneName, cards) => {
+                if (!cards || cards.length === 0) {
+                    html += '<p>' + zoneName + ': (empty)</p>';
+                    return;
+                }
+                html += '<details><summary>' + zoneName + ' (' + cards.length + ' cards)</summary>';
+                html += '<ul>';
+                cards.forEach(card => {
+                    const descriptor = card.descriptor || {};
+                    const descriptorText = Object.entries(descriptor)
+                        .map(([key, value]) => key + ': ' + Number(value).toFixed(3))
+                        .join(', ');
+                    const embedding = (card.embedding_preview || [])
+                        .map(value => Number(value).toFixed(3))
+                        .join(', ');
+                    html += '<li><strong>' + card.name + '</strong> (#' + card.card_id + ')'
+                        + '<br/>Descriptors: ' + descriptorText + '<br/>Embedding[0:8]: [' + embedding + ']</li>';
+                });
+                html += '</ul></details>';
+            };
+            renderZone('Hand', player.hand);
+            renderZone('Battlefield', player.battlefield);
+            html += '</div>';
+        });
+    }
     if (data.finished && data.trajectory_download) {
         html += '<p><a href="' + data.trajectory_download + '" download>Download trajectory (.jsonl)</a></p>';
     }
@@ -272,20 +329,39 @@ def _close_session() -> None:
         _SESSION = None
 
 
-def _load_policy(policy_path: pathlib.Path, obs_dim: int, action_dim: int) -> RecurrentPPOPolicy:
+def _load_policy(
+    policy_path: pathlib.Path,
+    obs_dim: int,
+    action_dim: int,
+) -> Tuple[torch.nn.Module, str]:
     if not policy_path.exists():
         raise HTTPException(status_code=404, detail=f"Policy not found: {policy_path}")
-    policy = RecurrentPPOPolicy(obs_dim, action_dim).to(DEVICE)
-    state = torch.load(policy_path, map_location=DEVICE)
-    if isinstance(state, dict) and "policy_state" in state:
-        policy.load_state_dict(state["policy_state"])
+    checkpoint = torch.load(policy_path, map_location=DEVICE)
+    if isinstance(checkpoint, dict) and "policy_state" in checkpoint:
+        policy_state = checkpoint["policy_state"]
     else:
-        policy.load_state_dict(state)
-    policy.eval()
-    return policy
+        policy_state = checkpoint
+    vocab_state = checkpoint.get("card_vocab_state") if isinstance(checkpoint, dict) else None
+    cfg = checkpoint.get("config", {}) if isinstance(checkpoint, dict) else {}
+    is_encoder_policy = vocab_state is not None
+    if is_encoder_policy:
+        card_dim = int(cfg.get("card_embedding_dim", 32))
+        zone_dim = int(cfg.get("zone_embedding_dim", 64))
+        use_zone_cache = bool(cfg.get("use_zone_cache", False))
+        encoder = _build_e2e_encoder(card_dim, zone_dim, use_zone_cache)
+        policy_model: torch.nn.Module = RecurrentPPOEncoderPolicy(encoder, action_dim).to(DEVICE)
+        policy_model.load_state_dict(policy_state)
+        if vocab_state is not None and hasattr(policy_model.encoder, "vocab"):
+            policy_model.encoder.vocab.load_state_dict(vocab_state)
+        policy_model.eval()
+        return policy_model, "encoder"
+    policy_model = RecurrentPPOPolicy(obs_dim, action_dim).to(DEVICE)
+    policy_model.load_state_dict(policy_state)
+    policy_model.eval()
+    return policy_model, "classic"
 
 
-def _initial_hidden_states(policies: Dict[int, RecurrentPPOPolicy], env: SelfPlayEnv) -> Dict[int, Tuple[torch.Tensor, torch.Tensor]]:
+def _initial_hidden_states(policies: Dict[int, torch.nn.Module], env: SelfPlayEnv) -> Dict[int, Tuple[torch.Tensor, torch.Tensor]]:
     hidden: Dict[int, Tuple[torch.Tensor, torch.Tensor]] = {}
     for player in env.game.players:
         policy = policies[player.player_id]
@@ -301,12 +377,18 @@ def _evaluate_current_state(session: SessionState) -> PendingEvaluation:
     if not legal_actions:
         raise HTTPException(status_code=400, detail="No legal actions available.")
     acting_player = env.game.priority_player.player_id
-    _set_active_encoder(session.encoder)
     policy = session.policies[acting_player]
     hidden = session.hidden_states.setdefault(
         acting_player, policy.initial_state(device=DEVICE)
     )
-    obs_tensor = extract_features(observation, env.game).to(DEVICE)
+    policy_type = session.policy_types.get(acting_player, "classic")
+    if policy_type == "encoder":
+        obs_tensor = policy.encode_observation(observation, env.game).to(DEVICE)
+    else:
+        if session.encoder is None:
+            raise HTTPException(status_code=500, detail="Observation encoder is not initialized.")
+        _set_active_encoder(session.encoder)
+        obs_tensor = extract_features(observation, env.game).to(DEVICE)
     action_feats = torch.stack(
         [encode_action(action, env.game, acting_player) for action in legal_actions]
     ).to(DEVICE)
@@ -321,6 +403,57 @@ def _evaluate_current_state(session: SessionState) -> PendingEvaluation:
         value=value.detach().cpu(),
         acting_player=acting_player,
     )
+
+
+def _encoder_for_player(session: SessionState, player_id: int):
+    policy_kind = session.policy_types.get(player_id, "classic")
+    if policy_kind == "encoder":
+        policy = session.policies[player_id]
+        return getattr(policy, "encoder", None)
+    return session.encoder
+
+
+def _card_debug_list(encoder, cards) -> List[Dict[str, object]]:
+    if encoder is None or not hasattr(encoder, "card_encoder"):
+        return []
+    card_encoder = encoder.card_encoder
+    entries: List[Dict[str, object]] = []
+    for card in cards:
+        descriptor_vals = card_encoder.descriptor_values(card)
+        descriptor = {
+            label: float(value)
+            for label, value in zip(_CARD_DESCRIPTOR_LABELS, descriptor_vals)
+        }
+        with torch.no_grad():
+            embedding = card_encoder.encode_card(card).detach().cpu().tolist()
+        entries.append(
+            {
+                "card_id": card.card_id,
+                "name": card.name,
+                "descriptor": descriptor,
+                "embedding_preview": embedding[:8],
+            }
+        )
+    return entries
+
+
+def _encoder_debug_snapshot(session: SessionState) -> Optional[List[Dict[str, object]]]:
+    if not session.show_encoder_debug:
+        return None
+    snapshots: List[Dict[str, object]] = []
+    for player in session.env.game.players:
+        encoder = _encoder_for_player(session, player.player_id)
+        if encoder is None:
+            continue
+        snapshots.append(
+            {
+                "player_id": player.player_id,
+                "name": player.name,
+                "hand": _card_debug_list(encoder, player.zone(ZoneType.HAND)),
+                "battlefield": _card_debug_list(encoder, player.zone(ZoneType.BATTLEFIELD)),
+            }
+        )
+    return snapshots or None
 
 
 def _format_card(card) -> str:
@@ -396,6 +529,7 @@ def _state_payload(
         "awaiting_human": session.awaiting_human,
         "trajectory_size": len(session.trajectory),
         "finished": False,
+        "encoder_debug": _encoder_debug_snapshot(session),
     }
 
 
@@ -498,6 +632,7 @@ def _finished_payload(
     global _LAST_TRAJECTORY
     steps_copy = copy.deepcopy(session.trajectory)
     trajectory_size = len(steps_copy)
+    encoder_debug = _encoder_debug_snapshot(session)
     _LAST_TRAJECTORY = {
         "seed": session.seed,
         "steps": steps_copy,
@@ -523,6 +658,7 @@ def _finished_payload(
         "trajectory_size": trajectory_size,
         "trajectory_download": "/trajectory",
         "seed": session.seed,
+        "encoder_debug": encoder_debug,
     }
 
 
@@ -599,7 +735,7 @@ async def start_session(request: StartRequest) -> Dict[str, object]:
         else None
     )
     env = SelfPlayEnv(seed=request.seed)
-    encoder = _build_observation_encoder(request.cache_zone_embeddings)
+    encoder = _build_fixed_encoder(request.cache_zone_embeddings)
     _set_active_encoder(encoder)
     observation, info = env.reset(seed=request.seed)
     if hasattr(encoder, "clear_cache"):
@@ -610,7 +746,8 @@ async def start_session(request: StartRequest) -> Dict[str, object]:
         env.game,
         env.game.priority_player.player_id,
     ).numel()
-    policy_map: Dict[int, RecurrentPPOPolicy] = {}
+    policy_map: Dict[int, torch.nn.Module] = {}
+    policy_types: Dict[int, str] = {}
     policy_labels: Dict[int, str] = {}
     players = list(env.game.players)
     valid_players = {player.player_id for player in players}
@@ -618,8 +755,9 @@ async def start_session(request: StartRequest) -> Dict[str, object]:
         raise HTTPException(status_code=400, detail="human_player must be a valid player id (1 or 2)")
     for idx, player in enumerate(players):
         path_for_player = policy_path if idx == 0 or opponent_path is None else opponent_path
-        policy_model = _load_policy(path_for_player, obs_dim, action_dim)
+        policy_model, policy_kind = _load_policy(path_for_player, obs_dim, action_dim)
         policy_map[player.player_id] = policy_model
+        policy_types[player.player_id] = policy_kind
         label_base = path_for_player.name
         policy_labels[player.player_id] = f"{label_base} (P{player.player_id})"
     session = SessionState(
@@ -631,7 +769,9 @@ async def start_session(request: StartRequest) -> Dict[str, object]:
         deterministic=request.deterministic,
         step_index=0,
         encoder=encoder,
+        policy_types=policy_types,
         policy_labels=policy_labels,
+        show_encoder_debug=request.include_encoder_debug,
         human_player=request.human_player,
         seed=request.seed,
     )
