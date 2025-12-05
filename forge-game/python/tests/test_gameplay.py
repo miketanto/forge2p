@@ -502,16 +502,16 @@ def test_sorcery_speed_restriction_and_instant_responses():
 
     actions_main = game.legal_actions()
     assert any(action.startswith(f"cast:{instant.card_id}->") for action in actions_main)
-    assert f"cast:{sorcery.card_id}" in actions_main
+    assert any(action.startswith(f"cast:{sorcery.card_id}->") for action in actions_main)
 
     game.action.cast_spell(instant, active, target=opponent)
 
     actions_with_stack = game.legal_actions()
-    assert f"cast:{sorcery.card_id}" not in actions_with_stack
+    assert not any(action.startswith(f"cast:{sorcery.card_id}->") for action in actions_with_stack)
 
     game.pass_priority()  # opponent priority while bolt on stack
     actions_opponent = game.legal_actions()
-    assert f"cast:{sorcery.card_id}" not in actions_opponent
+    assert not any(action.startswith(f"cast:{sorcery.card_id}->") for action in actions_opponent)
 
     opp_instant = Card(
         card_id=4502,

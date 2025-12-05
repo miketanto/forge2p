@@ -6,6 +6,8 @@ import argparse
 import math
 import os
 import random
+import sys
+import time
 from dataclasses import asdict, dataclass
 from typing import Dict, List, Optional, Sequence, Set, Tuple
 
@@ -13,9 +15,10 @@ import torch
 from torch import Tensor, nn
 from torch.distributions import Categorical
 
-from .features import CardTemplateVocab, ObservationEncoder
-from .phase import PhaseType
-from .rl_self_play import DEVICE, SelfPlayEnv, compute_epsilon, encode_action
+from forge2p.features.observation_encoder import CardTemplateVocab
+from forge2p.features.sequential_encoder import SequentialObservationEncoder
+from forge2p.phase import PhaseType
+from forge2p.rl.rl_self_play import DEVICE, SelfPlayEnv, compute_epsilon
 
 
 STARTING_LIFE = 20
@@ -27,22 +30,8 @@ ZONE_CARD_CAPACITY = {
     "LIBRARY": 60.0,
 }
 
-
-def _build_observation_encoder(
-    card_embedding_dim: int,
-    zone_embedding_dim: int,
-    use_zone_cache: bool,
-) -> ObservationEncoder:
-    vocab = CardTemplateVocab()
-    return ObservationEncoder(
-        vocab,
-        starting_life=STARTING_LIFE,
-        phase_order=PHASE_SEQUENCE,
-        zone_capacities=ZONE_CARD_CAPACITY,
-        card_embedding_dim=card_embedding_dim,
-        zone_embedding_dim=zone_embedding_dim,
-        use_zone_cache=use_zone_cache,
-    )
+# Number of handcrafted action features produced before concatenating with card embeddings.
+ACTION_FEATURE_DIM = 16
 
 
 @dataclass
@@ -75,35 +64,66 @@ class PPOSelfPlayEncoderConfig:
     zone_embedding_dim: int = 64
     use_zone_cache: bool = False
     use_epsilon: bool = True
+    transformer_layers: int = 1
+    transformer_heads: int = 4
 
+
+def _build_observation_encoder(
+    card_embedding_dim: int,
+    global_dim: int = 64,
+) -> SequentialObservationEncoder:
+    vocab = CardTemplateVocab()
+    return SequentialObservationEncoder(
+        vocab,
+        starting_life=STARTING_LIFE,
+        phase_order=PHASE_SEQUENCE,
+        card_embedding_dim=card_embedding_dim,
+        global_dim=global_dim,
+    )
+
+
+def _checkpoint_policy_metadata(path: str) -> Tuple[Optional[int], bool]:
+    # Legacy support or just return defaults as we are changing architecture
+    return None, False
 
 class RecurrentPPOEncoderPolicy(nn.Module):
-    """LSTM-based actor-critic whose encoder parameters remain trainable."""
+    """LSTM-based actor-critic for Sequential Env with learnable encoder."""
 
     def __init__(
         self,
-        encoder: ObservationEncoder,
-        action_dim: int,
+        encoder: SequentialObservationEncoder,
         hidden: int = 64,
         lstm_hidden: int = 128,
     ) -> None:
         super().__init__()
         self.encoder = encoder
-        self.obs_encoder = nn.Sequential(
-            nn.Linear(self.encoder.output_dim, hidden),
+        
+        # Encoder outputs: [Global (G)] [Slot 0 (C)] ... [Slot N (C)]
+        self.global_dim = self.encoder.global_dim
+        self.card_dim = self.encoder.card_dim
+        self.total_slots = self.encoder.total_slots
+        
+        # LSTM processes the Global Context
+        self.core = nn.LSTMCell(self.global_dim, lstm_hidden)
+        
+        # Context Projection (LSTM Hidden -> Context for Slots)
+        self.context_proj = nn.Sequential(
+            nn.Linear(lstm_hidden, hidden),
             nn.ReLU(),
-            nn.Linear(hidden, hidden),
-            nn.ReLU(),
+            nn.Linear(hidden, hidden)
         )
-        self.action_encoder = nn.Sequential(
-            nn.Linear(action_dim, hidden),
+        
+        # Slot Scoring: Combine Context (Hidden) + Slot Embedding (CardDim) -> Logit
+        self.slot_net = nn.Sequential(
+            nn.Linear(hidden + self.card_dim, hidden),
             nn.ReLU(),
+            nn.Linear(hidden, 1)
         )
-        self.core = nn.LSTMCell(hidden, lstm_hidden)
-        self.policy_head = nn.Linear(lstm_hidden + hidden, 1)
+        
+        # Value Head (from LSTM Hidden)
         self.value_head = nn.Linear(lstm_hidden, 1)
+        
         self.lstm_hidden = lstm_hidden
-        self.action_hidden = hidden
 
     @property
     def device(self) -> torch.device:
@@ -118,85 +138,114 @@ class RecurrentPPOEncoderPolicy(nn.Module):
     def encode_observation(self, observation: dict, game) -> Tensor:
         features = self.encoder(observation, game)
         return features.to(self.device)
-
-    def _score_actions(self, hidden: Tensor, action_embeddings: Tensor) -> Tensor:
-        hidden_state = hidden.squeeze(0)
-        act_emb = self.action_encoder(action_embeddings)
-        hidden_expanded = hidden_state.unsqueeze(0).expand(act_emb.size(0), -1)
-        logits = self.policy_head(torch.cat([hidden_expanded, act_emb], dim=-1)).squeeze(-1)
-        return logits
-
+        
     def forward(
         self,
         obs: Tensor,
         state: Tuple[Tensor, Tensor],
-        action_embeddings: Tensor,
-    ) -> Tuple[Tensor, Tensor, Tensor, Tuple[Tensor, Tensor]]:
+    ) -> Tuple[Tensor, Tensor, Tuple[Tensor, Tensor]]:
+        # obs: (Batch, Global + Slots*Card)
         if obs.dim() == 1:
             obs = obs.unsqueeze(0)
-        obs_emb = self.obs_encoder(obs)
-        h, c = self.core(obs_emb, state)
+            
+        batch_size = obs.shape[0]
+        
+        # Split Global and Slots
+        global_features = obs[:, :self.global_dim]
+        slot_features = obs[:, self.global_dim:]
+        
+        # LSTM Step on Global Features
+        h, c = self.core(global_features, state)
+        
+        # Value
         value = self.value_head(h).squeeze(-1)
-        logits = self._score_actions(h, action_embeddings)
-        return logits, value.squeeze(0), action_embeddings, (h, c)
+        
+        # Policy
+        # 1. Project LSTM hidden to Context
+        context = self.context_proj(h) # (Batch, Hidden)
+        
+        # 2. Reshape Slots
+        slot_features = slot_features.view(batch_size, self.total_slots, self.card_dim)
+        
+        # 3. Expand Context
+        context_expanded = context.unsqueeze(1).expand(-1, self.total_slots, -1)
+        
+        # 4. Combine
+        combined = torch.cat([context_expanded, slot_features], dim=-1)
+        
+        # 5. Score
+        logits = self.slot_net(combined).squeeze(-1) # (Batch, Slots)
+        
+        return logits, value, (h, c)
 
     def act(
         self,
         observation: dict,
-        legal_actions: Sequence[str],
+        action_mask: Sequence[bool],
         game,
         state: Tuple[Tensor, Tensor],
         acting_player: int,
         epsilon: float = 0.0,
         deterministic: bool = False,
-    ) -> Tuple[str, int, Tensor, Tensor, Tuple[Tensor, Tensor], Tensor]:
+    ) -> Tuple[int, int, Tensor, Tensor, Tuple[Tensor, Tensor], Tensor]:
         obs_tensor = self.encode_observation(observation, game)
-        action_feats = torch.stack(
-            [encode_action(action, game, acting_player) for action in legal_actions]
-        ).to(obs_tensor.device)
-        logits, value, _, next_state = self.forward(obs_tensor, state, action_feats)
-        log_probs = torch.log_softmax(logits, dim=0)
+        
+        logits, value, next_state = self.forward(obs_tensor, state)
+        
+        # Apply Mask
+        mask = torch.tensor(action_mask, device=logits.device, dtype=torch.bool)
+        logits = logits.masked_fill(~mask, -1e8)
+        
+        log_probs = torch.log_softmax(logits, dim=1)
+        
         if deterministic:
-            idx_tensor = torch.argmax(logits)
-            selected_log_prob = log_probs[idx_tensor]
+            idx_tensor = torch.argmax(logits, dim=1)
+            selected_log_prob = log_probs.gather(1, idx_tensor.unsqueeze(1)).squeeze(1)
         else:
             use_random = epsilon > 0.0 and random.random() < epsilon
             if use_random:
-                idx_tensor = torch.randint(logits.size(0), (1,), device=logits.device)
-                selected_log_prob = log_probs[idx_tensor]
+                # Sample uniformly from valid actions
+                valid_indices = torch.nonzero(mask).squeeze(1)
+                if valid_indices.numel() > 0:
+                    rand_idx = torch.randint(valid_indices.numel(), (1,), device=logits.device)
+                    idx_tensor = valid_indices[rand_idx]
+                    selected_log_prob = log_probs.gather(1, idx_tensor.unsqueeze(1)).squeeze(1) # This log_prob is from the model, not uniform
+                else:
+                    idx_tensor = torch.tensor([0], device=logits.device) # Fallback
+                    selected_log_prob = torch.tensor([0.0], device=logits.device)
             else:
-                probs = torch.softmax(logits, dim=0)
+                probs = torch.softmax(logits, dim=1)
                 distribution = Categorical(probs)
                 idx_tensor = distribution.sample()
                 selected_log_prob = distribution.log_prob(idx_tensor)
+                
         idx_value = int(idx_tensor.item())
         if selected_log_prob.dim() > 0:
             selected_log_prob = selected_log_prob.squeeze()
+            
         return (
-            legal_actions[idx_value],
-            idx_value,
+            idx_value, # Action Index
+            idx_value, # Same (legacy signature)
             selected_log_prob,
             value,
             next_state,
-            action_feats,
+            obs_tensor, # Return encoded observation
         )
 
     def evaluate(
         self,
-        observation: dict,
-        game,
+        obs_tensor: Tensor,
         state: Tuple[Tensor, Tensor],
-        action_embeddings: Tensor,
     ) -> Tuple[Tensor, Tensor]:
-        obs_tensor = self.encode_observation(observation, game)
-        logits, value, _, _ = self.forward(obs_tensor, state, action_embeddings)
+        logits, value, _ = self.forward(obs_tensor, state)
         return logits, value
 
 
 @dataclass
 class Transition:
     observation: dict
-    action_feats: Tensor
+    obs_tensor: Tensor # Added encoded observation
+    action_mask: Tensor
     action_index: int
     log_prob: float
     value: float
@@ -254,7 +303,7 @@ def run_episode(
         }
     done = False
     while not done:
-        legal_actions = list(info["legal_actions"])
+        action_mask = info["action_mask"]
         acting_player = env.game.priority_player.player_id
         use_opponent = opponent_policy is not None and acting_player != agent_id
         acting_policy = opponent_policy if use_opponent else policy
@@ -264,20 +313,19 @@ def run_episode(
             state = acting_policy.initial_state(device=DEVICE)
         if use_opponent:
             with torch.no_grad():
-                action, _, _, _, next_state, _ = acting_policy.act(
+                action_idx, _, _, _, next_state, _ = acting_policy.act(
                     observation,
-                    legal_actions,
+                    action_mask,
                     env.game,
                     state,
                     acting_player,
                     epsilon=0.0,
                     deterministic=deterministic,
                 )
-            action_feats = None
         else:
-            action, action_index, log_prob, value, next_state, action_feats = policy.act(
+            action_idx, _, log_prob, value, next_state, obs_tensor = policy.act(
                 observation,
-                legal_actions,
+                action_mask,
                 env.game,
                 state,
                 acting_player,
@@ -285,13 +333,14 @@ def run_episode(
                 deterministic=deterministic,
             )
         hidden_pool[acting_player] = next_state
-        new_observation, _, terminated, truncated, info = env.step(action)
-        if not use_opponent and action_feats is not None:
+        new_observation, _, terminated, truncated, info = env.step(action_idx)
+        if not use_opponent:
             transitions.append(
                 Transition(
                     observation=observation,
-                    action_feats=action_feats.detach().cpu(),
-                    action_index=action_index,
+                    obs_tensor=obs_tensor.detach().cpu(), # Store encoded observation
+                    action_mask=torch.tensor(action_mask, dtype=torch.bool, device=DEVICE),
+                    action_index=action_idx,
                     log_prob=float(log_prob.detach().cpu()),
                     value=float(value.detach().cpu()),
                     actor=acting_player,
@@ -330,34 +379,80 @@ def ppo_update(
 ) -> float:
     policy.train()
     advantages, returns, old_log_probs = calculate_advantages(transitions, config.advantage_normalization)
+    
+    # Prepare Batch Data
+    obs_tensors = torch.stack([t.obs_tensor for t in transitions]).to(DEVICE)
+    if obs_tensors.dim() == 3 and obs_tensors.shape[1] == 1:
+        obs_tensors = obs_tensors.squeeze(1) # (Batch, Features)
+        
+    state_h = torch.stack([t.state_h for t in transitions]).to(DEVICE)
+    state_c = torch.stack([t.state_c for t in transitions]).to(DEVICE)
+    
+    if state_h.dim() == 3 and state_h.shape[1] == 1:
+        state_h = state_h.squeeze(1)
+    if state_c.dim() == 3 and state_c.shape[1] == 1:
+        state_c = state_c.squeeze(1)
+
+    action_masks = torch.stack([t.action_mask for t in transitions]).to(DEVICE)
+    action_indices = torch.tensor([t.action_index for t in transitions], dtype=torch.long, device=DEVICE)
+    
+    dataset_size = len(transitions)
+    indices = list(range(dataset_size))
+    batch_size = config.min_batch_size
+    
     total_loss = 0.0
+    updates = 0
+    
     for _ in range(config.ppo_epochs):
-        losses: List[Tensor] = []
-        for idx, transition in enumerate(transitions):
-            state = (
-                transition.state_h.to(DEVICE),
-                transition.state_c.to(DEVICE),
-            )
-            action_feats = transition.action_feats.to(DEVICE)
-            logits, value = policy.evaluate(transition.observation, None, state, action_feats)
-            log_probs = torch.log_softmax(logits, dim=0)
-            entropy = -(torch.softmax(logits, dim=0) * log_probs).sum()
-            log_prob = log_probs[transition.action_index]
-            ratio = torch.exp(log_prob - old_log_probs[idx])
-            advantage = advantages[idx]
-            clipped_ratio = torch.clamp(ratio, 1.0 - config.clip_range, 1.0 + config.clip_range)
-            policy_loss = -torch.min(ratio * advantage, clipped_ratio * advantage)
-            value_loss = 0.5 * (value - returns[idx]).pow(2)
+        random.shuffle(indices)
+        for start_idx in range(0, dataset_size, batch_size):
+            end_idx = min(start_idx + batch_size, dataset_size)
+            batch_indices = indices[start_idx:end_idx]
+            
+            # Mini-batch
+            batch_obs = obs_tensors[batch_indices]
+            batch_h = state_h[batch_indices]
+            batch_c = state_c[batch_indices]
+            batch_masks = action_masks[batch_indices]
+            batch_actions = action_indices[batch_indices]
+            batch_old_log_probs = old_log_probs[batch_indices]
+            batch_advantages = advantages[batch_indices]
+            batch_returns = returns[batch_indices]
+            
+            # Forward Pass
+            logits, value = policy.evaluate(batch_obs, (batch_h, batch_c))
+            
+            # Apply Mask
+            logits = logits.masked_fill(~batch_masks, -1e8)
+            
+            # Calculate Log Probs
+            log_probs = torch.log_softmax(logits, dim=1)
+            probs = torch.softmax(logits, dim=1)
+            entropy = -(probs * log_probs).sum(dim=1).mean()
+            
+            # Select Log Probs for Actions Taken
+            selected_log_probs = log_probs.gather(1, batch_actions.unsqueeze(1)).squeeze(1)
+            
+            # PPO Loss
+            ratio = torch.exp(selected_log_probs - batch_old_log_probs)
+            surr1 = ratio * batch_advantages
+            surr2 = torch.clamp(ratio, 1.0 - config.clip_range, 1.0 + config.clip_range) * batch_advantages
+            policy_loss = -torch.min(surr1, surr2).mean()
+            
+            value_loss = 0.5 * (value - batch_returns).pow(2).mean()
+            
             loss = policy_loss + config.value_coef * value_loss - config.entropy_coef * entropy
-            losses.append(loss)
-        batch_loss = torch.stack(losses).mean()
-        optimizer.zero_grad()
-        batch_loss.backward()
-        torch.nn.utils.clip_grad_norm_(policy.parameters(), config.max_grad_norm)
-        optimizer.step()
-        total_loss += float(batch_loss.detach().cpu())
+            
+            optimizer.zero_grad()
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(policy.parameters(), config.max_grad_norm)
+            optimizer.step()
+            
+            total_loss += float(loss.detach().cpu())
+            updates += 1
+            
     policy.eval()
-    return total_loss / max(1, config.ppo_epochs)
+    return total_loss / max(1, updates)
 
 
 def evaluate_head_to_head(
@@ -386,13 +481,13 @@ def evaluate_head_to_head(
         done = False
         while not done:
             acting_player = env.game.priority_player.player_id
-            legal_actions = list(info["legal_actions"])
+            action_mask = info["action_mask"]
             policy_eval = policy_new if acting_player == new_player_id else policy_old
             states = states_new if acting_player == new_player_id else states_old
             with torch.no_grad():
-                action, _, _, _, next_state, _ = policy_eval.act(
+                action_idx, _, _, _, next_state, _ = policy_eval.act(
                     observation,
-                    legal_actions,
+                    action_mask,
                     env.game,
                     states[acting_player],
                     acting_player,
@@ -400,7 +495,7 @@ def evaluate_head_to_head(
                     deterministic=True,
                 )
             states[acting_player] = next_state
-            observation, _, terminated, truncated, info = env.step(action)
+            observation, _, terminated, truncated, info = env.step(action_idx)
             done = terminated or truncated
         if env.game.winner == new_player_id:
             wins += 1
@@ -408,9 +503,27 @@ def evaluate_head_to_head(
     return wins / episodes
 
 
-def _policy_for_config(action_dim: int, cfg: PPOSelfPlayEncoderConfig) -> RecurrentPPOEncoderPolicy:
-    encoder = _build_observation_encoder(cfg.card_embedding_dim, cfg.zone_embedding_dim, cfg.use_zone_cache)
-    return RecurrentPPOEncoderPolicy(encoder, action_dim).to(DEVICE)
+def _policy_for_config(
+    cfg: PPOSelfPlayEncoderConfig,
+    action_dim_override: Optional[int] = None,
+    use_card_action_embeddings: Optional[bool] = None,
+) -> RecurrentPPOEncoderPolicy:
+    encoder = _build_observation_encoder(
+        cfg.card_embedding_dim,
+    )
+    # action_dim_override and use_card_action_embeddings are ignored as we use fixed slot architecture
+    
+    return RecurrentPPOEncoderPolicy(encoder).to(DEVICE)
+
+def _policy_from_checkpoint(
+    cfg: PPOSelfPlayEncoderConfig,
+    checkpoint_path: str,
+) -> RecurrentPPOEncoderPolicy:
+    # We ignore metadata as we are enforcing new architecture
+    policy = _policy_for_config(cfg)
+    _load_policy_state(checkpoint_path, policy)
+    policy.eval()
+    return policy
 
 
 def train_self_play(config: Optional[PPOSelfPlayEncoderConfig] = None) -> None:
@@ -424,13 +537,17 @@ def train_self_play(config: Optional[PPOSelfPlayEncoderConfig] = None) -> None:
         mirror_draws=cfg.mirror_draws,
     )
     _, info_sample = env.reset()
-    sample_action = encode_action(
-        info_sample["legal_actions"][0],
-        env.game,
-        env.game.priority_player.player_id,
+    
+    resume_action_dim: Optional[int] = None
+    resume_use_card: Optional[bool] = None
+    if cfg.resume_from:
+        resume_action_dim, resume_use_card = _checkpoint_policy_metadata(cfg.resume_from)
+
+    policy = _policy_for_config(
+        cfg,
+        action_dim_override=resume_action_dim,
+        use_card_action_embeddings=resume_use_card,
     )
-    action_dim = sample_action.numel()
-    policy = _policy_for_config(action_dim, cfg)
     optimizer = torch.optim.Adam(policy.parameters(), lr=cfg.learning_rate)
 
     start_episode = 0
@@ -448,6 +565,9 @@ def train_self_play(config: Optional[PPOSelfPlayEncoderConfig] = None) -> None:
     buffer: List[Transition] = []
     win_history: List[float] = []
     checkpoint_interval = max(1, cfg.checkpoint_interval)
+
+    start_time = time.time()
+    total_episodes_to_run = cfg.episodes - start_episode
 
     for episode in range(start_episode + 1, cfg.episodes + 1):
         episode_seed = None
@@ -472,9 +592,7 @@ def train_self_play(config: Optional[PPOSelfPlayEncoderConfig] = None) -> None:
         ):
             opponent_path = random.choice(older_checkpoint_paths)
         if opponent_path is not None:
-            opponent_policy = _policy_for_config(action_dim, cfg)
-            _load_policy_state(opponent_path, opponent_policy)
-            opponent_policy.eval()
+            opponent_policy = _policy_from_checkpoint(cfg, opponent_path)
 
         transitions, winner = run_episode(
             env,
@@ -492,18 +610,39 @@ def train_self_play(config: Optional[PPOSelfPlayEncoderConfig] = None) -> None:
         else:
             loss_value = float("nan")
 
+        # Progress Bar Logic
+        elapsed = time.time() - start_time
+        episodes_done = episode - start_episode
+        avg_time = elapsed / episodes_done
+        remaining = (cfg.episodes - episode) * avg_time
+        
+        def format_time(s):
+            m, s = divmod(int(s), 60)
+            h, m = divmod(m, 60)
+            return f"{h:02d}:{m:02d}:{s:02d}"
+
+        progress = episodes_done / total_episodes_to_run
+        bar_length = 30
+        filled_length = int(bar_length * progress)
+        bar = '█' * filled_length + '-' * (bar_length - filled_length)
+        
+        status_str = f"\rEpisode {episode}/{cfg.episodes} [{bar}] {progress:.1%} | Elapsed: {format_time(elapsed)} | Avg: {avg_time:.2f}s/ep | ETA: {format_time(remaining)}"
+        sys.stdout.write(status_str)
+        sys.stdout.flush()
+
         if episode % 50 == 0:
             recent = win_history[-50:]
             if recent:
                 avg_win = sum(recent) / len(recent)
                 printable_loss = f"{loss_value:.3f}" if not math.isnan(loss_value) else "n/a"
+                sys.stdout.write("\r" + " " * len(status_str) + "\r")
                 print(
                     f"Episode {episode:04d} | Loss {printable_loss} | Recent win% {avg_win:.2%}"
                     f" | buffer len {len(buffer)}"
                 )
 
         if episode % checkpoint_interval == 0 or episode == cfg.episodes:
-            checkpoint_path = f"self_play_policy_ppo_lstm_encoder_ep{episode:04d}.pt"
+            checkpoint_path = f"self_play_policy_ppo_lstm_encoder_tf_ep{episode:04d}.pt"
             checkpoint_payload = {
                 "episode": episode,
                 "policy_state": policy.state_dict(),
@@ -512,18 +651,15 @@ def train_self_play(config: Optional[PPOSelfPlayEncoderConfig] = None) -> None:
                 "config": asdict(cfg),
             }
             torch.save(checkpoint_payload, checkpoint_path)
+            sys.stdout.write("\r" + " " * len(status_str) + "\r")
             print(f"Checkpoint saved to {checkpoint_path}")
             if previous_checkpoint_path is not None and cfg.evaluation_games > 0:
                 py_state = random.getstate()
                 torch_state = torch.get_rng_state()
                 cuda_states = torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None
 
-                current_eval = _policy_for_config(action_dim, cfg)
-                _load_policy_state(checkpoint_path, current_eval)
-                current_eval.eval()
-                previous_eval = _policy_for_config(action_dim, cfg)
-                _load_policy_state(previous_checkpoint_path, previous_eval)
-                previous_eval.eval()
+                current_eval = _policy_from_checkpoint(cfg, checkpoint_path)
+                previous_eval = _policy_from_checkpoint(cfg, previous_checkpoint_path)
                 eval_seed = cfg.seed + episode * 19
                 head_to_head = evaluate_head_to_head(
                     current_eval,
@@ -662,6 +798,18 @@ def main() -> None:
         action="store_true",
         help="Cache zone descriptors to amortize repeated encoding for large battlefields.",
     )
+    parser.add_argument(
+        "--transformer-layers",
+        type=int,
+        default=PPOSelfPlayEncoderConfig.transformer_layers,
+        help="Number of Transformer encoder layers used in each zone encoder (0 disables it).",
+    )
+    parser.add_argument(
+        "--transformer-heads",
+        type=int,
+        default=PPOSelfPlayEncoderConfig.transformer_heads,
+        help="Attention heads for the optional zone Transformer encoder.",
+    )
     args = parser.parse_args()
 
     total_opponent_prob = args.last_opponent_prob + args.random_opponent_prob
@@ -691,6 +839,8 @@ def main() -> None:
         zone_embedding_dim=args.zone_embedding_dim,
         use_zone_cache=args.use_zone_cache,
         use_epsilon=not args.disable_epsilon,
+        transformer_layers=args.transformer_layers,
+        transformer_heads=args.transformer_heads,
     )
     train_self_play(config)
 

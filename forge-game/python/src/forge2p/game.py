@@ -161,6 +161,7 @@ class Game:
         previous_active = self._active_player_id
         phase_state = self.phase_handler.advance_phase(next_player_id)
         self._active_player_id = phase_state.active_player_id
+
         if previous_phase != phase_state.phase:
             self._queue_event(PhaseChanged(previous_phase.name, phase_state.phase.name))
         if previous_phase == PhaseType.CLEANUP:
@@ -179,7 +180,11 @@ class Game:
         self._priority_passes += 1
         if self._priority_passes >= len(self.players):
             self._priority_passes = 0
-            self.advance_phase()
+            if len(self.stack) > 0:
+                self.action.resolve_top_of_stack()
+                self._set_priority(self._active_player_id)
+            else:
+                self.advance_phase()
             return
         next_player_id = self.next_player_id(self._priority_player_id)
         self._set_priority(next_player_id)
@@ -205,7 +210,9 @@ class Game:
         if phase == PhaseType.UPKEEP:
             self.active_player.upkeep_step()
         elif phase == PhaseType.DRAW:
-            self.action.draw_cards(self.active_player, 1)
+            # Play/Draw Rule: Starting player skips draw on the very first turn
+            if self.phase_handler.turn_number > 1:
+                self.action.draw_cards(self.active_player, 1)
         elif phase == PhaseType.BEGIN_COMBAT:
             self._defending_player_id = self.next_player_id(self._active_player_id)
             self.combat.clear()
@@ -219,6 +226,12 @@ class Game:
             if phase == PhaseType.CLEANUP:
                 self.combat.clear()
                 self._defending_player_id = None
+                self._reset_damage_on_all_permanents()
+
+    def _reset_damage_on_all_permanents(self) -> None:
+        for player in self.players:
+            for card in player.zone(ZoneType.BATTLEFIELD):
+                card.reset_damage()
 
     def _ensure_untap_ready(self) -> None:
         if not self._untap_completed:
@@ -328,7 +341,10 @@ class Game:
         if any(card is None for card in attackers):
             raise ValueError("Unknown attacker id")
         filtered = [card for card in attackers if card is not None]
-        self.action.declare_attackers(self.active_player, filtered)
+        if self._defending_player_id is None:
+            raise ValueError("No defending player set")
+        defender = self.player(self._defending_player_id)
+        self.action.declare_attackers(self.active_player, defender, filtered)
         self.state_based_actions.check()
 
     def declare_blocker(self, attacker_id: int, blocker_id: int) -> None:
@@ -367,17 +383,6 @@ class Game:
                 used_blockers.add(blocker_id)
 
     def _resolve_combat_damage(self) -> None:
-        if self._defending_player_id is not None:
-            defender = self.player(self._defending_player_id)
-        else:
-            defender = None
-        if defender is not None:
-            for group in self.combat.groups():
-                if group.was_blocked:
-                    continue
-                damage = group.attacker.power or 0
-                if damage > 0:
-                    defender.lose_life(damage)
         self.action.assign_combat_damage()
         self.action.cleanup_combat()
         self.state_based_actions.check()
@@ -487,6 +492,7 @@ class Game:
                 return False
         if card.is_type("Instant"):
             return True
+
         if player.player_id != self._active_player_id:
             return False
         if phase in {PhaseType.MAIN_PRECOMBAT, PhaseType.MAIN_POSTCOMBAT} and len(self.stack) == 0:

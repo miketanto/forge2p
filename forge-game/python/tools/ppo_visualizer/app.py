@@ -23,6 +23,7 @@ from forge2p.rl_self_play import (
 )
 from forge2p.rl_self_play_ppo_lstm import RecurrentPPOPolicy
 from forge2p.rl_self_play_ppo_lstm_encoder import (
+    ACTION_FEATURE_DIM,
     RecurrentPPOEncoderPolicy,
     _build_observation_encoder as _build_e2e_encoder,
 )
@@ -348,8 +349,25 @@ def _load_policy(
         card_dim = int(cfg.get("card_embedding_dim", 32))
         zone_dim = int(cfg.get("zone_embedding_dim", 64))
         use_zone_cache = bool(cfg.get("use_zone_cache", False))
-        encoder = _build_e2e_encoder(card_dim, zone_dim, use_zone_cache)
-        policy_model: torch.nn.Module = RecurrentPPOEncoderPolicy(encoder, action_dim).to(DEVICE)
+        transformer_layers = int(cfg.get("transformer_layers", 0))
+        transformer_heads = int(cfg.get("transformer_heads", 4))
+        encoder = _build_e2e_encoder(
+            card_dim,
+            zone_dim,
+            use_zone_cache,
+            transformer_layers=transformer_layers,
+            transformer_heads=transformer_heads,
+        )
+        weight = policy_state.get("action_encoder.0.weight")
+        if weight is None:
+            raise HTTPException(status_code=400, detail="Checkpoint missing action encoder weights.")
+        policy_action_dim = weight.shape[1]
+        use_card_embeddings = policy_action_dim > ACTION_FEATURE_DIM
+        policy_model: torch.nn.Module = RecurrentPPOEncoderPolicy(
+            encoder,
+            policy_action_dim,
+            use_card_action_embeddings=use_card_embeddings,
+        ).to(DEVICE)
         policy_model.load_state_dict(policy_state)
         if vocab_state is not None and hasattr(policy_model.encoder, "vocab"):
             policy_model.encoder.vocab.load_state_dict(vocab_state)
@@ -384,14 +402,15 @@ def _evaluate_current_state(session: SessionState) -> PendingEvaluation:
     policy_type = session.policy_types.get(acting_player, "classic")
     if policy_type == "encoder":
         obs_tensor = policy.encode_observation(observation, env.game).to(DEVICE)
+        action_feats = policy.encode_actions(legal_actions, env.game, acting_player).to(DEVICE)
     else:
         if session.encoder is None:
             raise HTTPException(status_code=500, detail="Observation encoder is not initialized.")
         _set_active_encoder(session.encoder)
         obs_tensor = extract_features(observation, env.game).to(DEVICE)
-    action_feats = torch.stack(
-        [encode_action(action, env.game, acting_player) for action in legal_actions]
-    ).to(DEVICE)
+        action_feats = torch.stack(
+            [encode_action(action, env.game, acting_player) for action in legal_actions]
+        ).to(DEVICE)
     with torch.no_grad():
         logits, value, _, next_state = policy.forward(obs_tensor, hidden, action_feats)
         probs = torch.softmax(logits, dim=0)

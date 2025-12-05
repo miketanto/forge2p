@@ -1,0 +1,666 @@
+"""Sequential (Slot-based) Gymnasium environment for Forge2P."""
+
+from __future__ import annotations
+
+from enum import Enum, auto
+from typing import Dict, List, Optional, Set, Tuple, Union
+
+import numpy as np
+
+try:
+    import gymnasium as gym
+    from gymnasium import spaces
+except ImportError:
+    gym = None
+    spaces = None
+
+from .card import Card
+from .game import Game
+from .player import Player
+from .zone import ZoneType
+from .phase import PhaseType
+from .mana import ManaCost
+from .game_action_util import get_activated_ability
+
+
+class InteractionState(Enum):
+    NEUTRAL = auto()
+    SELECT_TARGET = auto()
+    SELECT_ATTACKER_TO_BLOCK = auto()
+    ORDER_BLOCKERS = auto()
+    PAY_MANA = auto()
+
+
+class SequentialForge2PEnv(gym.Env):
+    """
+    A slot-based environment wrapper for Forge2P.
+    
+    Action Space (Discrete 54):
+    0-9:   Hand Slots (Play/Cast/Discard)
+    10-29: My Battlefield Slots (Activate/Attack/Block/Tap for Mana)
+    30-49: Opponent Battlefield Slots (Target/Select Attacker to Block)
+    50:    Opponent Player (Target)
+    51:    Self Player (Target)
+    52:    Confirm/Submit (Declare Attackers/Blockers)
+    53:    Pass Priority
+    """
+
+    metadata = {"render_modes": ["ansi"]}
+
+    # Slot Configuration
+    HAND_SIZE = 10
+    BOARD_SIZE = 20
+    OPP_BOARD_SIZE = 20
+    
+    # Offsets
+    OFFSET_HAND = 0
+    OFFSET_MY_BOARD = 10
+    OFFSET_OPP_BOARD = 30
+    OFFSET_OPP_PLAYER = 50
+    OFFSET_SELF_PLAYER = 51
+    OFFSET_CONFIRM = 52
+    OFFSET_PASS = 53
+    
+    TOTAL_ACTIONS = 54
+
+    def __init__(self, game: Game, manual_mana_tapping: bool = False, debug_mode: bool = False, monotonic_attacker_selection: bool = False, forbid_selection_cancellation: bool = False) -> None:
+        if gym is None:
+            raise ImportError("gymnasium is required")
+            
+        super().__init__()
+        self.game = game
+        self.manual_mana_tapping = manual_mana_tapping
+        self.debug_mode = debug_mode
+        self.monotonic_attacker_selection = monotonic_attacker_selection
+        self.forbid_selection_cancellation = forbid_selection_cancellation
+        self.action_space = spaces.Discrete(self.TOTAL_ACTIONS)
+        # Observation space will be defined by the encoder wrapper, 
+        # but we provide a raw dict here.
+        self.observation_space = spaces.Dict({})
+        
+        # Internal State Machine
+        self._interaction_state = InteractionState.NEUTRAL
+        self._pending_source: Optional[Union[Card, Tuple[Card, str]]] = None  # Card or (Card, ability_key)
+        self._pending_target_selection: Optional[object] = None # Target for the pending spell/ability
+        self._pending_attackers: Set[int] = set()  # Set of Card IDs
+        self._pending_blocks: Dict[int, int] = {} # Blocker ID -> Attacker ID
+        self._ordered_groups: Set[int] = set() # Attacker IDs that have been ordered
+        
+        self._valid_mask = np.zeros(self.TOTAL_ACTIONS, dtype=bool)
+
+        # Phase tracking
+        self._last_phase = None
+        self._blocks_declared = False
+        self._attackers_declared = False
+
+    def reset(self, *, seed: int | None = None, options: Dict | None = None):
+        super().reset(seed=seed)
+        if options and "manual_mana_tapping" in options:
+            self.manual_mana_tapping = options["manual_mana_tapping"]
+
+        if not self.game._started:
+            self.game.start()
+            
+        self._reset_interaction_state()
+        self._pending_attackers.clear()
+        self._pending_blocks.clear()
+        self._ordered_groups.clear()
+        self._update_mask()
+        
+        return self.game.serialize(), self._build_info()
+
+    def step(self, action: int):
+        reward = 0.0
+        terminated = False
+        truncated = False
+        
+        # Validate action against mask
+        if not self._valid_mask[action]:
+            # In a real training loop with MaskablePPO, this shouldn't happen.
+            # For safety, we can treat it as a no-op or raise error.
+            # We'll raise error to be strict during dev.
+            raise ValueError(f"Illegal action {action} selected in state {self._interaction_state}")
+
+        # Execute Logic based on State
+        if self._interaction_state == InteractionState.NEUTRAL:
+            self._handle_neutral_step(action)
+        elif self._interaction_state == InteractionState.SELECT_TARGET:
+            self._handle_target_step(action)
+        elif self._interaction_state == InteractionState.SELECT_ATTACKER_TO_BLOCK:
+            self._handle_block_step(action)
+        elif self._interaction_state == InteractionState.ORDER_BLOCKERS:
+            self._handle_ordering_step(action)
+        elif self._interaction_state == InteractionState.PAY_MANA:
+            self._handle_pay_mana_step(action)
+            
+        # Check Game Over
+        if self.game.winner is not None:
+            terminated = True
+            reward = 1.0 if self.game.winner == self.game.active_player.player_id else -1.0
+
+        # Update Mask for next step
+        self._update_mask()
+        
+        return self.game.serialize(), reward, terminated, truncated, self._build_info()
+
+    def _reset_interaction_state(self):
+        self._interaction_state = InteractionState.NEUTRAL
+        self._pending_source = None
+        self._pending_target_selection = None
+        self._pending_ordering = []
+        # Do NOT clear pending attackers/blocks here, as we might be in the middle of declaring them.
+        # They are cleared on Confirm or Reset.
+
+    def _handle_neutral_step(self, action: int):
+        # 1. Pass
+        if action == self.OFFSET_PASS:
+            # Check for Ordering Interception
+            if (self.game.phase_handler.current_phase == PhaseType.DECLARE_BLOCKERS and
+                self.game.priority_player.player_id == self.game.active_player.player_id and
+                len(self.game.stack) == 0 and
+                self.game._priority_passes >= len(self.game.players) - 1):
+                
+                # Check if any attacker has multiple blockers and needs ordering
+                for group in self.game.combat.groups():
+                    valid_blockers = [b for b in group.blockers if b.zone and b.zone.zone_type == ZoneType.BATTLEFIELD]
+                    if len(valid_blockers) > 1 and group.attacker.card_id not in self._ordered_groups:
+                        # Enter Ordering Mode
+                        self._pending_source = group.attacker
+                        self._pending_ordering = []
+                        self._interaction_state = InteractionState.ORDER_BLOCKERS
+                        return # Do NOT pass priority yet.
+
+            # Clear pending selections if we pass without confirming
+            # (Note: PASS should be masked if pending selections exist, but we clear for safety)
+            phase = self.game.phase_handler.current_phase
+            if phase == PhaseType.DECLARE_ATTACKERS:
+                self._pending_attackers.clear()
+            elif phase == PhaseType.DECLARE_BLOCKERS:
+                self._pending_blocks.clear()
+
+            self.game.pass_priority()
+            return
+
+        # 2. Confirm (Attack/Block)
+        if action == self.OFFSET_CONFIRM:
+            phase = self.game.phase_handler.current_phase
+            if phase == PhaseType.DECLARE_ATTACKERS:
+                self.game.declare_attackers(self._pending_attackers)
+                self._pending_attackers.clear()
+                self._attackers_declared = True
+                self.game.pass_priority()
+            elif phase == PhaseType.DECLARE_BLOCKERS:
+                # Convert Blocker->Attacker to Attacker->[Blockers]
+                assignments: Dict[int, List[int]] = {}
+                for blocker_id, attacker_id in self._pending_blocks.items():
+                    if attacker_id not in assignments:
+                        assignments[attacker_id] = []
+                    assignments[attacker_id].append(blocker_id)
+                self.game.declare_blocks(assignments)
+                self._pending_blocks.clear()
+                self._blocks_declared = True
+                self.game.pass_priority()
+            return
+
+        # 3. Hand Interaction (Play Land / Cast Spell)
+        if self.OFFSET_HAND <= action < self.OFFSET_HAND + self.HAND_SIZE:
+            slot_idx = action - self.OFFSET_HAND
+            card = self._get_hand_card(slot_idx)
+            if not card:
+                return # Should be masked out
+                
+            if self.game.phase_handler.current_phase == PhaseType.CLEANUP:
+                # Discard
+                if self.game.priority_player.player_id == self.game.active_player.player_id:
+                    self.game.action.discard_card(card, self.game.priority_player)
+                return
+
+            if card.is_land():
+                self.game.action.play_land(card, self.game.priority_player)
+            else:
+                # Cast Spell
+                if card.target_types:
+                    self._pending_source = card
+                    self._interaction_state = InteractionState.SELECT_TARGET
+                else:
+                    # Check Manual Mana
+                    if self._check_manual_mana(card):
+                        return
+                    # Cast immediately
+                    self.game.action.cast_spell(card, self.game.priority_player, None)
+            return
+
+        # 4. Battlefield Interaction (Activate / Attack / Block)
+        if self.OFFSET_MY_BOARD <= action < self.OFFSET_MY_BOARD + self.BOARD_SIZE:
+            slot_idx = action - self.OFFSET_MY_BOARD
+            card = self._get_my_board_card(slot_idx)
+            if not card:
+                return
+
+            phase = self.game.phase_handler.current_phase
+            
+            # Attack Declaration
+            if phase == PhaseType.DECLARE_ATTACKERS:
+                if card.card_id in self._pending_attackers:
+                    if not self.monotonic_attacker_selection:
+                        self._pending_attackers.remove(card.card_id)
+                else:
+                    self._pending_attackers.add(card.card_id)
+                return
+
+            # Block Declaration
+            if phase == PhaseType.DECLARE_BLOCKERS:
+                # If Active Player (Attacker) has priority, they might be ordering blockers
+                if self.game.priority_player.player_id == self.game.active_player.player_id:
+                    # Check if this card is an attacker with multiple blockers
+                    # If so, enter ordering mode
+                    # We need to find the combat group for this attacker
+                    for group in self.game.combat.groups():
+                        if group.attacker.card_id == card.card_id:
+                            if len(group.blockers) > 1:
+                                self._pending_source = card # Store attacker being ordered
+                                self._pending_ordering = []
+                                self._interaction_state = InteractionState.ORDER_BLOCKERS
+                            break
+                    return
+
+                # Start blocking assignment (Defender)
+                self._pending_source = card # Using pending_source to store the blocker temporarily
+                self._interaction_state = InteractionState.SELECT_ATTACKER_TO_BLOCK
+                return
+
+            # Activate Ability (Main Phase / Instant Speed)
+            # Simplified: Assume first ability for now or check if ability exists
+            # In a full implementation, we might need sub-menus for multiple abilities.
+            # For this env, we'll assume 1 relevant activated ability or auto-select.
+            from .game import activated_abilities_for_card
+            abilities = activated_abilities_for_card(card)
+            if abilities:
+                ability = abilities[0] # Pick first
+                if ability.target_type:
+                    self._pending_source = (card, ability.key)
+                    self._interaction_state = InteractionState.SELECT_TARGET
+                else:
+                    # Check Manual Mana
+                    if self._check_manual_mana((card, ability.key)):
+                        return
+                    self.game.action.activate_ability(card, ability.key, self.game.priority_player, None)
+            return
+
+    def _handle_target_step(self, action: int):
+        target = self._resolve_target(action)
+        if not target:
+            # Cancel? For now, assume mask prevents invalid selection.
+            return
+
+        # Check Manual Mana
+        if self._check_manual_mana(self._pending_source, target):
+            return
+
+        if isinstance(self._pending_source, Card):
+            # Casting Spell
+            self.game.action.cast_spell(self._pending_source, self.game.priority_player, target)
+        elif isinstance(self._pending_source, tuple):
+            # Activating Ability
+            card, ability_key = self._pending_source
+            self.game.action.activate_ability(card, ability_key, self.game.priority_player, target)
+            
+        self._reset_interaction_state()
+
+    def _handle_block_step(self, action: int):
+        if action == self.OFFSET_PASS:
+            self._reset_interaction_state()
+            return
+
+        # We are selecting an attacker to block with the previously selected blocker
+        blocker = self._pending_source
+        if not isinstance(blocker, Card):
+            self._reset_interaction_state()
+            return
+            
+        attacker = self._resolve_target(action) # Re-use resolve target to get the card
+        if isinstance(attacker, Card):
+            self._pending_blocks[blocker.card_id] = attacker.card_id
+            
+        self._reset_interaction_state()
+
+    def _handle_ordering_step(self, action: int):
+        # We are selecting the next blocker in the damage assignment order
+        blocker = self._resolve_target(action)
+        if not isinstance(blocker, Card):
+            return # Should be masked
+            
+        self._pending_ordering.append(blocker.card_id)
+        
+        # Check if we are done ordering for this attacker
+        attacker = self._pending_source
+        group = None
+        for g in self.game.combat.groups():
+            if g.attacker.card_id == attacker.card_id:
+                group = g
+                break
+                
+        if group and len(self._pending_ordering) == len(group.blockers):
+            # Done ordering
+            group.damage_assignment_order = list(self._pending_ordering)
+            self._ordered_groups.add(attacker.card_id)
+            self._reset_interaction_state()
+
+    def _handle_pay_mana_step(self, action: int):
+        # We are selecting a mana source to tap
+        source = self._resolve_target(action)
+        if not isinstance(source, Card):
+            return # Should be masked
+            
+        # Tap for mana
+        if source.produces_mana() and not source.tapped:
+            self.game.action.tap_for_mana(source, self.game.priority_player)
+            
+        # Check if we can pay now
+        # Re-check cost
+        cost_str = None
+        if isinstance(self._pending_source, Card):
+            cost_str = self._pending_source.mana_cost
+        elif isinstance(self._pending_source, tuple):
+            card, key = self._pending_source
+            template = get_activated_ability(card, key)
+            if template:
+                cost_str = template.mana_cost
+                
+        if cost_str:
+            cost = ManaCost.parse(cost_str)
+            if self.game.priority_player.mana_pool.can_pay(cost):
+                # Can pay! Proceed with action.
+                target = self._pending_target_selection
+                if isinstance(self._pending_source, Card):
+                    self.game.action.cast_spell(self._pending_source, self.game.priority_player, target)
+                elif isinstance(self._pending_source, tuple):
+                    card, key = self._pending_source
+                    self.game.action.activate_ability(card, key, self.game.priority_player, target)
+                
+                self._reset_interaction_state()
+                return
+        
+        # If still not enough, stay in PAY_MANA
+        pass
+
+    def _check_manual_mana(self, source: Union[Card, Tuple[Card, str]], target: Optional[object] = None) -> bool:
+        if not self.manual_mana_tapping:
+            return False
+            
+        cost_str = None
+        if isinstance(source, Card):
+            cost_str = source.mana_cost
+        elif isinstance(source, tuple):
+            card, key = source
+            template = get_activated_ability(card, key)
+            if template:
+                cost_str = template.mana_cost
+        
+        if not cost_str:
+            return False
+            
+        cost = ManaCost.parse(cost_str)
+        if self.game.priority_player.mana_pool.can_pay(cost):
+            return False
+            
+        # Need to pay manually
+        self._pending_source = source
+        self._pending_target_selection = target
+        self._interaction_state = InteractionState.PAY_MANA
+        return True
+
+    # --- Helpers ---
+
+    def _get_hand_card(self, idx: int) -> Optional[Card]:
+        hand = self.game.priority_player.zone(ZoneType.HAND)
+        if 0 <= idx < len(hand.cards):
+            return hand.cards[idx]
+        return None
+
+    def _get_my_board_card(self, idx: int) -> Optional[Card]:
+        # We need a stable sort for slots to be meaningful
+        board = self.game.priority_player.zone(ZoneType.BATTLEFIELD)
+        sorted_board = sorted(board, key=lambda c: c.card_id)
+        if 0 <= idx < len(sorted_board):
+            return sorted_board[idx]
+        return None
+
+    def _get_opp_board_card(self, idx: int) -> Optional[Card]:
+        opp = self.game.opponents(self.game.priority_player.player_id)[0]
+        board = opp.zone(ZoneType.BATTLEFIELD)
+        sorted_board = sorted(board, key=lambda c: c.card_id)
+        if 0 <= idx < len(sorted_board):
+            return sorted_board[idx]
+        return None
+
+    def _resolve_target(self, action: int) -> Union[Card, Player, None]:
+        if action == self.OFFSET_OPP_PLAYER:
+            return self.game.opponents(self.game.priority_player.player_id)[0]
+        if action == self.OFFSET_SELF_PLAYER:
+            return self.game.priority_player
+        
+        if self.OFFSET_MY_BOARD <= action < self.OFFSET_MY_BOARD + self.BOARD_SIZE:
+            return self._get_my_board_card(action - self.OFFSET_MY_BOARD)
+            
+        if self.OFFSET_OPP_BOARD <= action < self.OFFSET_OPP_BOARD + self.OPP_BOARD_SIZE:
+            return self._get_opp_board_card(action - self.OFFSET_OPP_BOARD)
+            
+        return None
+
+    def _build_info(self) -> dict:
+        return {
+            "action_mask": self._valid_mask,
+            "interaction_state": self._interaction_state.name
+        }
+
+    def _update_mask(self):
+        self._valid_mask = np.zeros(self.TOTAL_ACTIONS, dtype=bool)
+        
+        # Phase Tracking
+        current_phase = self.game.phase_handler.current_phase
+        if current_phase != self._last_phase:
+            self._last_phase = current_phase
+            self._blocks_declared = False
+            self._attackers_declared = False
+            self._pending_attackers.clear()
+            self._pending_blocks.clear()
+            self._ordered_groups.clear()
+        
+        # If game over, no actions
+        if self.game.winner is not None:
+            if self.debug_mode:
+                print("Game Over in _update_mask")
+            return
+
+        if self._interaction_state == InteractionState.NEUTRAL:
+            self._mask_neutral()
+        elif self._interaction_state == InteractionState.SELECT_TARGET:
+            self._mask_targets()
+        elif self._interaction_state == InteractionState.SELECT_ATTACKER_TO_BLOCK:
+            self._mask_block_targets()
+        elif self._interaction_state == InteractionState.ORDER_BLOCKERS:
+            self._mask_ordering_targets()
+        elif self._interaction_state == InteractionState.PAY_MANA:
+            self._mask_pay_mana_targets()
+
+    def _mask_pay_mana_targets(self):
+        # Mask all untapped mana sources on my board
+        board = sorted(self.game.priority_player.zone(ZoneType.BATTLEFIELD), key=lambda c: c.card_id)
+        for i, card in enumerate(board):
+            if i >= self.BOARD_SIZE: break
+            
+            if card.produces_mana() and not card.tapped:
+                self._valid_mask[self.OFFSET_MY_BOARD + i] = True
+
+    def _mask_ordering_targets(self):
+        # We are ordering blockers for a specific attacker (self._pending_source)
+        # Valid targets are blockers assigned to this attacker that are NOT yet in _pending_ordering
+        attacker = self._pending_source
+        if not isinstance(attacker, Card):
+            return
+            
+        # Find the combat group
+        group = None
+        for g in self.game.combat.groups():
+            if g.attacker.card_id == attacker.card_id:
+                group = g
+                break
+        
+        if not group:
+            return
+            
+        # Blockers are on Opponent's Board (relative to Active Player)
+        # So we mask OPP_BOARD slots
+        opp = self.game.opponents(self.game.priority_player.player_id)[0]
+        board = sorted(opp.zone(ZoneType.BATTLEFIELD), key=lambda c: c.card_id)
+        
+        for i, card in enumerate(board):
+            if i >= self.OPP_BOARD_SIZE: break
+            
+            # Check if this card is blocking our attacker
+            # The combat group contains the attacker card
+            is_blocking = False
+            for blocker in group.blockers:
+                if blocker.card_id == card.card_id:
+                    is_blocking = True
+                    break
+            
+            if is_blocking and card.card_id not in self._pending_ordering:
+                self._valid_mask[self.OFFSET_OPP_BOARD + i] = True
+
+    def _mask_neutral(self):
+        phase = self.game.phase_handler.current_phase
+        player = self.game.priority_player
+        
+        # Pass Priority Logic
+        # Mask Pass if we have pending selections that must be confirmed or cancelled
+        can_pass = True
+        if phase == PhaseType.DECLARE_ATTACKERS and self._pending_attackers:
+            can_pass = False
+        elif phase == PhaseType.DECLARE_BLOCKERS and self._pending_blocks:
+            can_pass = False
+            
+        if can_pass:
+            self._valid_mask[self.OFFSET_PASS] = True
+
+        # Hand Actions
+        hand = player.zone(ZoneType.HAND)
+        for i, card in enumerate(hand):
+            if i >= self.HAND_SIZE: break
+            
+            if phase == PhaseType.CLEANUP:
+                if len(hand) > self.game.rules.max_hand_size and player.player_id == self.game.active_player.player_id:
+                    self._valid_mask[self.OFFSET_HAND + i] = True
+            elif self.game._can_cast_card(card, player, phase):
+                self._valid_mask[self.OFFSET_HAND + i] = True
+            else:
+                if self.debug_mode:
+                    print(f"DEBUG: Cannot cast {card.name}. Phase: {phase}. Mana: {player.mana_pool.as_dict()}. Cost: {card.mana_cost}")
+                pass
+            
+            if card.is_land() and phase in {PhaseType.MAIN_PRECOMBAT, PhaseType.MAIN_POSTCOMBAT}:
+                 if self.game._land_plays_remaining > 0 and player.player_id == self.game.active_player.player_id:
+                     self._valid_mask[self.OFFSET_HAND + i] = True
+
+        # Enable Confirm for Combat Phases
+        if phase == PhaseType.DECLARE_ATTACKERS and player.player_id == self.game.active_player.player_id:
+             if not self._attackers_declared:
+                 self._valid_mask[self.OFFSET_CONFIRM] = True
+        elif phase == PhaseType.DECLARE_BLOCKERS and player.player_id != self.game.active_player.player_id:
+             if not self._blocks_declared:
+                 self._valid_mask[self.OFFSET_CONFIRM] = True
+
+        # Battlefield Actions
+        board = sorted(player.zone(ZoneType.BATTLEFIELD), key=lambda c: c.card_id)
+        for i, card in enumerate(board):
+            if i >= self.BOARD_SIZE: break
+            
+            if phase == PhaseType.DECLARE_ATTACKERS and player.player_id == self.game.active_player.player_id:
+                if not self._attackers_declared and card.can_attack():
+                    if not self.monotonic_attacker_selection or card.card_id not in self._pending_attackers:
+                        self._valid_mask[self.OFFSET_MY_BOARD + i] = True
+            
+            elif phase == PhaseType.DECLARE_BLOCKERS and player.player_id != self.game.active_player.player_id:
+                # Only allow blocking if there are attackers AND blocks not yet declared
+                has_attackers = len(self.game.combat.groups()) > 0
+                if has_attackers and not self._blocks_declared:
+                    if card.can_block() and card.card_id not in self._pending_blocks:
+                        self._valid_mask[self.OFFSET_MY_BOARD + i] = True
+
+            else:
+                # Activated Abilities
+                from .game import activated_abilities_for_card, activated_ability_available, ActivatedAbilityContext
+                context = ActivatedAbilityContext(game=self.game, source=card, controller=player)
+                abilities = activated_abilities_for_card(card)
+                # Check if any ability is usable
+                for ability in abilities:
+                    if activated_ability_available(context, ability):
+                        self._valid_mask[self.OFFSET_MY_BOARD + i] = True
+                        break
+
+    def _mask_targets(self):
+        # Pending source is set. We need to check what targets are valid for it.
+        source = self._pending_source
+        if isinstance(source, tuple):
+            card, _ = source
+        else:
+            card = source
+            
+        # Use game.valid_targets logic but map to slots
+        # This is a bit expensive, we might want to optimize later.
+        valid_targets = self.game.valid_targets(card)
+        
+        for target in valid_targets:
+            if isinstance(target, Player):
+                if target.player_id == self.game.priority_player.player_id:
+                    self._valid_mask[self.OFFSET_SELF_PLAYER] = True
+                else:
+                    self._valid_mask[self.OFFSET_OPP_PLAYER] = True
+            elif isinstance(target, Card):
+                # Find which slot this card is in
+                # Check My Board
+                my_board = sorted(self.game.priority_player.zone(ZoneType.BATTLEFIELD), key=lambda c: c.card_id)
+                try:
+                    idx = my_board.index(target)
+                    if idx < self.BOARD_SIZE:
+                        self._valid_mask[self.OFFSET_MY_BOARD + idx] = True
+                except ValueError:
+                    pass
+                
+                # Check Opp Board
+                opp = self.game.opponents(self.game.priority_player.player_id)[0]
+                opp_board = sorted(opp.zone(ZoneType.BATTLEFIELD), key=lambda c: c.card_id)
+                try:
+                    idx = opp_board.index(target)
+                    if idx < self.OPP_BOARD_SIZE:
+                        self._valid_mask[self.OFFSET_OPP_BOARD + idx] = True
+                except ValueError:
+                    pass
+
+    def _mask_block_targets(self):
+        # We need to select an attacker to block.
+        # Attackers are in Opponent's Battlefield (usually, or in Combat state)
+        # In Forge2P, attackers are marked in Combat object.
+        
+        # Allow Cancel (Pass)
+        if not self.forbid_selection_cancellation:
+            self._valid_mask[self.OFFSET_PASS] = True
+        
+        # We iterate opponent's board, check if they are attacking.
+        opp = self.game.opponents(self.game.priority_player.player_id)[0]
+        opp_board = sorted(opp.zone(ZoneType.BATTLEFIELD), key=lambda c: c.card_id)
+        
+        for i, card in enumerate(opp_board):
+            if i >= self.OPP_BOARD_SIZE: break
+            
+            # Check if card is attacking
+            # The combat group contains the attacker card
+            is_attacking = False
+            for group in self.game.combat.groups():
+                if group.attacker.card_id == card.card_id:
+                    is_attacking = True
+                    break
+            
+            if is_attacking:
+                self._valid_mask[self.OFFSET_OPP_BOARD + i] = True

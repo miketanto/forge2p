@@ -266,7 +266,24 @@ def _register_default_content() -> None:
             raise ValueError("Drill Shot requires a target")
         deal_damage(target, 3)
 
+    def lightning_bolt(context: SpellContext, target: Optional[object]) -> None:
+        if target is None:
+            raise ValueError("Lightning Bolt requires a target")
+        deal_damage(target, 3)
+
+    def giant_growth(context: SpellContext, target: Optional[object]) -> None:
+        if target is None:
+            raise ValueError("Giant Growth requires a target")
+        if isinstance(target, Card) and target.is_creature():
+            # Simplified: Permanent buff for now
+            if target.power is not None:
+                target.power += 3
+            if target.toughness is not None:
+                target.toughness += 3
+
     register_spell_effect("Drill Shot", drill_shot)
+    register_spell_effect("Lightning Bolt", lightning_bolt)
+    register_spell_effect("Giant Growth", giant_growth)
 
 
 _register_default_content()

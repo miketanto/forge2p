@@ -180,12 +180,30 @@ class CardFeatureEncoder(nn.Module):
 class ZoneEncoder(nn.Module):
     """Aggregates a variable-sized set of card representations into a fixed embedding."""
 
-    def __init__(self, card_encoder: CardFeatureEncoder, capacity: float, hidden_dim: int = 64) -> None:
+    def __init__(
+        self,
+        card_encoder: CardFeatureEncoder,
+        capacity: float,
+        hidden_dim: int = 64,
+        transformer_layers: int = 0,
+        transformer_heads: int = 4,
+    ) -> None:
         super().__init__()
         self.card_encoder = card_encoder
         self.capacity = max(capacity, 1.0)
         stats_dim = 9  # total, creatures, lands, mana sources, tapped ratio, avg/max power/toughness
         card_dim = card_encoder.output_dim
+        
+        self.transformer = None
+        if transformer_layers > 0:
+            layer = nn.TransformerEncoderLayer(
+                d_model=card_dim,
+                nhead=transformer_heads,
+                dim_feedforward=card_dim * 2,
+                batch_first=True,
+            )
+            self.transformer = nn.TransformerEncoder(layer, num_layers=transformer_layers)
+
         self.proj = nn.Sequential(
             nn.Linear(card_dim * 3 + stats_dim, hidden_dim),
             nn.LayerNorm(hidden_dim),
@@ -204,6 +222,14 @@ class ZoneEncoder(nn.Module):
         if stats.device != device:
             stats = stats.to(device)
         encoded = self.card_encoder.encode_cached(indices, descriptors)
+        
+        if self.transformer is not None:
+            # Transformer expects (Batch, Seq, Feature). We have (Seq, Feature) for a single zone.
+            # Unsqueeze to add batch dim: (1, Seq, Feature)
+            encoded_batch = encoded.unsqueeze(0)
+            transformed = self.transformer(encoded_batch)
+            encoded = transformed.squeeze(0)
+
         mean_vec = encoded.mean(dim=0)
         max_vec = encoded.max(dim=0).values
         sum_vec = encoded.sum(dim=0)
@@ -223,6 +249,8 @@ class ObservationEncoder(nn.Module):
         card_embedding_dim: int = 32,
         zone_embedding_dim: int = 64,
         use_zone_cache: bool = False,
+        transformer_layers: int = 0,
+        transformer_heads: int = 4,
     ) -> None:
         super().__init__()
         self.vocab = card_vocab
@@ -242,7 +270,13 @@ class ObservationEncoder(nn.Module):
         ]
         self.zone_encoders = nn.ModuleDict(
             {
-                spec[0]: ZoneEncoder(self.card_encoder, zone_capacities.get(spec[2], 10.0), hidden_dim=zone_embedding_dim)
+                spec[0]: ZoneEncoder(
+                    self.card_encoder,
+                    zone_capacities.get(spec[2], 10.0),
+                    hidden_dim=zone_embedding_dim,
+                    transformer_layers=transformer_layers,
+                    transformer_heads=transformer_heads,
+                )
                 for spec in self.zone_specs
             }
         )

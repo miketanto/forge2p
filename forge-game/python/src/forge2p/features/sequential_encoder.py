@@ -1,0 +1,251 @@
+"""Sequential observation encoder for slot-based Forge2P environments."""
+
+from __future__ import annotations
+
+from typing import Dict, List, Optional, Sequence, Tuple
+
+import torch
+from torch import Tensor, nn
+
+from ..card import Card
+from ..game import Game
+from ..phase import PhaseType
+from .observation_encoder import CardFeatureEncoder, CardTemplateVocab
+
+
+class SequentialObservationEncoder(nn.Module):
+    """
+    Encodes game observations into a structured flat vector aligned with the SequentialForge2PEnv action space.
+    
+    Output Structure:
+    [Global Features] 
+    [Hand Slot 0] ... [Hand Slot 9]
+    [My Board Slot 0] ... [My Board Slot 19]
+    [Opp Board Slot 0] ... [Opp Board Slot 19]
+    [Opp Player]
+    [Self Player]
+    
+    This allows the policy network to easily map sections of the input to specific action logits.
+    """
+
+    def __init__(
+        self,
+        card_vocab: CardTemplateVocab,
+        starting_life: float = 20.0,
+        phase_order: Optional[Sequence[PhaseType]] = None,
+        card_embedding_dim: int = 32,
+        global_dim: int = 64,
+    ) -> None:
+        super().__init__()
+        self.vocab = card_vocab
+        self.starting_life = float(starting_life)
+        self.phase_order = list(phase_order or PhaseType.default_sequence())
+        self.phase_index = {phase.name: idx for idx, phase in enumerate(self.phase_order)}
+        
+        self.card_encoder = CardFeatureEncoder(card_vocab, embedding_dim=card_embedding_dim)
+        self.card_dim = self.card_encoder.output_dim
+        
+        # Global Feature Encoder
+        # Life (2) + Turn (1) + Phase (len) + Mana (2) + Stack (1) = 6 + len(phases)
+        self.raw_global_dim = 2 + 1 + len(self.phase_order) + 2 + 1
+        self.global_mlp = nn.Sequential(
+            nn.Linear(self.raw_global_dim, global_dim),
+            nn.LayerNorm(global_dim),
+            nn.ReLU(),
+            nn.Linear(global_dim, global_dim),
+        )
+        self.global_dim = global_dim
+        
+        # Player Embeddings (for actions 50, 51)
+        # We represent players as a special embedding derived from their state
+        self.player_mlp = nn.Sequential(
+            nn.Linear(2, self.card_dim), # Life, Mana
+            nn.ReLU(),
+            nn.Linear(self.card_dim, self.card_dim)
+        )
+        
+        # Special Action Embeddings (Confirm, Pass)
+        self.confirm_emb = nn.Parameter(torch.randn(self.card_dim))
+        self.pass_emb = nn.Parameter(torch.randn(self.card_dim))
+
+        # Slot Configuration (Must match SequentialForge2PEnv)
+        self.hand_size = 10
+        self.board_size = 20
+        self.opp_board_size = 20
+        
+        # Total Output Dimension
+        # Global + (Hand + MyBoard + OppBoard + 2 Players + Confirm + Pass) * CardDim
+        self.total_slots = self.hand_size + self.board_size + self.opp_board_size + 2 + 2
+        self._output_dim = self.global_dim + (self.total_slots * self.card_dim)
+
+    @property
+    def device(self) -> torch.device:
+        return self.card_encoder.embedding.weight.device
+
+    @property
+    def output_dim(self) -> int:
+        return self._output_dim
+
+    def forward(self, observation: dict, game: Optional[Game] = None) -> Tensor:
+        players = observation.get("players", {})
+        perspective_id = observation.get("priority_player", observation.get("active_player"))
+        
+        # Handle missing perspective (e.g. game over or error)
+        if perspective_id not in players:
+            # Try to infer from keys if only 2 players
+            keys = list(players.keys())
+            if len(keys) > 0:
+                perspective_id = keys[0]
+            else:
+                return torch.zeros(self._output_dim, device=self.device)
+
+        opponent_id = next((pid for pid in players.keys() if pid != perspective_id), None)
+        perspective = players[perspective_id]
+        opponent = players[opponent_id] if opponent_id else {}
+
+        # 1. Global Features
+        global_vec = self._encode_global(observation, perspective, opponent)
+        global_emb = self.global_mlp(global_vec)
+
+        # 2. Card Slots
+        # Hand
+        hand_cards = self._resolve_cards(game, perspective, "HAND")
+        hand_embs = self._encode_slots(hand_cards, self.hand_size)
+        
+        # My Battlefield
+        my_board_cards = self._resolve_cards(game, perspective, "BATTLEFIELD")
+        my_board_embs = self._encode_slots(my_board_cards, self.board_size)
+        
+        # Opponent Battlefield
+        opp_board_cards = self._resolve_cards(game, opponent, "BATTLEFIELD")
+        opp_board_embs = self._encode_slots(opp_board_cards, self.opp_board_size)
+        
+        # 3. Player Slots (Opponent, Self) - Matching Env Order 50, 51
+        # Env: 50=Opponent, 51=Self
+        opp_player_emb = self._encode_player(opponent)
+        self_player_emb = self._encode_player(perspective)
+        
+        # 4. Special Actions
+        confirm_emb = self.confirm_emb
+        pass_emb = self.pass_emb
+        
+        # Concatenate All
+        # [Global] [Hand] [MyBoard] [OppBoard] [OppPlayer] [SelfPlayer] [Confirm] [Pass]
+        features = torch.cat([
+            global_emb,
+            hand_embs.flatten(),
+            my_board_embs.flatten(),
+            opp_board_embs.flatten(),
+            opp_player_emb,
+            self_player_emb,
+            confirm_emb,
+            pass_emb
+        ], dim=-1)
+        
+        return features
+
+    def _encode_global(self, observation: dict, perspective: dict, opponent: dict) -> Tensor:
+        phase_vector = torch.zeros(len(self.phase_order), dtype=torch.float32, device=self.device)
+        phase_name = observation.get("phase")
+        phase_idx = self.phase_index.get(phase_name)
+        if phase_idx is not None:
+            phase_vector[phase_idx] = 1.0
+
+        turn = torch.tensor([observation.get("turn", 1) / 20.0], dtype=torch.float32, device=self.device)
+        
+        life = torch.tensor(
+            [
+                perspective.get("life", self.starting_life) / self.starting_life,
+                opponent.get("life", self.starting_life) / self.starting_life,
+            ],
+            dtype=torch.float32,
+            device=self.device,
+        )
+
+        mana = torch.tensor(
+            [
+                self._mana_total(perspective) / 6.0,
+                self._mana_total(opponent) / 6.0,
+            ],
+            dtype=torch.float32,
+            device=self.device,
+        )
+        
+        stack_size = len(observation.get("stack", []))
+        stack = torch.tensor([min(stack_size / 5.0, 1.0)], dtype=torch.float32, device=self.device)
+
+        return torch.cat([life, turn, phase_vector, mana, stack], dim=-1)
+
+    def _encode_slots(self, cards: List[Card], max_slots: int) -> Tensor:
+        # Returns (max_slots, card_dim) tensor
+        # If cards < max_slots, pad with zeros
+        # If cards > max_slots, truncate (or we could handle overflow, but truncation is safer for fixed size)
+        
+        count = min(len(cards), max_slots)
+        if count == 0:
+            return torch.zeros((max_slots, self.card_dim), device=self.device)
+            
+        # Encode present cards
+        # We need to batch encode them for efficiency
+        # CardFeatureEncoder.encode_card takes a single card.
+        # We should use encode_cached if possible, but here we just loop or batch.
+        # CardFeatureEncoder doesn't have a batch encode method for raw cards, 
+        # but we can prepare indices and descriptors.
+        
+        indices = []
+        descriptors = []
+        for i in range(count):
+            card = cards[i]
+            indices.append(self.vocab.index_for(card))
+            descriptors.append(self.card_encoder.descriptor_values(card))
+            
+        indices_tensor = torch.tensor(indices, dtype=torch.long, device=self.device)
+        descriptors_tensor = torch.tensor(descriptors, dtype=torch.float32, device=self.device)
+        
+        encoded = self.card_encoder.encode_cached(indices_tensor, descriptors_tensor)
+        
+        # Pad
+        if count < max_slots:
+            padding = torch.zeros((max_slots - count, self.card_dim), device=self.device)
+            encoded = torch.cat([encoded, padding], dim=0)
+            
+        return encoded
+
+    def _encode_player(self, player_entry: dict) -> Tensor:
+        # Simple embedding for player as a target
+        life = player_entry.get("life", self.starting_life) / self.starting_life
+        mana = self._mana_total(player_entry) / 6.0
+        vec = torch.tensor([life, mana], dtype=torch.float32, device=self.device)
+        return self.player_mlp(vec)
+
+    def _mana_total(self, player_entry: dict) -> float:
+        pool = player_entry.get("mana_pool", {})
+        return float(sum(pool.values()))
+
+    def _resolve_cards(self, game: Optional[Game], player_entry: dict, zone_name: str) -> List[Card]:
+        # Similar to ObservationEncoder._resolve_cards but we need to be careful about ordering.
+        # The environment uses list indexing, so we must preserve the order from the game/observation.
+        
+        zone_entries = player_entry.get("zones", {}).get(zone_name, [])
+        cards: List[Card] = []
+        
+        if game is not None:
+            # If we have the game object, we can get the exact cards.
+            # However, we must ensure we are looking at the *same* player and zone as the observation.
+            # The observation is a snapshot.
+            # Ideally, we use the IDs in the observation to find the cards in the game.
+            for entry in zone_entries:
+                card_id = entry.get("id")
+                if card_id is not None:
+                    try:
+                        card = game.find_card(int(card_id))
+                        if card:
+                            cards.append(card)
+                    except:
+                        pass
+        else:
+            # Fallback to reconstruction from observation (less accurate for complex states)
+            # For now, we skip reconstruction as we expect 'game' to be available in self-play.
+            pass
+            
+        return cards

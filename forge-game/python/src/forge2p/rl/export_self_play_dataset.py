@@ -11,8 +11,8 @@ from typing import Dict, List, Tuple
 
 import torch
 
-from forge2p.rl_self_play import DEVICE, SelfPlayEnv, _build_observation_encoder, encode_action
-from forge2p.rl_self_play_lstm import RecurrentSelfPlayPolicy, load_policy_state
+from forge2p.rl.rl_self_play import DEVICE, SelfPlayEnv, _build_observation_encoder, encode_action
+from forge2p.rl.training.rl_self_play_lstm import RecurrentSelfPlayPolicy, load_policy_state
 
 
 def _load_policy(policy_path: str, use_zone_cache: bool, mirror_draws: bool) -> Tuple[RecurrentSelfPlayPolicy, int, int]:

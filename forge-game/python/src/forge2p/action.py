@@ -239,14 +239,14 @@ class GameAction:
     # ------------------------------------------------------------------
     # Combat Support
 
-    def declare_attackers(self, controller: Player, attackers: Iterable[Card]) -> None:
+    def declare_attackers(self, controller: Player, defender: Player, attackers: Iterable[Card]) -> None:
         for attacker in attackers:
             if attacker.controller_id != controller.player_id:
                 raise ValueError("Cannot attack with a card you do not control")
             if not attacker.can_attack():
                 raise ValueError(f"{attacker.name} cannot attack")
             attacker.tap()
-            self.combat_state.declare_attacker(attacker)
+            self.combat_state.declare_attacker(attacker, defender)
         self._game._register_action(controller.player_id)
 
     def declare_blocker(self, defender: Player, attacker_card: Card, blocker: Card) -> None:
