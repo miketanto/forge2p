@@ -1,0 +1,21 @@
+[project]
+name = "forge"
+version = "0.1.0"
+description = "Magic: The Gathering Game Engine and Gym Environment"
+authors = [
+    {name = "Forge Team", email = "team@card-forge.org"},
+]
+dependencies = [
+    "gymnasium>=0.29.0",
+    "numpy>=1.24.0",
+]
+requires-python = ">=3.10"
+readme = "README.md"
+license = {text = "MIT"}
+
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
