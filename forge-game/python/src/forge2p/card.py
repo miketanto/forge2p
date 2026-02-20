@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Dict, Optional, Tuple, TYPE_CHECKING
+from typing import Dict, Optional, Set, Tuple, TYPE_CHECKING
 
 if TYPE_CHECKING:  # pragma: no cover - typing helper
     from .zone import Zone
@@ -29,6 +29,16 @@ class Card:
     summoning_sick: bool = True
     damage_marked: int = 0
     target_types: Tuple[str, ...] = ()
+    keywords: Set[str] = field(default_factory=set)
+
+    def has_keyword(self, kw: str) -> bool:
+        return kw.upper() in self.keywords
+
+    def add_keyword(self, kw: str) -> None:
+        self.keywords.add(kw.upper())
+
+    def remove_keyword(self, kw: str) -> None:
+        self.keywords.discard(kw.upper())
 
     def export_public_view(self) -> dict[str, object]:
         """Serialize public card information for observations."""
@@ -50,6 +60,7 @@ class Card:
             "damage_marked": self.damage_marked,
             "counters": dict(self.counters),
             "target_types": list(self.target_types),
+            "keywords": sorted(self.keywords),
         }
 
     def move_to(self, zone: "Zone", position: Optional[int] = None) -> None:
@@ -83,7 +94,8 @@ class Card:
         return self.is_type("LAND")
 
     def can_attack(self) -> bool:
-        return self.is_creature() and not self.tapped and not self.summoning_sick
+        sick = self.summoning_sick and not self.has_keyword("HASTE")
+        return self.is_creature() and not self.tapped and not sick
 
     def can_block(self) -> bool:
         return self.is_creature() and not self.tapped
