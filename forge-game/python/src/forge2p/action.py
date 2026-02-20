@@ -53,8 +53,12 @@ class GameAction:
 
     def change_zone(self, card: Card, destination: Zone, *, cause: Optional[str] = None) -> Card:
         previous_zone = card.zone
-        if previous_zone is not None and previous_zone.zone_type == ZoneType.BATTLEFIELD:
-            self._unregister_permanent_triggers(card.card_id)
+        leaving_battlefield = (
+            previous_zone is not None and previous_zone.zone_type == ZoneType.BATTLEFIELD
+        )
+        if leaving_battlefield:
+            # Detach auras/equipment and remove static effects immediately,
+            # but DEFER trigger unregistration so LTB triggers can fire.
             self._unregister_permanent_static_effect(card.card_id)
             self._detach_auras(card)
         card.move_to(destination)
@@ -71,7 +75,7 @@ class GameAction:
         self.trigger_handler.dispatch(final_event)
 
         # Sprint 2 — W1: Fine-grained events after CARD_MOVED
-        if previous_zone is not None and previous_zone.zone_type == ZoneType.BATTLEFIELD:
+        if leaving_battlefield:
             controller_id = card.controller_id or card.owner_id
             # CREATURE_DIES: battlefield → graveyard for creatures
             if destination.zone_type == ZoneType.GRAVEYARD and card.is_creature():
@@ -85,6 +89,8 @@ class GameAction:
                 {"card_id": card.card_id, "card_name": card.name, "controller_id": controller_id,
                  "destination": destination.zone_type.name},
             ))
+            # Now safe to unregister triggers (after LTB events have fired)
+            self._unregister_permanent_triggers(card.card_id)
 
         if destination.zone_type == ZoneType.BATTLEFIELD:
             if card.enters_tapped:

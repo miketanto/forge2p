@@ -445,3 +445,286 @@ class TestCombatDamageDealtEvent:
         game.action.declare_blocker(p2, attacker, blocker)
         game.action.assign_combat_damage()
         assert len(captured) == 0
+
+
+# ---------------------------------------------------------------------------
+# Phase 3: Trigger Test Cards
+# ---------------------------------------------------------------------------
+
+class TestSoulWarden:
+    """Soul Warden: Whenever a creature enters the battlefield, you gain 1 life."""
+
+    def _setup_soul_warden(self, game, player):
+        """Put Soul Warden on player's battlefield and register its triggers."""
+        sw = Card(card_id=8001, name="Soul Warden", owner_id=player.player_id,
+                  types=["CREATURE"], power=1, toughness=1, mana_cost="W")
+        sw.controller_id = player.player_id
+        bf = player.zone(ZoneType.BATTLEFIELD)
+        hand = player.zone(ZoneType.HAND)
+        hand.add(sw)
+        game.action.change_zone(sw, bf, cause="resolve-permanent")
+        return sw
+
+    def test_gains_life_when_creature_enters(self):
+        game = build_game()
+        p1 = game.players[0]
+        self._setup_soul_warden(game, p1)
+        life_before = p1.life
+        # Another creature enters
+        bear = Card(card_id=8002, name="Bear", owner_id=p1.player_id,
+                    types=["CREATURE"], power=2, toughness=2)
+        hand = p1.zone(ZoneType.HAND)
+        hand.add(bear)
+        bf = p1.zone(ZoneType.BATTLEFIELD)
+        game.action.change_zone(bear, bf, cause="resolve-permanent")
+        assert p1.life == life_before + 1
+
+    def test_gains_life_when_opponent_creature_enters(self):
+        game = build_game()
+        p1 = game.players[0]
+        p2 = game.players[1]
+        self._setup_soul_warden(game, p1)
+        life_before = p1.life
+        # Opponent's creature enters
+        opp_bear = Card(card_id=8003, name="Opp Bear", owner_id=p2.player_id,
+                        types=["CREATURE"], power=2, toughness=2)
+        opp_bear.controller_id = p2.player_id
+        hand = p2.zone(ZoneType.HAND)
+        hand.add(opp_bear)
+        bf = p2.zone(ZoneType.BATTLEFIELD)
+        game.action.change_zone(opp_bear, bf, cause="resolve-permanent")
+        assert p1.life == life_before + 1
+
+    def test_soul_warden_does_not_trigger_self(self):
+        """Soul Warden entering should NOT trigger itself (it must already be on battlefield)."""
+        game = build_game()
+        p1 = game.players[0]
+        life_before = p1.life
+        # Soul Warden enters — its triggers are registered AFTER ETB
+        self._setup_soul_warden(game, p1)
+        # Soul Warden's own entry should not trigger it (it wasn't registered yet)
+        assert p1.life == life_before
+
+
+class TestBloodArtist:
+    """Blood Artist: Whenever a creature dies, opponent loses 1 life, you gain 1 life."""
+
+    def _setup_blood_artist(self, game, player):
+        ba = Card(card_id=8010, name="Blood Artist", owner_id=player.player_id,
+                  types=["CREATURE"], power=0, toughness=1, mana_cost="1B")
+        ba.controller_id = player.player_id
+        hand = player.zone(ZoneType.HAND)
+        hand.add(ba)
+        bf = player.zone(ZoneType.BATTLEFIELD)
+        game.action.change_zone(ba, bf, cause="resolve-permanent")
+        return ba
+
+    def test_creature_dies_drains(self):
+        game = build_game()
+        p1 = game.players[0]
+        p2 = game.players[1]
+        self._setup_blood_artist(game, p1)
+        p1_life = p1.life
+        p2_life = p2.life
+        # A creature dies
+        doomed = Card(card_id=8011, name="Doomed Bear", owner_id=p1.player_id,
+                      types=["CREATURE"], power=2, toughness=2)
+        doomed.controller_id = p1.player_id
+        bf = p1.zone(ZoneType.BATTLEFIELD)
+        bf.add(doomed)
+        doomed.zone = bf
+        gy = p1.zone(ZoneType.GRAVEYARD)
+        game.action.change_zone(doomed, gy, cause="lethal")
+        assert p2.life == p2_life - 1  # opponent lost 1
+        assert p1.life == p1_life + 1  # you gained 1
+
+    def test_multiple_creatures_die(self):
+        game = build_game()
+        p1 = game.players[0]
+        p2 = game.players[1]
+        self._setup_blood_artist(game, p1)
+        p2_life = p2.life
+        bf = p1.zone(ZoneType.BATTLEFIELD)
+        gy = p1.zone(ZoneType.GRAVEYARD)
+        for i in range(3):
+            c = Card(card_id=8020 + i, name=f"Doomed {i}", owner_id=p1.player_id,
+                     types=["CREATURE"], power=1, toughness=1)
+            c.controller_id = p1.player_id
+            bf.add(c)
+            c.zone = bf
+            game.action.change_zone(c, gy, cause="lethal")
+        assert p2.life == p2_life - 3  # lost 1 per death
+
+
+class TestFirebrandArcher:
+    """Firebrand Archer: Whenever you cast a noncreature spell, deal 1 damage to each opponent."""
+
+    def _setup_firebrand(self, game, player):
+        fa = Card(card_id=8030, name="Firebrand Archer", owner_id=player.player_id,
+                  types=["CREATURE"], power=2, toughness=1, mana_cost="1R")
+        fa.controller_id = player.player_id
+        hand = player.zone(ZoneType.HAND)
+        hand.add(fa)
+        bf = player.zone(ZoneType.BATTLEFIELD)
+        game.action.change_zone(fa, bf, cause="resolve-permanent")
+        return fa
+
+    def test_noncreature_spell_pings_opponent(self):
+        game = build_game()
+        advance_to_phase(game, PhaseType.MAIN_PRECOMBAT)
+        p1 = game.players[0]
+        p2 = game.players[1]
+        self._setup_firebrand(game, p1)
+        p2_life = p2.life
+        # Cast a sorcery
+        spell = Card(card_id=8031, name="Divination", owner_id=p1.player_id,
+                     types=["SORCERY"], mana_cost="2U")
+        hand = p1.zone(ZoneType.HAND)
+        hand.add(spell)
+        p1.add_mana("U", 1)
+        p1.add_mana("W", 2)
+        game.action.cast_spell(spell, p1)
+        assert p2.life == p2_life - 1
+
+    def test_creature_spell_no_trigger(self):
+        game = build_game()
+        advance_to_phase(game, PhaseType.MAIN_PRECOMBAT)
+        p1 = game.players[0]
+        p2 = game.players[1]
+        self._setup_firebrand(game, p1)
+        p2_life = p2.life
+        # Cast a creature
+        creature = Card(card_id=8032, name="Bear", owner_id=p1.player_id,
+                        types=["CREATURE"], power=2, toughness=2, mana_cost="1G")
+        hand = p1.zone(ZoneType.HAND)
+        hand.add(creature)
+        p1.add_mana("G", 1)
+        p1.add_mana("W", 1)
+        game.action.cast_spell(creature, p1)
+        assert p2.life == p2_life  # no damage
+
+    def test_opponent_noncreature_no_trigger(self):
+        game = build_game()
+        advance_to_phase(game, PhaseType.MAIN_PRECOMBAT)
+        p1 = game.players[0]
+        p2 = game.players[1]
+        self._setup_firebrand(game, p1)
+        p1_life = p1.life
+        # Opponent casts a sorcery
+        spell = Card(card_id=8033, name="Divination", owner_id=p2.player_id,
+                     types=["SORCERY"], mana_cost="2U")
+        hand = p2.zone(ZoneType.HAND)
+        hand.add(spell)
+        p2.add_mana("U", 1)
+        p2.add_mana("W", 2)
+        game.action.cast_spell(spell, p2)
+        assert p1.life == p1_life  # Firebrand only triggers on controller's spells
+
+
+class TestLTBTrigger:
+    """Burglar Rat Variant: When ~ leaves the battlefield, each opponent discards a card."""
+
+    def _setup_ltb_creature(self, game, player):
+        brv = Card(card_id=8040, name="Burglar Rat Variant", owner_id=player.player_id,
+                   types=["CREATURE"], power=1, toughness=1, mana_cost="1B")
+        brv.controller_id = player.player_id
+        hand = player.zone(ZoneType.HAND)
+        hand.add(brv)
+        bf = player.zone(ZoneType.BATTLEFIELD)
+        game.action.change_zone(brv, bf, cause="resolve-permanent")
+        return brv
+
+    def test_ltb_opponent_discards(self):
+        game = build_game()
+        p1 = game.players[0]
+        p2 = game.players[1]
+        brv = self._setup_ltb_creature(game, p1)
+        opp_hand_size = len(p2.zone(ZoneType.HAND).cards)
+        # Creature leaves battlefield (dies)
+        gy = p1.zone(ZoneType.GRAVEYARD)
+        game.action.change_zone(brv, gy, cause="destroy")
+        assert len(p2.zone(ZoneType.HAND).cards) == opp_hand_size - 1
+
+    def test_ltb_fires_on_exile(self):
+        game = build_game()
+        p1 = game.players[0]
+        p2 = game.players[1]
+        brv = self._setup_ltb_creature(game, p1)
+        opp_hand_size = len(p2.zone(ZoneType.HAND).cards)
+        exile = p1.zone(ZoneType.EXILE)
+        game.action.change_zone(brv, exile, cause="exile")
+        assert len(p2.zone(ZoneType.HAND).cards) == opp_hand_size - 1
+
+    def test_ltb_fires_on_bounce(self):
+        game = build_game()
+        p1 = game.players[0]
+        p2 = game.players[1]
+        brv = self._setup_ltb_creature(game, p1)
+        opp_hand_size = len(p2.zone(ZoneType.HAND).cards)
+        hand = p1.zone(ZoneType.HAND)
+        game.action.change_zone(brv, hand, cause="bounce")
+        assert len(p2.zone(ZoneType.HAND).cards) == opp_hand_size - 1
+
+
+class TestCombatTriggerCards:
+    """Battle Rager (attacks trigger) and Shadowmage Infiltrator (combat damage trigger)."""
+
+    def test_attacks_trigger_fires(self):
+        game = build_game()
+        p1 = game.players[0]
+        p2 = game.players[1]
+        # Put Battle Rager on battlefield via change_zone to register triggers
+        rager = Card(card_id=8050, name="Battle Rager", owner_id=p1.player_id,
+                     types=["CREATURE"], power=2, toughness=2, mana_cost="1R")
+        rager.controller_id = p1.player_id
+        hand = p1.zone(ZoneType.HAND)
+        hand.add(rager)
+        bf = p1.zone(ZoneType.BATTLEFIELD)
+        game.action.change_zone(rager, bf, cause="resolve-permanent")
+        rager.summoning_sick = False
+        life_before = p1.life
+        game.action.declare_attackers(p1, p2, [rager])
+        assert p1.life == life_before + 1
+
+    def test_combat_damage_trigger_fires(self):
+        game = build_game()
+        p1 = game.players[0]
+        p2 = game.players[1]
+        infiltrator = Card(card_id=8060, name="Shadowmage Infiltrator", owner_id=p1.player_id,
+                           types=["CREATURE"], power=1, toughness=3, mana_cost="1UB")
+        infiltrator.controller_id = p1.player_id
+        hand = p1.zone(ZoneType.HAND)
+        hand.add(infiltrator)
+        bf = p1.zone(ZoneType.BATTLEFIELD)
+        game.action.change_zone(infiltrator, bf, cause="resolve-permanent")
+        infiltrator.summoning_sick = False
+        hand_before = len(p1.zone(ZoneType.HAND).cards)
+        game.action.declare_attackers(p1, p2, [infiltrator])
+        game.action.assign_combat_damage()
+        assert len(p1.zone(ZoneType.HAND).cards) == hand_before + 1
+
+    def test_combat_damage_blocked_no_draw(self):
+        """Blocked creature deals no player damage → no draw trigger."""
+        game = build_game()
+        p1 = game.players[0]
+        p2 = game.players[1]
+        infiltrator = Card(card_id=8061, name="Shadowmage Infiltrator", owner_id=p1.player_id,
+                           types=["CREATURE"], power=1, toughness=3, mana_cost="1UB")
+        infiltrator.controller_id = p1.player_id
+        hand = p1.zone(ZoneType.HAND)
+        hand.add(infiltrator)
+        bf1 = p1.zone(ZoneType.BATTLEFIELD)
+        game.action.change_zone(infiltrator, bf1, cause="resolve-permanent")
+        infiltrator.summoning_sick = False
+        blocker = Card(card_id=8062, name="Wall", owner_id=p2.player_id,
+                       types=["CREATURE"], power=0, toughness=5)
+        blocker.controller_id = p2.player_id
+        blocker.summoning_sick = False
+        bf2 = p2.zone(ZoneType.BATTLEFIELD)
+        bf2.add(blocker)
+        blocker.zone = bf2
+        hand_before = len(p1.zone(ZoneType.HAND).cards)
+        game.action.declare_attackers(p1, p2, [infiltrator])
+        game.action.declare_blocker(p2, infiltrator, blocker)
+        game.action.assign_combat_damage()
+        assert len(p1.zone(ZoneType.HAND).cards) == hand_before  # no draw
