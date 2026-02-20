@@ -460,5 +460,13 @@ def _register_default_content() -> None:
 
     register_spell_effect("Fireball", fireball)
 
+    def apocalypse_hydra_etb(context: PermanentContext) -> None:
+        """Enters the battlefield with X +1/+1 counters."""
+        x = context.permanent.x_value
+        if x > 0:
+            context.permanent.add_counters("P1P1", x)
+
+    register_enter_the_battlefield_effect("Apocalypse Hydra", apocalypse_hydra_etb)
+
 
 _register_default_content()

@@ -411,3 +411,41 @@ class TestFireball:
 
         assert fireball.x_value == 5
         assert opponent.life == starting_life - 5
+
+
+class TestApocalypseHydra:
+    """Test Apocalypse Hydra: {XRG} 0/0, enters with X +1/+1 counters."""
+
+    def _make_hydra(self, game: Game) -> Card:
+        return add_card_to_hand(game, 0,
+                                name="Apocalypse Hydra",
+                                mana_cost="XRG",
+                                types=("CREATURE",),
+                                subtypes=("Hydra", "Beast"),
+                                power=0, toughness=0)
+
+    def test_hydra_x3_enters_as_3_3(self):
+        """Hydra with X=3 → enters as 3/3 (0/0 + 3 P1P1 counters)."""
+        game = setup_game_with_mana(p1_mana={"R": 1, "G": 4})  # 5 total, RG base → X=3
+        hydra = self._make_hydra(game)
+
+        game.action.cast_spell(hydra, game.players[0])
+        game.action.resolve_top_of_stack()
+
+        assert hydra.x_value == 3
+        assert hydra.counters.get("P1P1", 0) == 3
+        assert hydra.effective_power == 3
+        assert hydra.effective_toughness == 3
+
+    def test_hydra_x5_enters_as_5_5(self):
+        """Hydra with X=5 → enters as 5/5."""
+        game = setup_game_with_mana(p1_mana={"R": 1, "G": 1, "W": 5})  # 7 total, RG base → X=5
+        hydra = self._make_hydra(game)
+
+        game.action.cast_spell(hydra, game.players[0])
+        game.action.resolve_top_of_stack()
+
+        assert hydra.x_value == 5
+        assert hydra.counters.get("P1P1", 0) == 5
+        assert hydra.effective_power == 5
+        assert hydra.effective_toughness == 5
