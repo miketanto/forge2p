@@ -87,7 +87,7 @@ class Game:
     def player(self, player_id: int) -> Player:
         return self._player_by_id[player_id]
 
-    def valid_targets(self, card: Card) -> List[Target]:
+    def valid_targets(self, card: Card, controller_id: Optional[int] = None) -> List[Target]:
         if not card.target_types:
             return []
         targets: List[Game.Target] = []
@@ -104,6 +104,13 @@ class Game:
                 battlefield = player.zone(ZoneType.BATTLEFIELD)
                 for permanent in battlefield:
                     if permanent.is_creature():
+                        # Hexproof: opponents can't target
+                        if (
+                            permanent.has_keyword("HEXPROOF")
+                            and controller_id is not None
+                            and permanent.controller_id != controller_id
+                        ):
+                            continue
                         key = ("card", permanent.card_id)
                         if key not in seen:
                             targets.append(permanent)
@@ -288,7 +295,7 @@ class Game:
         for card in hand:
             if not self._can_cast_card(card, priority_player, phase):
                 continue
-            targets = self.valid_targets(card)
+            targets = self.valid_targets(card, controller_id=priority_player.player_id)
             if card.target_types:
                 for target in targets:
                     actions.append(f"cast:{card.card_id}->{self.format_target(target)}")

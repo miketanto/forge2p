@@ -225,3 +225,100 @@ class TestFlash:
 
         actions = game.legal_actions()
         assert any(a.startswith(f"cast:{flash_creature.card_id}") for a in actions)
+
+
+# ---------------------------------------------------------------------------
+# Hexproof
+# ---------------------------------------------------------------------------
+
+
+class TestHexproof:
+    def test_opponent_cannot_target_hexproof_creature(self):
+        """Opponent's spells cannot target a creature with HEXPROOF."""
+        game = build_game()
+        advance_to_phase(game, PhaseType.MAIN_PRECOMBAT)
+        active = game.active_player
+        opponent = game.opponents(active.player_id)[0]
+
+        hexproof_creature = Card(
+            card_id=9200,
+            name="Gladecover Scout",
+            owner_id=opponent.player_id,
+            types=("Creature",),
+            power=1,
+            toughness=1,
+            keywords={"HEXPROOF"},
+        )
+        opponent.zone(ZoneType.BATTLEFIELD).add(hexproof_creature)
+        hexproof_creature.controller_id = opponent.player_id
+        hexproof_creature.summoning_sick = False
+
+        bolt = Card(
+            card_id=9201,
+            name="Lightning Bolt",
+            owner_id=active.player_id,
+            mana_cost="R",
+            types=("Instant",),
+            target_types=("Creature",),
+        )
+        active.zone(ZoneType.HAND).add(bolt)
+        active.add_mana("R", 1)
+
+        targets = game.valid_targets(bolt, controller_id=active.player_id)
+        assert hexproof_creature not in targets
+
+    def test_controller_can_target_own_hexproof_creature(self):
+        """Controller CAN target their own creature with HEXPROOF."""
+        game = build_game()
+        advance_to_phase(game, PhaseType.MAIN_PRECOMBAT)
+        active = game.active_player
+
+        hexproof_creature = Card(
+            card_id=9210,
+            name="Gladecover Scout",
+            owner_id=active.player_id,
+            types=("Creature",),
+            power=1,
+            toughness=1,
+            keywords={"HEXPROOF"},
+        )
+        active.zone(ZoneType.BATTLEFIELD).add(hexproof_creature)
+        hexproof_creature.controller_id = active.player_id
+        hexproof_creature.summoning_sick = False
+
+        buff = Card(
+            card_id=9211,
+            name="Giant Growth",
+            owner_id=active.player_id,
+            mana_cost="G",
+            types=("Instant",),
+            target_types=("Creature",),
+        )
+        active.zone(ZoneType.HAND).add(buff)
+        active.add_mana("G", 1)
+
+        targets = game.valid_targets(buff, controller_id=active.player_id)
+        assert hexproof_creature in targets
+
+    def test_hexproof_does_not_prevent_non_targeted_effects(self):
+        """Hexproof does NOT prevent non-targeted effects (e.g., state-based actions)."""
+        game = build_game()
+        active = game.active_player
+
+        hexproof_creature = Card(
+            card_id=9220,
+            name="Hexproof Bear",
+            owner_id=active.player_id,
+            types=("Creature",),
+            power=2,
+            toughness=2,
+            keywords={"HEXPROOF"},
+        )
+        active.zone(ZoneType.BATTLEFIELD).add(hexproof_creature)
+        hexproof_creature.controller_id = active.player_id
+
+        # Mark lethal damage directly (non-targeted)
+        hexproof_creature.mark_damage(3)
+        game.state_based_actions.check()
+
+        assert hexproof_creature.zone.zone_type is ZoneType.GRAVEYARD

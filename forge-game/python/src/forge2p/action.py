@@ -109,7 +109,7 @@ class GameAction:
             raise ValueError("Spell must be in hand to cast")
 
         self._pending_targets.pop(card.card_id, None)
-        valid_targets = self._game.valid_targets(card)
+        valid_targets = self._game.valid_targets(card, controller_id=controller.player_id)
         if card.target_types:
             if target is None:
                 raise ValueError(f"{card.name} requires a target")
