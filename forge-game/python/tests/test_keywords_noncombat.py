@@ -322,3 +322,86 @@ class TestHexproof:
         game.state_based_actions.check()
 
         assert hexproof_creature.zone.zone_type is ZoneType.GRAVEYARD
+
+
+# ---------------------------------------------------------------------------
+# Ward
+# ---------------------------------------------------------------------------
+
+
+class TestWard:
+    def test_ward_counters_opponents_targeted_spell(self):
+        """When opponent targets a creature with WARD, the spell is countered."""
+        game = build_game()
+        advance_to_phase(game, PhaseType.MAIN_PRECOMBAT)
+        active = game.active_player
+        opponent = game.opponents(active.player_id)[0]
+
+        ward_creature = Card(
+            card_id=9300,
+            name="Ward Bear",
+            owner_id=opponent.player_id,
+            types=("Creature",),
+            power=2,
+            toughness=2,
+            keywords={"WARD"},
+        )
+        opponent.zone(ZoneType.BATTLEFIELD).add(ward_creature)
+        ward_creature.controller_id = opponent.player_id
+        ward_creature.summoning_sick = False
+
+        bolt = Card(
+            card_id=9301,
+            name="Lightning Bolt",
+            owner_id=active.player_id,
+            mana_cost="R",
+            types=("Instant",),
+            target_types=("Creature",),
+        )
+        active.zone(ZoneType.HAND).add(bolt)
+        active.add_mana("R", 1)
+
+        game.action.cast_spell(bolt, active, target=ward_creature)
+        game.action.resolve_top_of_stack()
+
+        # Ward creature should survive - spell was countered
+        assert ward_creature.zone.zone_type is ZoneType.BATTLEFIELD
+        assert ward_creature.damage_marked == 0
+        # Bolt should go to graveyard (countered)
+        assert bolt.zone.zone_type is ZoneType.GRAVEYARD
+
+    def test_ward_does_not_affect_own_spells(self):
+        """Controller's own spells targeting their WARD creature are NOT countered."""
+        game = build_game()
+        advance_to_phase(game, PhaseType.MAIN_PRECOMBAT)
+        active = game.active_player
+
+        ward_creature = Card(
+            card_id=9310,
+            name="Ward Bear",
+            owner_id=active.player_id,
+            types=("Creature",),
+            power=2,
+            toughness=2,
+            keywords={"WARD"},
+        )
+        active.zone(ZoneType.BATTLEFIELD).add(ward_creature)
+        ward_creature.controller_id = active.player_id
+        ward_creature.summoning_sick = False
+
+        buff = Card(
+            card_id=9311,
+            name="Giant Growth",
+            owner_id=active.player_id,
+            mana_cost="G",
+            types=("Instant",),
+            target_types=("Creature",),
+        )
+        active.zone(ZoneType.HAND).add(buff)
+        active.add_mana("G", 1)
+
+        game.action.cast_spell(buff, active, target=ward_creature)
+        game.action.resolve_top_of_stack()
+
+        # Own spell should resolve normally - ward doesn't apply
+        assert buff.zone.zone_type is ZoneType.GRAVEYARD

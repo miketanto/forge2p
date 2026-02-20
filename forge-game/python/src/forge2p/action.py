@@ -183,7 +183,14 @@ class GameAction:
             self.change_zone(card, destination, cause="resolve-permanent")
         else:
             target = self._pending_targets.pop(card.card_id, None)
-            self._resolve_spell_effect(card, target)
+            # Ward: counter spell if targeting opponent's ward creature
+            warded = (
+                isinstance(target, Card)
+                and target.has_keyword("WARD")
+                and target.controller_id != (card.controller_id or card.owner_id)
+            )
+            if not warded:
+                self._resolve_spell_effect(card, target)
             destination = controller.zone(ZoneType.GRAVEYARD)
             self.change_zone(card, destination, cause="resolve-spell")
         self._game.state_based_actions.check()
