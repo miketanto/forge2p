@@ -180,6 +180,12 @@ class GameAction:
         if card.is_creature():
             destination = controller.zone(ZoneType.BATTLEFIELD)
             card.summoning_sick = True
+            if card.is_type("HASTE"):
+                card.summoning_sick = False
+            self.change_zone(card, destination, cause="resolve-permanent")
+        elif card.is_enchantment() or card.is_artifact():
+            destination = controller.zone(ZoneType.BATTLEFIELD)
+            card.summoning_sick = False
             self.change_zone(card, destination, cause="resolve-permanent")
         else:
             target = self._pending_targets.pop(card.card_id, None)

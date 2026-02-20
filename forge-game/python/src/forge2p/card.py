@@ -82,6 +82,16 @@ class Card:
     def is_land(self) -> bool:
         return self.is_type("LAND")
 
+    def is_enchantment(self) -> bool:
+        return self.is_type("ENCHANTMENT")
+
+    def is_artifact(self) -> bool:
+        return self.is_type("ARTIFACT")
+
+    def is_permanent(self) -> bool:
+        """Return True if this card is a permanent type (creature, enchantment, artifact, land)."""
+        return self.is_creature() or self.is_enchantment() or self.is_artifact() or self.is_land()
+
     def can_attack(self) -> bool:
         return self.is_creature() and not self.tapped and not self.summoning_sick
 
