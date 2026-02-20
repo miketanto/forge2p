@@ -479,3 +479,104 @@ class TestIndestructible:
         game.state_based_actions.check()
 
         assert indestructible.zone.zone_type is ZoneType.GRAVEYARD
+
+
+# ---------------------------------------------------------------------------
+# Lifelink
+# ---------------------------------------------------------------------------
+
+
+class TestLifelink:
+    def _setup_combat(self, game, attacker_card, blocker_card=None):
+        """Helper to set up and resolve combat."""
+        active = game.active_player
+        defender = game.opponents(active.player_id)[0]
+
+        active.zone(ZoneType.BATTLEFIELD).add(attacker_card)
+        attacker_card.controller_id = active.player_id
+        attacker_card.summoning_sick = False
+
+        if blocker_card:
+            defender.zone(ZoneType.BATTLEFIELD).add(blocker_card)
+            blocker_card.controller_id = defender.player_id
+            blocker_card.summoning_sick = False
+
+        advance_to_phase(game, PhaseType.DECLARE_ATTACKERS)
+        game.declare_attackers([attacker_card.card_id])
+
+        if blocker_card:
+            game.advance_phase()  # to declare blockers
+            game.declare_blocker(attacker_card.card_id, blocker_card.card_id)
+
+        # Advance through to combat damage
+        while game.phase_handler.current_phase != PhaseType.COMBAT_DAMAGE:
+            game.advance_phase()
+
+    def test_lifelink_unblocked_gains_life(self):
+        """Lifelink creature deals 3 combat damage unblocked, controller gains 3 life."""
+        game = build_game()
+        active = game.active_player
+        starting_life = active.life
+
+        attacker = Card(
+            card_id=9500,
+            name="Lifelink Bear",
+            owner_id=active.player_id,
+            types=("Creature",),
+            power=3,
+            toughness=3,
+            keywords={"LIFELINK"},
+        )
+
+        self._setup_combat(game, attacker)
+
+        assert active.life == starting_life + 3
+
+    def test_lifelink_blocked_gains_life(self):
+        """Lifelink creature blocked still gains life for damage dealt to blocker."""
+        game = build_game()
+        active = game.active_player
+        defender = game.opponents(active.player_id)[0]
+        starting_life = active.life
+
+        attacker = Card(
+            card_id=9510,
+            name="Lifelink Attacker",
+            owner_id=active.player_id,
+            types=("Creature",),
+            power=3,
+            toughness=3,
+            keywords={"LIFELINK"},
+        )
+        blocker = Card(
+            card_id=9511,
+            name="Blocker",
+            owner_id=defender.player_id,
+            types=("Creature",),
+            power=2,
+            toughness=4,
+        )
+
+        self._setup_combat(game, attacker, blocker)
+
+        # Attacker deals 3 damage to blocker, gains 3 life
+        assert active.life == starting_life + 3
+
+    def test_creature_without_lifelink_no_life_gain(self):
+        """Normal creature does not gain life for its controller."""
+        game = build_game()
+        active = game.active_player
+        starting_life = active.life
+
+        attacker = Card(
+            card_id=9520,
+            name="Normal Bear",
+            owner_id=active.player_id,
+            types=("Creature",),
+            power=3,
+            toughness=3,
+        )
+
+        self._setup_combat(game, attacker)
+
+        assert active.life == starting_life

@@ -267,6 +267,17 @@ class GameAction:
     def assign_combat_damage(self) -> None:
         self.combat_state.assign_combat_damage()
 
+        # Lifelink: gain life equal to damage dealt (approximated as power)
+        for group in self.combat_state.groups():
+            attacker = group.attacker
+            if not attacker.has_keyword("LIFELINK"):
+                continue
+            cid = attacker.controller_id or attacker.owner_id
+            controller = self._game.player(cid)
+            attacker_power = max(attacker.power or 0, 0)
+            if attacker_power > 0:
+                controller.gain_life(attacker_power)
+
     def cleanup_combat(self) -> None:
         fallen = self.combat_state.remove_dead()
         for card in fallen:
