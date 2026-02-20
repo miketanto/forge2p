@@ -681,3 +681,63 @@ class TestMinusOneCountersSBA:
         assert creature.counters.get("M1M1", 0) == 0
         # Creature still alive (base 2/2)
         assert creature.zone.zone_type == ZoneType.BATTLEFIELD
+
+
+class TestGrimAffliction:
+    """Test Grim Affliction: {2B} instant, put -1/-1 counter on target creature."""
+
+    def _make_grim(self, game: Game) -> Card:
+        return add_card_to_hand(game, 0,
+                                name="Grim Affliction",
+                                mana_cost="2B",
+                                types=("INSTANT",),
+                                target_types=("creature",))
+
+    def test_grim_reduces_stats(self):
+        """Cast on 2/2 → becomes 1/1."""
+        game = setup_game_with_mana(p1_mana={"B": 1, "W": 2})
+        grim = self._make_grim(game)
+        target = Card(card_id=800, name="Bear", owner_id=2, power=2, toughness=2,
+                      types=("CREATURE",), controller_id=2)
+        game.players[1].zone(ZoneType.BATTLEFIELD).add(target)
+
+        game.action.cast_spell(grim, game.players[0], target=target)
+        game.action.resolve_top_of_stack()
+
+        assert target.counters.get("M1M1", 0) == 1
+        assert target.effective_power == 1
+        assert target.effective_toughness == 1
+
+    def test_grim_kills_1_1(self):
+        """Cast on 1/1 → becomes 0/0, dies to SBA."""
+        game = setup_game_with_mana(p1_mana={"B": 1, "W": 2})
+        grim = self._make_grim(game)
+        target = Card(card_id=800, name="Elf", owner_id=2, power=1, toughness=1,
+                      types=("CREATURE",), controller_id=2)
+        game.players[1].zone(ZoneType.BATTLEFIELD).add(target)
+
+        game.action.cast_spell(grim, game.players[0], target=target)
+        game.action.resolve_top_of_stack()
+
+        # SBA should have moved it to graveyard
+        assert target.zone is not None
+        assert target.zone.zone_type == ZoneType.GRAVEYARD
+
+    def test_grim_on_creature_with_p1p1(self):
+        """Cast on creature with P1P1 counter → counters annihilate."""
+        game = setup_game_with_mana(p1_mana={"B": 1, "W": 2})
+        grim = self._make_grim(game)
+        target = Card(card_id=800, name="Bear", owner_id=2, power=2, toughness=2,
+                      types=("CREATURE",), controller_id=2)
+        game.players[1].zone(ZoneType.BATTLEFIELD).add(target)
+        target.add_counters("P1P1", 1)
+
+        game.action.cast_spell(grim, game.players[0], target=target)
+        game.action.resolve_top_of_stack()
+
+        # SBA annihilates the P1P1 and M1M1 counters
+        assert target.counters.get("P1P1", 0) == 0
+        assert target.counters.get("M1M1", 0) == 0
+        # Creature back to base 2/2
+        assert target.effective_power == 2
+        assert target.effective_toughness == 2

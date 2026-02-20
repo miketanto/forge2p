@@ -478,5 +478,14 @@ def _register_default_content() -> None:
 
     register_spell_effect("Frost Breath", frost_breath)
 
+    def grim_affliction(context: SpellContext, target: Optional[object]) -> None:
+        """Put a -1/-1 counter on target creature."""
+        if target is None:
+            raise ValueError("Grim Affliction requires a target")
+        if isinstance(target, Card) and target.is_creature():
+            target.add_counters("M1M1", 1)
+
+    register_spell_effect("Grim Affliction", grim_affliction)
+
 
 _register_default_content()
