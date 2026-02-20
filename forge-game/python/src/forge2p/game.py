@@ -233,7 +233,13 @@ class Game:
             if phase == PhaseType.CLEANUP:
                 self.combat.clear()
                 self._defending_player_id = None
+                self._cleanup_temporary_effects()
                 self._reset_damage_on_all_permanents()
+
+    def _cleanup_temporary_effects(self) -> None:
+        for player in self.players:
+            for card in player.zone(ZoneType.BATTLEFIELD):
+                card.cleanup_temporary_effects()
 
     def _reset_damage_on_all_permanents(self) -> None:
         for player in self.players:

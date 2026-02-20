@@ -652,3 +652,122 @@ class TestEntersTapped:
 
         assert land.zone.zone_type is ZoneType.BATTLEFIELD
         assert land.tapped is False
+
+
+# ---------------------------------------------------------------------------
+# Temporary Effects
+# ---------------------------------------------------------------------------
+
+
+class TestTemporaryEffects:
+    def test_temporary_power_toughness_buff_expires_at_cleanup(self):
+        """Temporary +3/+3 from Giant Growth goes away at end of turn."""
+        from forge2p.card import TemporaryEffect
+
+        game = build_game()
+        active = game.active_player
+
+        creature = Card(
+            card_id=9700,
+            name="Bear",
+            owner_id=active.player_id,
+            types=("Creature",),
+            power=2,
+            toughness=2,
+        )
+        active.zone(ZoneType.BATTLEFIELD).add(creature)
+        creature.controller_id = active.player_id
+
+        # Add a temporary +3/+3 effect
+        effect = TemporaryEffect(power_mod=3, toughness_mod=3)
+        creature.temporary_effects.append(effect)
+
+        assert creature.effective_power == 5
+        assert creature.effective_toughness == 5
+
+        # Simulate cleanup
+        creature.cleanup_temporary_effects()
+
+        assert creature.effective_power == 2
+        assert creature.effective_toughness == 2
+        assert len(creature.temporary_effects) == 0
+
+    def test_temporary_keyword_grant_expires(self):
+        """Temporary keyword grant goes away at end of turn."""
+        from forge2p.card import TemporaryEffect
+
+        game = build_game()
+        active = game.active_player
+
+        creature = Card(
+            card_id=9710,
+            name="Bear",
+            owner_id=active.player_id,
+            types=("Creature",),
+            power=2,
+            toughness=2,
+        )
+        active.zone(ZoneType.BATTLEFIELD).add(creature)
+        creature.controller_id = active.player_id
+
+        # Grant temporary FLYING
+        effect = TemporaryEffect(keywords_granted={"FLYING"})
+        creature.temporary_effects.append(effect)
+
+        assert creature.has_keyword("FLYING") is True
+
+        creature.cleanup_temporary_effects()
+
+        assert creature.has_keyword("FLYING") is False
+
+    def test_permanent_counters_do_not_expire(self):
+        """P1P1 counters do NOT go away at cleanup."""
+        game = build_game()
+        active = game.active_player
+
+        creature = Card(
+            card_id=9720,
+            name="Counter Bear",
+            owner_id=active.player_id,
+            types=("Creature",),
+            power=2,
+            toughness=2,
+        )
+        active.zone(ZoneType.BATTLEFIELD).add(creature)
+        creature.controller_id = active.player_id
+        creature.add_counters("P1P1", 2)
+
+        creature.cleanup_temporary_effects()
+
+        assert creature.counters.get("P1P1") == 2
+        assert creature.effective_power == 4
+        assert creature.effective_toughness == 4
+
+    def test_game_cleanup_phase_removes_temp_effects(self):
+        """Game CLEANUP phase removes temporary effects from all permanents."""
+        from forge2p.card import TemporaryEffect
+
+        game = build_game()
+        active = game.active_player
+
+        creature = Card(
+            card_id=9730,
+            name="Buffed Bear",
+            owner_id=active.player_id,
+            types=("Creature",),
+            power=2,
+            toughness=2,
+        )
+        active.zone(ZoneType.BATTLEFIELD).add(creature)
+        creature.controller_id = active.player_id
+
+        effect = TemporaryEffect(power_mod=3, toughness_mod=3)
+        creature.temporary_effects.append(effect)
+
+        assert creature.effective_power == 5
+
+        # Advance to cleanup
+        advance_to_phase(game, PhaseType.CLEANUP)
+
+        assert creature.effective_power == 2
+        assert len(creature.temporary_effects) == 0
