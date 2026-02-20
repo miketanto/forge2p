@@ -468,5 +468,15 @@ def _register_default_content() -> None:
 
     register_enter_the_battlefield_effect("Apocalypse Hydra", apocalypse_hydra_etb)
 
+    def frost_breath(context: SpellContext, target: Optional[object]) -> None:
+        """Tap target creature and put a stun counter on it."""
+        if target is None:
+            raise ValueError("Frost Breath requires a target")
+        if isinstance(target, Card) and target.is_creature():
+            target.tap()
+            target.add_counters("STUN", 1)
+
+    register_spell_effect("Frost Breath", frost_breath)
+
 
 _register_default_content()

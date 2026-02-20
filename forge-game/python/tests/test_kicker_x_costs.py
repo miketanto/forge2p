@@ -524,3 +524,49 @@ class TestStunCounters:
         player.untap_step()
         assert land.tapped is True
         assert land.counters.get("STUN", 0) == 0
+
+
+class TestFrostBreath:
+    """Test Frost Breath: {2U} instant, tap target + stun counter."""
+
+    def test_frost_breath_taps_and_stuns(self):
+        """Frost Breath taps creature and puts stun counter on it."""
+        game = setup_game_with_mana(p1_mana={"U": 1, "W": 2})
+        frost = add_card_to_hand(game, 0,
+                                 name="Frost Breath",
+                                 mana_cost="2U",
+                                 types=("INSTANT",),
+                                 target_types=("creature",))
+        target = Card(card_id=800, name="Bear", owner_id=2, power=2, toughness=2,
+                      types=("CREATURE",), controller_id=2)
+        game.players[1].zone(ZoneType.BATTLEFIELD).add(target)
+
+        game.action.cast_spell(frost, game.players[0], target=target)
+        game.action.resolve_top_of_stack()
+
+        assert target.tapped is True
+        assert target.counters.get("STUN", 0) == 1
+
+    def test_frost_breath_stays_tapped_next_untap(self):
+        """After Frost Breath, creature stays tapped through next untap step."""
+        game = setup_game_with_mana(p1_mana={"U": 1, "W": 2})
+        frost = add_card_to_hand(game, 0,
+                                 name="Frost Breath",
+                                 mana_cost="2U",
+                                 types=("INSTANT",),
+                                 target_types=("creature",))
+        target = Card(card_id=800, name="Bear", owner_id=2, power=2, toughness=2,
+                      types=("CREATURE",), controller_id=2)
+        game.players[1].zone(ZoneType.BATTLEFIELD).add(target)
+
+        game.action.cast_spell(frost, game.players[0], target=target)
+        game.action.resolve_top_of_stack()
+
+        # Opponent's untap step: stun counter removed but stays tapped
+        game.players[1].untap_step()
+        assert target.tapped is True
+        assert target.counters.get("STUN", 0) == 0
+
+        # Next untap step: finally untaps
+        game.players[1].untap_step()
+        assert target.tapped is False
