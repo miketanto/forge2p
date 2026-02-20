@@ -452,5 +452,13 @@ def _register_default_content() -> None:
 
     register_spell_effect("Burst Lightning", burst_lightning)
 
+    def fireball(context: SpellContext, target: Optional[object]) -> None:
+        """Deal X damage to any target."""
+        if target is None:
+            raise ValueError("Fireball requires a target")
+        deal_damage(target, context.source.x_value)
+
+    register_spell_effect("Fireball", fireball)
+
 
 _register_default_content()

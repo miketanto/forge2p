@@ -359,3 +359,55 @@ class TestXCostCasting:
         cast_actions = [a for a in actions if a.startswith("cast:")]
         card_cast_actions = [a for a in cast_actions if str(card.card_id) in a]
         assert len(card_cast_actions) > 0  # Fireball should be castable
+
+
+class TestFireball:
+    """Test Fireball: {XR} sorcery, deal X damage to any target."""
+
+    def _make_fireball(self, game: Game) -> Card:
+        return add_card_to_hand(game, 0,
+                                name="Fireball",
+                                mana_cost="XR",
+                                types=("SORCERY",),
+                                target_types=("creature", "player"))
+
+    def test_fireball_x3_deals_3(self):
+        """Fireball with X=3 → deal 3 damage to creature."""
+        game = setup_game_with_mana(p1_mana={"R": 1, "G": 3})
+        fireball = self._make_fireball(game)
+        target = Card(card_id=800, name="Bear", owner_id=2, power=2, toughness=5,
+                      types=("CREATURE",), controller_id=2)
+        game.players[1].zone(ZoneType.BATTLEFIELD).add(target)
+
+        game.action.cast_spell(fireball, game.players[0], target=target)
+        game.action.resolve_top_of_stack()
+
+        assert fireball.x_value == 3
+        assert target.damage_marked == 3
+
+    def test_fireball_x0_deals_0(self):
+        """Fireball with X=0 → legal but deals 0 damage."""
+        game = setup_game_with_mana(p1_mana={"R": 1})
+        fireball = self._make_fireball(game)
+        target = Card(card_id=800, name="Bear", owner_id=2, power=2, toughness=5,
+                      types=("CREATURE",), controller_id=2)
+        game.players[1].zone(ZoneType.BATTLEFIELD).add(target)
+
+        game.action.cast_spell(fireball, game.players[0], target=target)
+        game.action.resolve_top_of_stack()
+
+        assert fireball.x_value == 0
+        assert target.damage_marked == 0
+
+    def test_fireball_x5_to_player(self):
+        """Fireball with X=5 targeting a player → player loses 5 life."""
+        game = setup_game_with_mana(p1_mana={"R": 1, "G": 5})
+        fireball = self._make_fireball(game)
+        opponent = game.players[1]
+        starting_life = opponent.life
+
+        game.action.cast_spell(fireball, game.players[0], target=opponent)
+        game.action.resolve_top_of_stack()
+
+        assert fireball.x_value == 5
+        assert opponent.life == starting_life - 5
