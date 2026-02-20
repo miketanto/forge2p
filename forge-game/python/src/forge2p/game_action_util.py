@@ -443,5 +443,14 @@ def _register_default_content() -> None:
 
     register_enter_the_battlefield_effect("Goblin Bushwhacker", goblin_bushwhacker_etb)
 
+    def burst_lightning(context: SpellContext, target: Optional[object]) -> None:
+        """Deals 2 damage (4 if kicked) to any target."""
+        if target is None:
+            raise ValueError("Burst Lightning requires a target")
+        damage = 4 if context.source.was_kicked else 2
+        deal_damage(target, damage)
+
+    register_spell_effect("Burst Lightning", burst_lightning)
+
 
 _register_default_content()

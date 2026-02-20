@@ -198,3 +198,43 @@ class TestGoblinBushwhacker:
         ally.cleanup_temporary_effects()
         assert ally.effective_power == 2  # pump worn off
         assert not ally.has_keyword("HASTE")  # granted keyword gone
+
+
+class TestBurstLightning:
+    """Test Burst Lightning: {R} instant, kicker 4. Deals 2 (or 4 if kicked)."""
+
+    def _make_burst(self, game: Game) -> Card:
+        return add_card_to_hand(game, 0,
+                                name="Burst Lightning",
+                                mana_cost="R",
+                                types=("INSTANT",),
+                                kicker_cost="4",
+                                target_types=("creature", "player"))
+
+    def test_without_kicker_deals_2(self):
+        """Burst Lightning without kicker → 2 damage."""
+        game = setup_game_with_mana(p1_mana={"R": 1})
+        bolt = self._make_burst(game)
+        target = Card(card_id=800, name="Bear", owner_id=2, power=2, toughness=5,
+                      types=("CREATURE",), controller_id=2)
+        game.players[1].zone(ZoneType.BATTLEFIELD).add(target)
+
+        game.action.cast_spell(bolt, game.players[0], target=target)
+        game.action.resolve_top_of_stack()
+
+        assert bolt.was_kicked is False
+        assert target.damage_marked == 2
+
+    def test_with_kicker_deals_4(self):
+        """Burst Lightning with kicker → 4 damage."""
+        game = setup_game_with_mana(p1_mana={"R": 1, "W": 4})
+        bolt = self._make_burst(game)
+        target = Card(card_id=800, name="Bear", owner_id=2, power=2, toughness=5,
+                      types=("CREATURE",), controller_id=2)
+        game.players[1].zone(ZoneType.BATTLEFIELD).add(target)
+
+        game.action.cast_spell(bolt, game.players[0], target=target)
+        game.action.resolve_top_of_stack()
+
+        assert bolt.was_kicked is True
+        assert target.damage_marked == 4
