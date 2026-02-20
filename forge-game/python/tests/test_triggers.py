@@ -353,3 +353,95 @@ class TestDamageDealtEvent:
         assert evt.payload["target_type"] == "player"
         assert evt.payload["amount"] == 3
         assert evt.payload["is_combat"] is False
+
+
+class TestAttackDeclaredEvent:
+    """ATTACK_DECLARED fires for each declared attacker."""
+
+    def test_attack_declared_fires(self):
+        game = build_game()
+        captured = capture_events(game, EventType.ATTACK_DECLARED)
+        p1 = game.players[0]
+        p2 = game.players[1]
+        attacker = Card(card_id=9050, name="Charging Bear", owner_id=p1.player_id,
+                        types=["CREATURE"], power=2, toughness=2)
+        attacker.controller_id = p1.player_id
+        attacker.summoning_sick = False
+        bf = p1.zone(ZoneType.BATTLEFIELD)
+        bf.add(attacker)
+        attacker.zone = bf
+        game.action.declare_attackers(p1, p2, [attacker])
+        assert len(captured) == 1
+        assert captured[0].payload["card_id"] == 9050
+        assert captured[0].payload["card_name"] == "Charging Bear"
+        assert captured[0].payload["controller_id"] == p1.player_id
+        assert captured[0].payload["defending_player_id"] == p2.player_id
+
+    def test_attack_declared_fires_per_attacker(self):
+        game = build_game()
+        captured = capture_events(game, EventType.ATTACK_DECLARED)
+        p1 = game.players[0]
+        p2 = game.players[1]
+        a1 = Card(card_id=9051, name="Bear A", owner_id=p1.player_id,
+                  types=["CREATURE"], power=2, toughness=2)
+        a1.controller_id = p1.player_id
+        a1.summoning_sick = False
+        a2 = Card(card_id=9052, name="Bear B", owner_id=p1.player_id,
+                  types=["CREATURE"], power=3, toughness=3)
+        a2.controller_id = p1.player_id
+        a2.summoning_sick = False
+        bf = p1.zone(ZoneType.BATTLEFIELD)
+        for c in [a1, a2]:
+            bf.add(c)
+            c.zone = bf
+        game.action.declare_attackers(p1, p2, [a1, a2])
+        assert len(captured) == 2
+
+
+class TestCombatDamageDealtEvent:
+    """COMBAT_DAMAGE_DEALT fires when combat damage hits a player."""
+
+    def test_combat_damage_dealt_fires(self):
+        game = build_game()
+        captured = capture_events(game, EventType.COMBAT_DAMAGE_DEALT)
+        p1 = game.players[0]
+        p2 = game.players[1]
+        attacker = Card(card_id=9060, name="Slasher", owner_id=p1.player_id,
+                        types=["CREATURE"], power=3, toughness=2)
+        attacker.controller_id = p1.player_id
+        attacker.summoning_sick = False
+        bf = p1.zone(ZoneType.BATTLEFIELD)
+        bf.add(attacker)
+        attacker.zone = bf
+        game.action.declare_attackers(p1, p2, [attacker])
+        game.action.assign_combat_damage()
+        assert len(captured) == 1
+        assert captured[0].payload["source_id"] == 9060
+        assert captured[0].payload["source_name"] == "Slasher"
+        assert captured[0].payload["player_id"] == p2.player_id
+        assert captured[0].payload["amount"] == 3
+
+    def test_combat_damage_blocked_no_player_damage(self):
+        """Fully blocked attacker should NOT fire COMBAT_DAMAGE_DEALT."""
+        game = build_game()
+        captured = capture_events(game, EventType.COMBAT_DAMAGE_DEALT)
+        p1 = game.players[0]
+        p2 = game.players[1]
+        attacker = Card(card_id=9061, name="Bear", owner_id=p1.player_id,
+                        types=["CREATURE"], power=2, toughness=2)
+        attacker.controller_id = p1.player_id
+        attacker.summoning_sick = False
+        bf1 = p1.zone(ZoneType.BATTLEFIELD)
+        bf1.add(attacker)
+        attacker.zone = bf1
+        blocker = Card(card_id=9062, name="Wall", owner_id=p2.player_id,
+                       types=["CREATURE"], power=0, toughness=4)
+        blocker.controller_id = p2.player_id
+        blocker.summoning_sick = False
+        bf2 = p2.zone(ZoneType.BATTLEFIELD)
+        bf2.add(blocker)
+        blocker.zone = bf2
+        game.action.declare_attackers(p1, p2, [attacker])
+        game.action.declare_blocker(p2, attacker, blocker)
+        game.action.assign_combat_damage()
+        assert len(captured) == 0

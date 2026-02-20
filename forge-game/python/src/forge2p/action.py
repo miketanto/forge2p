@@ -359,6 +359,12 @@ class GameAction:
             if not attacker.has_keyword("VIGILANCE"):
                 attacker.tap()
             self.combat_state.declare_attacker(attacker, defender)
+            # Sprint 2 — W1: ATTACK_DECLARED event
+            self.trigger_handler.dispatch(Event(
+                EventType.ATTACK_DECLARED,
+                {"card_id": attacker.card_id, "card_name": attacker.name,
+                 "controller_id": controller.player_id, "defending_player_id": defender.player_id},
+            ))
         self._game._register_action(controller.player_id)
 
     def declare_blocker(self, defender: Player, attacker_card: Card, blocker: Card) -> None:
@@ -372,7 +378,29 @@ class GameAction:
         self._game._register_action(defender.player_id)
 
     def assign_combat_damage(self) -> None:
+        # Snapshot life totals to detect combat damage to players
+        defender_life_before = {}
+        for group in self.combat_state.groups():
+            pid = group.defender.player_id
+            if pid not in defender_life_before:
+                defender_life_before[pid] = group.defender.life
+
         self.combat_state.assign_combat_damage()
+
+        # Sprint 2 — W1: COMBAT_DAMAGE_DEALT for each attacker that hit a player
+        for group in self.combat_state.groups():
+            attacker = group.attacker
+            defender = group.defender
+            before = defender_life_before.get(defender.player_id, defender.life)
+            dealt = before - defender.life
+            # Reset the "before" for this defender to current life for multi-attacker tracking
+            defender_life_before[defender.player_id] = defender.life
+            if dealt > 0:
+                self.trigger_handler.dispatch(Event(
+                    EventType.COMBAT_DAMAGE_DEALT,
+                    {"source_id": attacker.card_id, "source_name": attacker.name,
+                     "player_id": defender.player_id, "amount": dealt},
+                ))
 
         # Lifelink: gain life equal to damage dealt (approximated as power)
         for group in self.combat_state.groups():
