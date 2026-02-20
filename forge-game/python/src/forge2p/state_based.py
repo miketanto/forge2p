@@ -20,6 +20,7 @@ class StateBasedActions:
 
     def check(self) -> None:
         self._handle_lethal_creatures()
+        self._handle_token_cleanup()
         self._handle_player_state()
 
     def _handle_lethal_creatures(self) -> None:
@@ -37,6 +38,15 @@ class StateBasedActions:
             graveyard = owner.zone(ZoneType.GRAVEYARD)
             card.reset_damage()
             self.game.action.change_zone(card, graveyard, cause="state-based-lethal")
+
+    def _handle_token_cleanup(self) -> None:
+        """Tokens in non-battlefield zones cease to exist (MTG rule 704.5d)."""
+        for player in self.game.players:
+            for zone_type in (ZoneType.HAND, ZoneType.GRAVEYARD, ZoneType.LIBRARY, ZoneType.EXILE):
+                zone = player.zone(zone_type)
+                tokens = [card for card in zone if card.is_token]
+                for token in tokens:
+                    zone.remove(token)
 
     def _handle_player_state(self) -> None:
         defeated = [player for player in self.game.players if player.life <= 0]

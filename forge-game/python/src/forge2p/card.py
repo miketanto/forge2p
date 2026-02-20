@@ -44,6 +44,7 @@ class Card:
     temporary_effects: List[TemporaryEffect] = field(default_factory=list)
     attached_to: Optional[int] = None
     attachments: List[int] = field(default_factory=list)
+    is_token: bool = False
 
     def has_keyword(self, kw: str) -> bool:
         upper = kw.upper()
