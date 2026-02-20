@@ -449,3 +449,78 @@ class TestApocalypseHydra:
         assert hydra.counters.get("P1P1", 0) == 5
         assert hydra.effective_power == 5
         assert hydra.effective_toughness == 5
+
+
+# ===========================================================================
+# Phase 3: Stun Counter Tests
+# ===========================================================================
+
+
+class TestStunCounters:
+    """Test stun counters preventing untap."""
+
+    def test_stun_counter_prevents_untap(self):
+        """Creature with 1 stun counter: does not untap, counter removed."""
+        game = build_game()
+        player = game.players[0]
+        creature = Card(card_id=800, name="Bear", owner_id=1, power=2, toughness=2,
+                        types=("CREATURE",), controller_id=1)
+        player.zone(ZoneType.BATTLEFIELD).add(creature)
+        creature.tap()
+        creature.add_counters("STUN", 1)
+
+        player.untap_step()
+
+        assert creature.tapped is True  # Did NOT untap
+        assert creature.counters.get("STUN", 0) == 0  # Stun counter removed
+
+    def test_two_stun_counters_takes_two_untaps(self):
+        """Creature with 2 stun counters: stays tapped for 2 untap steps."""
+        game = build_game()
+        player = game.players[0]
+        creature = Card(card_id=800, name="Bear", owner_id=1, power=2, toughness=2,
+                        types=("CREATURE",), controller_id=1)
+        player.zone(ZoneType.BATTLEFIELD).add(creature)
+        creature.tap()
+        creature.add_counters("STUN", 2)
+
+        # First untap: remove 1 stun, stays tapped
+        player.untap_step()
+        assert creature.tapped is True
+        assert creature.counters.get("STUN", 0) == 1
+
+        # Need to re-tap for next untap step check (it's still tapped)
+        # Second untap: remove 1 stun, stays tapped
+        player.untap_step()
+        assert creature.tapped is True
+        assert creature.counters.get("STUN", 0) == 0
+
+        # Third untap: no stun counters, actually untaps
+        player.untap_step()
+        assert creature.tapped is False
+
+    def test_no_stun_counter_untaps_normally(self):
+        """Creature without stun counter untaps normally."""
+        game = build_game()
+        player = game.players[0]
+        creature = Card(card_id=800, name="Bear", owner_id=1, power=2, toughness=2,
+                        types=("CREATURE",), controller_id=1)
+        player.zone(ZoneType.BATTLEFIELD).add(creature)
+        creature.tap()
+
+        player.untap_step()
+        assert creature.tapped is False
+
+    def test_stun_counter_on_land(self):
+        """Stun counter on a tapped land prevents untap."""
+        game = build_game()
+        player = game.players[0]
+        land = Card(card_id=800, name="Mountain", owner_id=1,
+                    types=("LAND",), mana_production="R")
+        player.zone(ZoneType.BATTLEFIELD).add(land)
+        land.tap()
+        land.add_counters("STUN", 1)
+
+        player.untap_step()
+        assert land.tapped is True
+        assert land.counters.get("STUN", 0) == 0

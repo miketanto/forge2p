@@ -77,7 +77,10 @@ class Player:
     def untap_step(self) -> None:
         battlefield = self.zone(ZoneType.BATTLEFIELD)
         for permanent in battlefield:
-            permanent.untap()
+            if permanent.tapped and permanent.counters.get("STUN", 0) > 0:
+                permanent.remove_counters("STUN", 1)
+            else:
+                permanent.untap()
         self.clear_mana_pool()
 
     def upkeep_step(self) -> None:
