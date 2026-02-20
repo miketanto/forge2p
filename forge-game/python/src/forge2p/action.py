@@ -16,6 +16,7 @@ from .game_action_util import (
     build_triggered_abilities,
     deal_damage,
     get_activated_ability,
+    get_enchantment_effect,
 )
 from .mana import ManaCost
 from .player import Player
@@ -45,6 +46,7 @@ class GameAction:
         self.combat_state = combat_state
         self._pending_targets: Dict[int, object] = {}
         self._permanent_triggers: Dict[int, List[Trigger]] = {}
+        self._permanent_static_effects: Dict[int, object] = {}
 
     # ------------------------------------------------------------------
     # Zone Changes
@@ -53,6 +55,7 @@ class GameAction:
         previous_zone = card.zone
         if previous_zone is not None and previous_zone.zone_type == ZoneType.BATTLEFIELD:
             self._unregister_permanent_triggers(card.card_id)
+            self._unregister_permanent_static_effect(card.card_id)
         card.move_to(destination)
         event = Event(
             EventType.CARD_MOVED,
@@ -75,6 +78,8 @@ class GameAction:
                 triggers = build_triggered_abilities(context)
                 if triggers:
                     self._register_permanent_triggers(card.card_id, triggers)
+                if card.is_enchantment() or card.is_artifact():
+                    self._register_permanent_static_effect(card, controller)
         return card
 
     def draw_cards(self, player: Player, count: int = 1) -> List[Card]:
@@ -241,6 +246,27 @@ class GameAction:
         triggers = self._permanent_triggers.pop(card_id, [])
         for trigger in triggers:
             self.trigger_handler.unregister(trigger)
+
+    def _register_permanent_static_effect(self, card: Card, controller: Player) -> None:
+        from .static_effects import BoundStaticEffect
+        effect_fn = get_enchantment_effect(card.name)
+        if effect_fn is None:
+            return
+        game = self._game
+        bound = BoundStaticEffect(
+            apply_fn=lambda: effect_fn(game, card, controller),
+            description=f"{card.name} continuous effect",
+        )
+        self._permanent_static_effects[card.card_id] = bound
+        game.static_effects.add(bound)
+
+    def _unregister_permanent_static_effect(self, card_id: int) -> None:
+        effect = self._permanent_static_effects.pop(card_id, None)
+        if effect is not None:
+            try:
+                self._game.static_effects.remove(effect)
+            except ValueError:
+                pass
 
     # ------------------------------------------------------------------
     # Combat Support

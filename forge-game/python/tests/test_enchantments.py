@@ -3,6 +3,7 @@
 import pytest
 
 from forge2p.card import Card
+from forge2p.game_action_util import register_enchantment_effect
 from forge2p.phase import PhaseType
 from forge2p.zone import ZoneType
 
@@ -156,3 +157,105 @@ def test_enchantment_no_summoning_sickness():
     assert not enchantment.is_creature()
     assert not enchantment.can_attack()
     assert not enchantment.can_block()
+
+
+# ---------- Phase 1b: Continuous enchantment effects ----------
+
+
+def _setup_glorious_anthem():
+    """Register Glorious Anthem: your creatures get +1/+1."""
+    def anthem_effect(game, enchantment, controller):
+        from forge2p.zone import ZoneType as ZT
+        battlefield = controller.zone(ZT.BATTLEFIELD)
+        for card in battlefield:
+            if card.is_creature():
+                card.power = (card.power or 0) + 1
+                card.toughness = (card.toughness or 0) + 1
+    register_enchantment_effect("Glorious Anthem", anthem_effect)
+
+
+def test_enchantment_static_effect_applies_on_battlefield():
+    """A registered enchantment effect should apply while on the battlefield."""
+    _setup_glorious_anthem()
+    game = build_game()
+    player = game.active_player
+
+    creature = Card(
+        card_id=5100,
+        name="Grizzly Bears",
+        owner_id=player.player_id,
+        mana_cost="1G",
+        types=("Creature",),
+        power=2,
+        toughness=2,
+    )
+    creature.controller_id = player.player_id
+    player.zone(ZoneType.BATTLEFIELD).add(creature)
+
+    enchantment = Card(
+        card_id=5101,
+        name="Glorious Anthem",
+        owner_id=player.player_id,
+        mana_cost="1WW",
+        types=("Enchantment",),
+    )
+    enchantment.controller_id = player.player_id
+    player.zone(ZoneType.BATTLEFIELD).add(enchantment)
+
+    # Simulate ETB to register the effect
+    game.action.change_zone(enchantment, player.zone(ZoneType.BATTLEFIELD), cause="resolve-permanent")
+
+    # Apply static effects
+    game.static_effects.apply_all()
+
+    assert creature.power == 3
+    assert creature.toughness == 3
+
+
+def test_enchantment_effect_stops_when_removed():
+    """When an enchantment leaves the battlefield, its effect should no longer apply."""
+    _setup_glorious_anthem()
+    game = build_game()
+    player = game.active_player
+
+    creature = Card(
+        card_id=5110,
+        name="Grizzly Bears",
+        owner_id=player.player_id,
+        mana_cost="1G",
+        types=("Creature",),
+        power=2,
+        toughness=2,
+    )
+    creature.controller_id = player.player_id
+    player.zone(ZoneType.BATTLEFIELD).add(creature)
+
+    enchantment = Card(
+        card_id=5111,
+        name="Glorious Anthem",
+        owner_id=player.player_id,
+        mana_cost="1WW",
+        types=("Enchantment",),
+    )
+    player.zone(ZoneType.HAND).add(enchantment)
+    player.add_mana("W", 3)
+
+    game.action.cast_spell(enchantment, player)
+    game.action.resolve_top_of_stack()
+
+    # Effect should have been registered on resolve
+    game.static_effects.apply_all()
+    assert creature.power == 3
+
+    # Destroy the enchantment
+    graveyard = player.zone(ZoneType.GRAVEYARD)
+    game.action.change_zone(enchantment, graveyard, cause="destroy")
+
+    # Reset creature stats (simulating a re-application without the enchantment)
+    creature.power = 2
+    creature.toughness = 2
+    game.static_effects.apply_all()
+
+    # The effect should no longer apply
+    assert creature.power == 2
+    assert creature.toughness == 2

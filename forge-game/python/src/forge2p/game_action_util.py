@@ -85,10 +85,13 @@ class TriggeredAbilityTemplate:
     description: str = ""
 
 
+EnchantmentEffectFn = Callable[["Game", Card, Player], None]
+
 _SPELL_EFFECTS: Dict[str, SpellEffectFn] = {}
 _ENTER_EFFECTS: Dict[str, EnterEffectFn] = {}
 _ACTIVATED_ABILITIES: Dict[str, List[ActivatedAbilityTemplate]] = {}
 _TRIGGERED_ABILITIES: Dict[str, List[TriggeredAbilityTemplate]] = {}
+_ENCHANTMENT_EFFECTS: Dict[str, EnchantmentEffectFn] = {}
 
 
 def register_spell_effect(card_name: str, handler: SpellEffectFn) -> None:
@@ -202,6 +205,18 @@ def build_triggered_abilities(context: PermanentContext) -> List[Trigger]:
         effect = template.effect_factory(context)
         triggers.append(Trigger(template.event_type, condition, effect, template.description))
     return triggers
+
+
+def register_enchantment_effect(card_name: str, handler: EnchantmentEffectFn) -> None:
+    """Register a continuous effect for a named enchantment."""
+
+    _ENCHANTMENT_EFFECTS[card_name.lower()] = handler
+
+
+def get_enchantment_effect(card_name: str) -> Optional[EnchantmentEffectFn]:
+    """Look up a registered enchantment continuous effect by card name."""
+
+    return _ENCHANTMENT_EFFECTS.get(card_name.lower())
 
 
 def deal_damage(target: object, amount: int) -> None:
