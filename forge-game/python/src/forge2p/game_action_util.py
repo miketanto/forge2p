@@ -285,5 +285,42 @@ def _register_default_content() -> None:
     register_spell_effect("Lightning Bolt", lightning_bolt)
     register_spell_effect("Giant Growth", giant_growth)
 
+    # --- Removal spells (W4) ---
+    from .effects import destroy_creature, exile_permanent, bounce_permanent
+
+    def murder(context: SpellContext, target: Optional[object]) -> None:
+        if target is None:
+            raise ValueError("Murder requires a target")
+        if isinstance(target, Card) and target.is_creature():
+            destroy_creature(context.game, target)
+
+    def doom_blade(context: SpellContext, target: Optional[object]) -> None:
+        if target is None:
+            raise ValueError("Doom Blade requires a target")
+        if isinstance(target, Card) and target.is_creature():
+            # TODO: check nonblack restriction when color system exists
+            destroy_creature(context.game, target)
+
+    def swords_to_plowshares(context: SpellContext, target: Optional[object]) -> None:
+        if target is None:
+            raise ValueError("Swords to Plowshares requires a target")
+        if isinstance(target, Card) and target.is_creature():
+            power = target.power or 0
+            controller_id = target.controller_id or target.owner_id
+            controller = context.game.player(controller_id)
+            exile_permanent(context.game, target)
+            controller.gain_life(power)
+
+    def unsummon(context: SpellContext, target: Optional[object]) -> None:
+        if target is None:
+            raise ValueError("Unsummon requires a target")
+        if isinstance(target, Card) and target.is_creature():
+            bounce_permanent(context.game, target)
+
+    register_spell_effect("Murder", murder)
+    register_spell_effect("Doom Blade", doom_blade)
+    register_spell_effect("Swords to Plowshares", swords_to_plowshares)
+    register_spell_effect("Unsummon", unsummon)
+
 
 _register_default_content()
