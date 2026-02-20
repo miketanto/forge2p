@@ -102,9 +102,9 @@ class GameAction:
         if len(drawn) < count:
             opponents = self._game.opponents(player.player_id)
             if opponents:
-                self._game.finish(opponents[0].player_id, reason="deckout")
+                self._game.finish(opponents[0].player_id)
             else:
-                self._game.finish(player.player_id, reason="deckout")
+                self._game.finish(player.player_id)
         self._game.state_based_actions.check()
         return drawn
 
@@ -188,7 +188,7 @@ class GameAction:
         if card.is_creature():
             destination = controller.zone(ZoneType.BATTLEFIELD)
             card.summoning_sick = True
-            if card.is_type("HASTE"):
+            if card.has_keyword("HASTE"):
                 card.summoning_sick = False
             self.change_zone(card, destination, cause="resolve-permanent")
         elif card.is_enchantment() or card.is_artifact():
