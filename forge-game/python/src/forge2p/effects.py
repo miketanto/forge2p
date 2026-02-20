@@ -161,3 +161,17 @@ def drain(game: "Game", source_player: Player, target_player: Player, amount: in
     """Drain: target loses life, source gains life."""
     target_player.lose_life(amount)
     source_player.gain_life(amount)
+
+
+# ---------------------------------------------------------------------------
+# Counterspell effects
+# ---------------------------------------------------------------------------
+
+def counter_spell(game: "Game", target: Card) -> None:
+    """Counter a spell on the stack (move to owner's graveyard without resolving)."""
+    if target in game.stack.cards:
+        game.stack.cards.remove(target)
+        target.zone = None
+    owner = game.player(target.owner_id)
+    graveyard = owner.zone(ZoneType.GRAVEYARD)
+    graveyard.add(target)

@@ -322,5 +322,25 @@ def _register_default_content() -> None:
     register_spell_effect("Swords to Plowshares", swords_to_plowshares)
     register_spell_effect("Unsummon", unsummon)
 
+    # --- Counterspells (W4) ---
+    from .effects import counter_spell
+
+    def cancel(context: SpellContext, target: Optional[object]) -> None:
+        if target is None:
+            raise ValueError("Cancel requires a target")
+        if isinstance(target, Card):
+            counter_spell(context.game, target)
+
+    def negate(context: SpellContext, target: Optional[object]) -> None:
+        if target is None:
+            raise ValueError("Negate requires a target")
+        if isinstance(target, Card):
+            # Negate only counters noncreature spells
+            if not target.is_creature():
+                counter_spell(context.game, target)
+
+    register_spell_effect("Cancel", cancel)
+    register_spell_effect("Negate", negate)
+
 
 _register_default_content()

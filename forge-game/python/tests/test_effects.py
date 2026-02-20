@@ -447,3 +447,79 @@ class TestLifeEffects:
         drain(game, source_player=p1, target_player=p2, amount=3)
         assert p2.life == p2_life - 3
         assert p1.life == p1_life + 3
+
+
+# ---------------------------------------------------------------------------
+# Phase 5: Counterspells
+# ---------------------------------------------------------------------------
+
+
+class TestCounterspell:
+    """Counter target spell."""
+
+    def test_counter_removes_spell_from_stack(self):
+        """Countering a spell should remove it from the stack to graveyard."""
+        from forge2p.effects import counter_spell
+
+        game = _make_game()
+        p1, p2 = game.players[0], game.players[1]
+        # Put a spell on the stack manually
+        spell = Card(card_id=970, name="Bear", owner_id=p2.player_id,
+                     controller_id=p2.player_id,
+                     mana_cost="1G", types=("CREATURE",), power=2, toughness=2)
+        game.stack.push(spell)
+        assert len(game.stack) == 1
+        counter_spell(game, spell)
+        assert len(game.stack) == 0
+        assert spell in p2.zone(ZoneType.GRAVEYARD).cards
+
+    def test_countered_spell_does_not_resolve(self):
+        """A countered spell should not produce its effect."""
+        from forge2p.effects import counter_spell
+
+        game = _make_game()
+        p1, p2 = game.players[0], game.players[1]
+        # Put a damage spell on the stack
+        bolt = Card(card_id=971, name="Lightning Bolt", owner_id=p2.player_id,
+                    controller_id=p2.player_id,
+                    mana_cost="R", types=("INSTANT",),
+                    target_types=("CREATURE", "PLAYER"))
+        game.stack.push(bolt)
+        life_before = p1.life
+        counter_spell(game, bolt)
+        # Bolt was countered - p1 life should not change
+        assert p1.life == life_before
+        assert bolt in p2.zone(ZoneType.GRAVEYARD).cards
+
+    def test_cancel_spell_effect(self):
+        """Cancel should counter target spell via spell effect registry."""
+        game = _make_game()
+        p1, p2 = game.players[0], game.players[1]
+        # Put a creature spell on the stack
+        creature = Card(card_id=972, name="Bear", owner_id=p2.player_id,
+                        controller_id=p2.player_id,
+                        mana_cost="1G", types=("CREATURE",), power=2, toughness=2)
+        game.stack.push(creature)
+        cancel = Card(card_id=973, name="Cancel", owner_id=p1.player_id,
+                      mana_cost="1UU", types=("INSTANT",),
+                      target_types=("SPELL",))
+        ctx = SpellContext(game=game, source=cancel, controller=p1)
+        apply_spell_effect(ctx, creature)
+        assert creature not in game.stack.cards
+        assert creature in p2.zone(ZoneType.GRAVEYARD).cards
+
+    def test_negate_counters_noncreature(self):
+        """Negate should counter noncreature spells."""
+        game = _make_game()
+        p1, p2 = game.players[0], game.players[1]
+        sorcery = Card(card_id=974, name="Divination", owner_id=p2.player_id,
+                       controller_id=p2.player_id,
+                       mana_cost="2U", types=("SORCERY",))
+        game.stack.push(sorcery)
+        negate = Card(card_id=975, name="Negate", owner_id=p1.player_id,
+                      mana_cost="1U", types=("INSTANT",),
+                      target_types=("SPELL",))
+        ctx = SpellContext(game=game, source=negate, controller=p1)
+        apply_spell_effect(ctx, sorcery)
+        assert sorcery not in game.stack.cards
+        assert sorcery in p2.zone(ZoneType.GRAVEYARD).cards
