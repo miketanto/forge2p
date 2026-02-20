@@ -244,3 +244,163 @@ class TestTerritorialScythecat:
         assert len(cat.temporary_effects) == 0
         assert cat.power == 2
         assert cat.toughness == 2
+
+
+# ===========================================================================
+# Phase 3: Prowess
+# ===========================================================================
+
+def make_instant(card_id: int, name: str, owner_id: int, mana_cost: str = "R") -> Card:
+    """Create a simple instant spell."""
+    return Card(
+        card_id=card_id,
+        name=name,
+        owner_id=owner_id,
+        mana_cost=mana_cost,
+        types=("Instant",),
+    )
+
+
+def make_sorcery(card_id: int, name: str, owner_id: int, mana_cost: str = "R") -> Card:
+    """Create a simple sorcery spell."""
+    return Card(
+        card_id=card_id,
+        name=name,
+        owner_id=owner_id,
+        mana_cost=mana_cost,
+        types=("Sorcery",),
+    )
+
+
+class TestProwess:
+    """Tests for the Prowess triggered ability."""
+
+    def _setup_prowess_game(self):
+        """Set up a game with Monastery Swiftspear on P1's battlefield and mana available."""
+        game = build_game()
+        p1 = game.players[0]
+
+        swiftspear = make_creature(820, "Monastery Swiftspear", p1.player_id, 1, 2,
+                                   mana_cost="R", keywords=["HASTE"])
+        _place_on_battlefield(game, swiftspear, p1)
+        swiftspear.summoning_sick = False
+
+        # Give P1 mana to cast spells
+        mountain = make_land(821, "Mountain", p1.player_id, "R")
+        mountain.controller_id = p1.player_id
+        p1.zone(ZoneType.BATTLEFIELD).add(mountain)
+        mountain.summoning_sick = False
+
+        return game, p1, swiftspear
+
+    def test_prowess_triggers_on_instant(self):
+        """Cast an instant → Monastery Swiftspear gets +1/+1."""
+        game, p1, swiftspear = self._setup_prowess_game()
+        advance_to_phase(game, PhaseType.MAIN_PRECOMBAT)
+
+        bolt = make_instant(830, "Lightning Bolt", p1.player_id, "R")
+        bolt.target_types = ("CREATURE",)
+        p1.zone(ZoneType.HAND).add(bolt)
+
+        # Need a target for Lightning Bolt — use an opponent creature
+        p2 = game.players[1]
+        target_creature = make_creature(831, "Dummy", p2.player_id, 3, 3)
+        _place_on_battlefield(game, target_creature, p2)
+
+        game.action.cast_spell(bolt, p1, target=target_creature)
+
+        effective_power = swiftspear.power + sum(e.power_mod for e in swiftspear.temporary_effects)
+        effective_toughness = swiftspear.toughness + sum(e.toughness_mod for e in swiftspear.temporary_effects)
+        assert effective_power == 2
+        assert effective_toughness == 3
+
+    def test_prowess_stacks_on_multiple_casts(self):
+        """Cast two noncreature spells → gets +2/+2 (stacks)."""
+        game, p1, swiftspear = self._setup_prowess_game()
+
+        # Add a second mountain for mana
+        mountain2 = make_land(822, "Mountain", p1.player_id, "R")
+        mountain2.controller_id = p1.player_id
+        p1.zone(ZoneType.BATTLEFIELD).add(mountain2)
+        mountain2.summoning_sick = False
+
+        advance_to_phase(game, PhaseType.MAIN_PRECOMBAT)
+
+        # Need targets
+        p2 = game.players[1]
+        target1 = make_creature(832, "Dummy1", p2.player_id, 5, 5)
+        _place_on_battlefield(game, target1, p2)
+        target2 = make_creature(833, "Dummy2", p2.player_id, 5, 5)
+        _place_on_battlefield(game, target2, p2)
+
+        bolt1 = make_instant(834, "Lightning Bolt", p1.player_id, "R")
+        bolt1.target_types = ("CREATURE",)
+        p1.zone(ZoneType.HAND).add(bolt1)
+        game.action.cast_spell(bolt1, p1, target=target1)
+
+        bolt2 = make_instant(835, "Lightning Bolt", p1.player_id, "R")
+        bolt2.target_types = ("CREATURE",)
+        p1.zone(ZoneType.HAND).add(bolt2)
+        game.action.cast_spell(bolt2, p1, target=target2)
+
+        effective_power = swiftspear.power + sum(e.power_mod for e in swiftspear.temporary_effects)
+        effective_toughness = swiftspear.toughness + sum(e.toughness_mod for e in swiftspear.temporary_effects)
+        assert effective_power == 3  # 1 + 2
+        assert effective_toughness == 4  # 2 + 2
+
+    def test_prowess_does_not_trigger_on_creature_cast(self):
+        """Cast a creature spell → NO Prowess trigger."""
+        game, p1, swiftspear = self._setup_prowess_game()
+        advance_to_phase(game, PhaseType.MAIN_PRECOMBAT)
+
+        goblin = make_creature(840, "Goblin Piker", p1.player_id, 2, 1, mana_cost="R")
+        p1.zone(ZoneType.HAND).add(goblin)
+        game.action.cast_spell(goblin, p1)
+
+        assert len(swiftspear.temporary_effects) == 0
+
+    def test_prowess_does_not_trigger_on_opponent_cast(self):
+        """Opponent casting a noncreature spell → NO Prowess trigger for your creature."""
+        game, p1, swiftspear = self._setup_prowess_game()
+        p2 = game.players[1]
+
+        # Give P2 mana
+        p2_mountain = make_land(841, "Mountain", p2.player_id, "R")
+        p2_mountain.controller_id = p2.player_id
+        p2.zone(ZoneType.BATTLEFIELD).add(p2_mountain)
+
+        advance_to_phase(game, PhaseType.MAIN_PRECOMBAT)
+        # Pass priority to P2
+        game.pass_priority()
+
+        opp_bolt = make_instant(842, "Lightning Bolt", p2.player_id, "R")
+        opp_bolt.target_types = ("CREATURE",)
+        p2.zone(ZoneType.HAND).add(opp_bolt)
+
+        target = make_creature(843, "Dummy", p1.player_id, 5, 5)
+        _place_on_battlefield(game, target, p1)
+
+        game.action.cast_spell(opp_bolt, p2, target=target)
+
+        assert len(swiftspear.temporary_effects) == 0
+
+    def test_prowess_bonus_is_temporary(self):
+        """Prowess bonuses go away at end of turn."""
+        game, p1, swiftspear = self._setup_prowess_game()
+        advance_to_phase(game, PhaseType.MAIN_PRECOMBAT)
+
+        p2 = game.players[1]
+        target = make_creature(850, "Dummy", p2.player_id, 5, 5)
+        _place_on_battlefield(game, target, p2)
+
+        bolt = make_instant(851, "Lightning Bolt", p1.player_id, "R")
+        bolt.target_types = ("CREATURE",)
+        p1.zone(ZoneType.HAND).add(bolt)
+        game.action.cast_spell(bolt, p1, target=target)
+
+        assert len(swiftspear.temporary_effects) == 1
+
+        advance_to_phase(game, PhaseType.CLEANUP)
+        assert len(swiftspear.temporary_effects) == 0
+        assert swiftspear.power == 1
+        assert swiftspear.toughness == 2

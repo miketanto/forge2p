@@ -550,5 +550,11 @@ def _register_default_content() -> None:
 
     register_landfall_ability("Territorial Scythecat", _territorial_scythecat_effect)
 
+    # Monastery Swiftspear: Prowess
+    register_prowess_ability("Monastery Swiftspear")
+
+    # Stormchaser Drake: Prowess
+    register_prowess_ability("Stormchaser Drake")
+
 
 _register_default_content()
