@@ -219,6 +219,11 @@ def get_enchantment_effect(card_name: str) -> Optional[EnchantmentEffectFn]:
     return _ENCHANTMENT_EFFECTS.get(card_name.lower())
 
 
+def has_threshold(player: Player) -> bool:
+    """Return True if the player has Threshold (7+ cards in graveyard)."""
+    return len(player.zone(ZoneType.GRAVEYARD)) >= 7
+
+
 def deal_damage(target: object, amount: int) -> None:
     """Deal damage to a player or permanent."""
 
