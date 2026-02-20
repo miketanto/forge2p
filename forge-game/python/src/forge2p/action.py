@@ -249,7 +249,8 @@ class GameAction:
                 raise ValueError("Cannot attack with a card you do not control")
             if not attacker.can_attack():
                 raise ValueError(f"{attacker.name} cannot attack")
-            attacker.tap()
+            if not attacker.has_keyword("VIGILANCE"):
+                attacker.tap()
             self.combat_state.declare_attacker(attacker, defender)
         self._game._register_action(controller.player_id)
 
@@ -258,6 +259,8 @@ class GameAction:
             raise ValueError("Blocker must be controlled by defending player")
         if not blocker.can_block():
             raise ValueError(f"{blocker.name} cannot block")
+        if not blocker.can_block_attacker(attacker_card):
+            raise ValueError(f"{blocker.name} cannot block {attacker_card.name} (Flying)")
         self.combat_state.declare_blocker(attacker_card.card_id, blocker)
         self._game._register_action(defender.player_id)
 

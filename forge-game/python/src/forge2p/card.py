@@ -28,6 +28,7 @@ class Card:
     counters: Dict[str, int] = field(default_factory=dict)
     summoning_sick: bool = True
     damage_marked: int = 0
+    deathtouch_damage: bool = False
     target_types: Tuple[str, ...] = ()
     keywords: Set[str] = field(default_factory=set)
 
@@ -114,6 +115,15 @@ class Card:
     def can_block(self) -> bool:
         return self.is_creature() and not self.tapped
 
+    def can_block_attacker(self, attacker: "Card") -> bool:
+        """Check if this creature can legally block the given attacker (evasion checks)."""
+        if not self.can_block():
+            return False
+        if attacker.has_keyword("FLYING"):
+            if not (self.has_keyword("FLYING") or self.has_keyword("REACH")):
+                return False
+        return True
+
     def produces_mana(self) -> bool:
         return bool(self.mana_production)
 
@@ -128,9 +138,14 @@ class Card:
 
     def reset_damage(self) -> None:
         self.damage_marked = 0
+        self.deathtouch_damage = False
 
     def lethal_damage_received(self) -> bool:
-        return self.is_creature() and self.damage_marked >= self.effective_toughness
+        if not self.is_creature():
+            return False
+        if self.deathtouch_damage and self.damage_marked > 0:
+            return True
+        return self.damage_marked >= self.effective_toughness
 
     @property
     def effective_power(self) -> int:
