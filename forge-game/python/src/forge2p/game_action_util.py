@@ -474,5 +474,14 @@ def _register_default_content() -> None:
 
     register_spell_effect("Tragic Slip", tragic_slip)
 
+    # --- Firebolt (W3: Flashback sorcery — deal 2 damage) ---
+
+    def firebolt(context: SpellContext, target: Optional[object]) -> None:
+        if target is None:
+            raise ValueError("Firebolt requires a target")
+        deal_damage(target, 2)
+
+    register_spell_effect("Firebolt", firebolt)
+
 
 _register_default_content()

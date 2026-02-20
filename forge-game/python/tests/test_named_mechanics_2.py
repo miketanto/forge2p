@@ -450,3 +450,82 @@ class TestFlashback:
 
         # Spell should be exiled, not in graveyard
         assert spell.zone.zone_type == ZoneType.EXILE
+
+
+# ---------------------------------------------------------------------------
+# Phase 3b: Firebolt (flashback sorcery — deal 2 damage)
+# ---------------------------------------------------------------------------
+
+
+def _make_firebolt(owner_id: int, card_id: int = 9100) -> Card:
+    return Card(
+        card_id=card_id,
+        name="Firebolt",
+        owner_id=owner_id,
+        mana_cost="R",
+        types=("Sorcery",),
+        target_types=("creature", "player"),
+        flashback_cost="4R",
+    )
+
+
+class TestFirebolt:
+    """Firebolt: {R} Sorcery, deal 2 damage. Flashback {4R}."""
+
+    def test_cast_from_hand(self):
+        """Cast from hand for {R}: deal 2 damage, goes to graveyard."""
+        game = build_game()
+        advance_to_phase(game, PhaseType.MAIN_PRECOMBAT)
+        player = game.active_player
+        opponent = game.opponents(player.player_id)[0]
+
+        bolt = _make_firebolt(player.player_id)
+        bolt.controller_id = player.player_id
+        player.zone(ZoneType.HAND).add(bolt)
+        player.add_mana("R", 1)
+
+        game.action.cast_spell(bolt, player, opponent)
+        game.action.resolve_top_of_stack()
+
+        assert opponent.life == 18  # 20 - 2
+        assert bolt.zone.zone_type == ZoneType.GRAVEYARD
+
+    def test_cast_from_graveyard_flashback(self):
+        """Cast from graveyard for {4R}: deal 2 damage, goes to exile."""
+        game = build_game()
+        advance_to_phase(game, PhaseType.MAIN_PRECOMBAT)
+        player = game.active_player
+        opponent = game.opponents(player.player_id)[0]
+
+        bolt = _make_firebolt(player.player_id)
+        bolt.controller_id = player.player_id
+        player.zone(ZoneType.GRAVEYARD).add(bolt)
+        player.add_mana("R", 5)
+
+        game.action.cast_spell_flashback(bolt, player, opponent)
+        game.action.resolve_top_of_stack()
+
+        assert opponent.life == 18  # 20 - 2
+        assert bolt.zone.zone_type == ZoneType.EXILE
+
+    def test_cannot_cast_after_exile(self):
+        """After flashback exiles the card, it cannot be cast again."""
+        game = build_game()
+        advance_to_phase(game, PhaseType.MAIN_PRECOMBAT)
+        player = game.active_player
+        opponent = game.opponents(player.player_id)[0]
+
+        bolt = _make_firebolt(player.player_id)
+        bolt.controller_id = player.player_id
+        player.zone(ZoneType.GRAVEYARD).add(bolt)
+        player.add_mana("R", 10)
+
+        game.action.cast_spell_flashback(bolt, player, opponent)
+        game.action.resolve_top_of_stack()
+
+        assert bolt.zone.zone_type == ZoneType.EXILE
+
+        # Should not appear in legal actions anymore
+        actions = game.legal_actions()
+        flashback_actions = [a for a in actions if str(bolt.card_id) in a and "flashback" in a]
+        assert len(flashback_actions) == 0
