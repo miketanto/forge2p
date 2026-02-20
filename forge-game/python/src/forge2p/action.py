@@ -403,9 +403,9 @@ class GameAction:
         if applied:
             return
         if card.name == "Drill Shot" and target is not None:
-            deal_damage(target, 3)
+            deal_damage(target, 3, source_id=card.card_id, game=self._game)
         elif card.name == "Shock" and target is not None:
-            deal_damage(target, 2)
+            deal_damage(target, 2, source_id=card.card_id, game=self._game)
         elif card.name == "Battlegrowth" and isinstance(target, Card):
             target.add_counters("P1P1", 1)
         elif card.name == "Divination":

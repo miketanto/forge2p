@@ -219,18 +219,37 @@ def get_enchantment_effect(card_name: str) -> Optional[EnchantmentEffectFn]:
     return _ENCHANTMENT_EFFECTS.get(card_name.lower())
 
 
-def deal_damage(target: object, amount: int) -> None:
+def deal_damage(
+    target: object,
+    amount: int,
+    *,
+    source_id: Optional[int] = None,
+    game: Optional[object] = None,
+    is_combat: bool = False,
+) -> None:
     """Deal damage to a player or permanent."""
 
     if amount <= 0:
         return
     if isinstance(target, Player):
         target.lose_life(amount)
-        return
-    if isinstance(target, Card):
+        target_id = target.player_id
+        target_type = "player"
+    elif isinstance(target, Card):
         target.mark_damage(amount)
-        return
-    raise ValueError("Unsupported damage target type")
+        target_id = target.card_id
+        target_type = "creature"
+    else:
+        raise ValueError("Unsupported damage target type")
+
+    # Sprint 2 — W1: emit DAMAGE_DEALT event
+    if game is not None:
+        from .events import Event, EventType
+        game.trigger_handler.dispatch(Event(
+            EventType.DAMAGE_DEALT,
+            {"source_id": source_id, "target_id": target_id,
+             "target_type": target_type, "amount": amount, "is_combat": is_combat},
+        ))
 
 
 def can_generate_cost(controller: Player, cost: ManaCost) -> bool:
@@ -320,12 +339,12 @@ def _register_default_content() -> None:
     def drill_shot(context: SpellContext, target: Optional[object]) -> None:
         if target is None:
             raise ValueError("Drill Shot requires a target")
-        deal_damage(target, 3)
+        deal_damage(target, 3, source_id=context.source.card_id, game=context.game)
 
     def lightning_bolt(context: SpellContext, target: Optional[object]) -> None:
         if target is None:
             raise ValueError("Lightning Bolt requires a target")
-        deal_damage(target, 3)
+        deal_damage(target, 3, source_id=context.source.card_id, game=context.game)
 
     def giant_growth(context: SpellContext, target: Optional[object]) -> None:
         if target is None:

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Dict, List
+from typing import Callable, Dict, List, Optional
 
 from .card import Card
 from .player import Player
@@ -33,6 +33,9 @@ class CombatState:
 
     def __init__(self) -> None:
         self._attackers: Dict[int, CombatGroup] = {}
+        # Sprint 2 — W1: callback for damage events
+        # Signature: (source_card: Card, target: Card|Player, amount: int, is_combat: bool)
+        self._damage_callback: Optional[Callable] = None
 
     def clear(self) -> None:
         self._attackers.clear()
@@ -128,6 +131,8 @@ class CombatState:
                 if not order:
                     if not was_blocked and attacker_power > 0:
                         group.defender.lose_life(attacker_power)
+                        if self._damage_callback:
+                            self._damage_callback(attacker, group.defender, attacker_power, True)
                 else:
                     remaining_damage = attacker_power
                     for blocker in order:
@@ -140,6 +145,8 @@ class CombatState:
                             continue
                         assign = min(remaining_damage, lethal_needed)
                         blocker.mark_damage(assign)
+                        if self._damage_callback:
+                            self._damage_callback(attacker, blocker, assign, True)
                         if attacker.has_keyword("DEATHTOUCH"):
                             blocker.deathtouch_damage = True
                         remaining_damage -= assign
@@ -149,6 +156,8 @@ class CombatState:
                     # Trample: excess damage to defending player
                     if remaining_damage > 0 and attacker.has_keyword("TRAMPLE"):
                         group.defender.lose_life(remaining_damage)
+                        if self._damage_callback:
+                            self._damage_callback(attacker, group.defender, remaining_damage, True)
 
             # Blocker damage to attacker
             for blocker in (order if order else []):
@@ -158,6 +167,8 @@ class CombatState:
                     blocker_power = blocker.effective_power
                     if blocker_power > 0:
                         attacker.mark_damage(blocker_power)
+                        if self._damage_callback:
+                            self._damage_callback(blocker, attacker, blocker_power, True)
                         if blocker.has_keyword("DEATHTOUCH"):
                             attacker.deathtouch_damage = True
 

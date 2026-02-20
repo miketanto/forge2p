@@ -72,6 +72,24 @@ class Game:
         self.stack_zone = self.stack
         self.cost_payment_stack = CostPaymentStack()
         self.combat = CombatState()
+
+        # Sprint 2 — W1: wire combat damage events to trigger handler
+        def _combat_damage_cb(source: Card, target: object, amount: int, is_combat: bool) -> None:
+            if isinstance(target, Player):
+                target_id = target.player_id
+                target_type = "player"
+            elif isinstance(target, Card):
+                target_id = target.card_id
+                target_type = "creature"
+            else:
+                return
+            self.trigger_handler.dispatch(Event(
+                EventType.DAMAGE_DEALT,
+                {"source_id": source.card_id, "target_id": target_id,
+                 "target_type": target_type, "amount": amount, "is_combat": is_combat},
+            ))
+        self.combat._damage_callback = _combat_damage_cb
+
         self.state_based_actions = StateBasedActions(self)
         self.action = GameAction(self, self.stack, self.replacement_handler, self.trigger_handler, self.combat)
 

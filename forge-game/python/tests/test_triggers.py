@@ -310,3 +310,46 @@ class TestLifeLostEvent:
         assert captured[0].payload["player_id"] == p1.player_id
         assert captured[0].payload["amount"] == 5
         assert captured[0].payload["new_total"] == old_life - 5
+
+
+class TestDamageDealtEvent:
+    """DAMAGE_DEALT fires when damage is dealt."""
+
+    def test_combat_damage_to_player(self):
+        """Unblocked attacker deals combat damage → DAMAGE_DEALT fires."""
+        game = build_game()
+        captured = capture_events(game, EventType.DAMAGE_DEALT)
+        p1 = game.players[0]
+        p2 = game.players[1]
+        attacker = Card(card_id=9040, name="Bear", owner_id=p1.player_id,
+                        types=["CREATURE"], power=2, toughness=2)
+        attacker.controller_id = p1.player_id
+        attacker.summoning_sick = False
+        bf = p1.zone(ZoneType.BATTLEFIELD)
+        bf.add(attacker)
+        attacker.zone = bf
+        game.action.declare_attackers(p1, p2, [attacker])
+        game.action.assign_combat_damage()
+        damage_events = [e for e in captured if e.payload.get("is_combat")]
+        assert len(damage_events) >= 1
+        evt = damage_events[0]
+        assert evt.payload["source_id"] == 9040
+        assert evt.payload["target_id"] == p2.player_id
+        assert evt.payload["target_type"] == "player"
+        assert evt.payload["amount"] == 2
+        assert evt.payload["is_combat"] is True
+
+    def test_spell_damage_fires(self):
+        """Lightning Bolt damage → DAMAGE_DEALT fires with is_combat=False."""
+        from forge2p.game_action_util import deal_damage
+        game = build_game()
+        captured = capture_events(game, EventType.DAMAGE_DEALT)
+        p2 = game.players[1]
+        # Simulate dealing spell damage through deal_damage helper
+        deal_damage(p2, 3, source_id=9999, game=game, is_combat=False)
+        assert len(captured) >= 1
+        evt = captured[0]
+        assert evt.payload["source_id"] == 9999
+        assert evt.payload["target_type"] == "player"
+        assert evt.payload["amount"] == 3
+        assert evt.payload["is_combat"] is False
