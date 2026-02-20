@@ -1,9 +1,9 @@
-# Worker 4 (W4) - Sprint 1: Effects Library + Token System
+# Worker 4 (W4) - Sprint 2: Kicker + X Costs + Counter Types
 
-**Branch:** `w4/sprint-1/effects-tokens`
+**Branch:** `w4/sprint-2/kicker-x-costs`
 **Worktree:** `~/forge/forge-game-w4/`
-**Primary Files:** `game_action_util.py`, `game.py`, `events.py`, `trigger.py`
-**Test Files:** `tests/test_effects.py`, `tests/test_tokens.py`
+**Primary Files:** `card.py`, `mana.py`, `action.py`, `game.py`, `state_based.py`
+**Test Files:** `tests/test_kicker_x_costs.py`
 
 ## Onboarding
 
@@ -11,180 +11,203 @@ When user says "you are W4":
 1. Read this file to know your tasks
 2. Read `CLAUDE.md` for project context
 3. Read `.forge-scrum/WORKFLOW.md` for git conventions
-4. Check your branch: should be on `w4/sprint-1/effects-tokens`
+4. Check your branch: should be on `w4/sprint-2/kicker-x-costs`
 5. Start working on the next unchecked task below
 6. Use TDD: write test first, then implement, then verify
 7. Commit with prefix `[W4]` after each completed task
 8. Run `cd python && python -m pytest tests/ -v` before each commit
+9. **Run `/compact` after each commit** to clear context before starting next task (see WORKFLOW.md "Context Management")
+
+**IMPORTANT:** You merge LAST. Your changes to `card.py`, `mana.py`, and `state_based.py` should be additive and not conflict with W1/W2/W3.
+
+---
+
+## Context
+
+Sprint 1 gave us:
+- `ManaCost.parse(cost_str)` parses strings like "3WUB" into `ManaCost(generic=3, colored={W:1, U:1, B:1})`
+- `Card.counters: Dict[str, int]` stores counters (currently "P1P1" for +1/+1 counters)
+- `effective_power` and `effective_toughness` on Card include P1P1 counter bonuses + temporary effects
+- `StateBasedActions.check()` handles lethal damage, player life ≤ 0, token cleanup
+- `cast_spell()` in `action.py` pays mana cost and moves card to stack
+- `_can_cast_card()` in `game.py` checks if a card is castable
+
+Your job: implement Kicker (optional additional cost), X costs (variable mana), stun counters, and -1/-1 counters.
 
 ---
 
 ## Tasks
 
-### Phase 1: Token Creation Framework
+### Phase 1: Kicker
 
-- [x] **Token infrastructure**
-  - Add `is_token: bool = False` to Card dataclass
-  - Create a token factory function: `create_token(name, types, power, toughness, keywords=None, controller=player) -> Card`
-  - Tokens are cards that enter the battlefield directly (not cast from hand)
-  - Tokens that leave the battlefield cease to exist (don't go to graveyard/hand - or go briefly then vanish)
-  - Add token cleanup to state-based actions: tokens in non-battlefield zones are removed from game
-  - Test: create a token, it appears on the battlefield
-  - Test: token that dies is removed from game (not in graveyard permanently)
-  - Commit: `[W4] Add token creation framework and token cleanup SBA`
+- [x] **Add `kicker_cost` field to Card**
+  - Add `kicker_cost: Optional[str] = None` to Card dataclass in `card.py`
+  - Add `was_kicked: bool = False` to Card (reset when card changes zones or is cast)
+  - The `kicker_cost` is a mana cost string like "2" or "1R" that can optionally be paid during casting
+  - No test needed for just the field — test with casting in next task
+  - Commit: `[W4] Add kicker_cost and was_kicked fields to Card`
 
-- [x] **Creature token templates**
-  - Create helper functions for common tokens:
-    - `create_goblin_token(controller)` → 1/1 red Goblin creature token
-    - `create_soldier_token(controller)` → 1/1 white Soldier creature token
-    - `create_cat_token(controller)` → 1/1 white Cat creature token with lifelink
-    - `create_beast_token(controller)` → 3/3 green Beast creature token
-    - `create_spirit_token(controller)` → 1/1 white Spirit creature token with flying
-  - Tokens have summoning sickness (can't attack the turn they're created)
-  - Test: create Goblin token, verify it's a 1/1 creature
-  - Test: token has summoning sickness
-  - Commit: `[W4] Add common creature token templates`
+- [x] **Implement kicker cost payment during casting**
+  - Modify `cast_spell()` in `action.py`:
+    - After regular cost is determined, check if card has `kicker_cost`
+    - If kicker is available and player has enough mana for base + kicker: pay both and set `card.was_kicked = True`
+    - If not enough mana for kicker: just pay base cost, `was_kicked = False`
+    - **Decision logic for RL**: automatically kick if player can afford it (simplification for the RL agent). The env can learn to not cast if it doesn't want to kick.
+    - Alternative: expose kicker as a separate action (more complex, defer to Sprint 3 if needed)
+  - Modify `_can_cast_card()` in `game.py`: card is castable if player can pay base cost (kicker is optional)
+  - Test: card with kicker, player has enough for base only → cast without kicker, `was_kicked = False`
+  - Test: card with kicker, player has enough for base + kicker → cast with kicker, `was_kicked = True`
+  - Test: card without kicker → `was_kicked` stays False
+  - Commit: `[W4] Implement kicker cost payment during casting`
 
-### Phase 2: Removal Effects
+- [x] **Kicker test card — Goblin Bushwhacker**
+  - Card: Goblin Bushwhacker ({R}, 1/1 Creature — Goblin Warrior, kicker_cost="R")
+  - Has HASTE keyword
+  - ETB effect: "When Goblin Bushwhacker enters the battlefield, if it was kicked, creatures you control get +1/+0 and gain haste until end of turn."
+  - Register as ETB effect: check `card.was_kicked`, if True: apply TemporaryEffect(power_mod=1, keywords_granted={"HASTE"}) to all your creatures
+  - Test: cast without kicker → no pump
+  - Test: cast with kicker → all your creatures get +1/+0 and haste until EOT
+  - Test: pump wears off at end of turn
+  - Commit: `[W4] Add Goblin Bushwhacker (kicker → pump team)`
 
-- [x] **Destroy target creature**
-  - Register effect: target creature is destroyed (moved to graveyard)
-  - Respect Indestructible (if W2 has implemented it - otherwise add a TODO)
-  - Register cards: Murder ({1BB} destroy target creature), Doom Blade ({1B} destroy target nonblack creature)
-  - Test: destroy effect moves creature to graveyard
-  - Test: destroy effect does nothing to indestructible creature (if available)
-  - Commit: `[W4] Implement destroy target creature effect`
+- [x] **Second Kicker test card — Burst Lightning**
+  - Card: Burst Lightning ({R}, Instant, kicker_cost="4")
+  - Effect: "Burst Lightning deals 2 damage to any target. If this spell was kicked, it deals 4 damage instead."
+  - Register spell effect: check `source.was_kicked`, deal 2 or 4 damage
+  - Test: cast without kicker → 2 damage
+  - Test: cast with kicker → 4 damage
+  - Commit: `[W4] Add Burst Lightning (kicker → 4 damage instead of 2)`
 
-- [x] **Destroy target artifact/enchantment** (destroy_permanent function created; Disenchant/Broken Wings cards deferred to after W3 merge)
-  - Register effect: destroy target artifact, destroy target enchantment, or "destroy target artifact or enchantment"
-  - Register cards: Disenchant ({1W} destroy target artifact or enchantment), Broken Wings ({2G} destroy artifact, enchantment, or creature with flying)
-  - Test: destroy artifact removes it from battlefield
-  - Test: destroy enchantment removes it from battlefield
-  - Commit: `[W4] Implement destroy artifact/enchantment effects`
+### Phase 2: X Costs
 
-- [x] **Exile target**
-  - Move target permanent to exile zone
-  - Register cards: Swords to Plowshares ({W} exile target creature, controller gains life equal to its power)
-  - Exile bypasses indestructible
-  - Test: exile moves creature to exile zone
-  - Test: exile works on indestructible creatures
-  - Commit: `[W4] Implement exile target effect`
+- [x] **Modify ManaCost.parse to handle X**
+  - Update `ManaCost.parse(cost_str)` in `mana.py` to recognize "X" in cost strings
+  - Add `x_count: int = 0` to `ManaCost` dataclass (number of X's in the cost — usually 1, sometimes 2 for "XX")
+  - Parsing rules:
+    - "XR" → `ManaCost(generic=0, colored={R:1}, x_count=1)` — X + R
+    - "XXR" → `ManaCost(generic=0, colored={R:1}, x_count=2)` — XX + R
+    - "X" → `ManaCost(generic=0, colored={}, x_count=1)` — just X
+    - "2XG" → `ManaCost(generic=2, colored={G:1}, x_count=1)` — 2 + X + G
+  - X value is NOT determined at parse time — it's chosen during casting
+  - Test: parse "XR" → x_count=1, colored R=1
+  - Test: parse "XXR" → x_count=2, colored R=1
+  - Test: parse "3WU" → x_count=0 (no X, existing behavior unchanged)
+  - Commit: `[W4] Add X cost parsing to ManaCost`
 
-- [x] **Bounce (return to hand)**
-  - Return target permanent to its owner's hand
-  - Register cards: Unsummon ({U} return target creature to owner's hand), Into the Roil ({1U} return target nonland permanent)
-  - Test: bounce moves creature from battlefield to hand
-  - Test: bounce removes any auras/equipment attachments
-  - Commit: `[W4] Implement bounce (return to hand) effect`
+- [x] **Implement X value selection during casting**
+  - Add `x_value: int = 0` to Card (or to a casting context on Game)
+  - Modify `cast_spell()` in `action.py`:
+    - If card's mana cost has `x_count > 0`:
+      - Calculate max X: `(total_available_mana - non_x_cost) / x_count`
+      - For RL: auto-select maximum X the player can afford
+      - Store `card.x_value = chosen_x`
+      - Total cost = base colored/generic + (X × x_count) added to generic
+    - Pay the total cost
+  - Modify `_can_cast_card()` in `game.py`: card with X cost is castable if player can pay at least the non-X portion (X=0 is technically legal for most X spells)
+  - Test: card with "XR" cost, player has 5 mana (4 generic + 1R) → X=4, total cost = 4+R
+  - Test: card with "XR" cost, player has only R → X=0
+  - Test: card with "XXR" cost, player has 5 mana → X=2 (4 generic split as 2+2, plus R)
+  - Commit: `[W4] Implement X value selection during casting`
 
-- [x] **Sacrifice**
-  - Owner of a permanent puts it into their graveyard (not "destroy" - bypasses indestructible)
-  - Can be a cost ("Sacrifice a creature: ...") or an effect ("Each player sacrifices a creature")
-  - Sacrifice as cost: player chooses which permanent to sacrifice
-  - Test: sacrifice moves permanent to graveyard
-  - Test: sacrifice bypasses indestructible
-  - Commit: `[W4] Implement sacrifice mechanic`
+- [x] **X cost test card — Fireball**
+  - Card: Fireball ({XR}, Sorcery)
+  - Effect: "Fireball deals X damage to any target."
+  - Register spell effect: deal `source.x_value` damage to target
+  - Test: cast with X=3 → deal 3 damage
+  - Test: cast with X=0 → deal 0 damage (legal but does nothing)
+  - Test: cast with X=5, target is a player → player loses 5 life
+  - Commit: `[W4] Add Fireball (X damage spell)`
 
-- [x] **Fight / Bite**
-  - Fight: two creatures deal damage to each other equal to their power
-  - Bite (one-sided): your creature deals damage equal to its power to target creature
-  - Register cards: Bite Down ({1G} your creature deals damage equal to its power to target creature)
-  - Test: fight - both creatures deal damage to each other
-  - Test: fight - creature with 4 power kills creature with 3 toughness
-  - Test: bite - only your creature deals damage
-  - Commit: `[W4] Implement fight and bite mechanics`
+- [x] **Second X cost test card — Hydra**
+  - Card: Apocalypse Hydra ({XRG}, Creature — Hydra Beast, base 0/0)
+  - Effect: "Apocalypse Hydra enters the battlefield with X +1/+1 counters on it."
+  - Register as ETB effect: add X P1P1 counters
+  - Test: cast with X=3 → enters as 3/3 (0/0 + 3 P1P1 counters)
+  - Test: cast with X=5 → enters as 5/5
+  - Commit: `[W4] Add Apocalypse Hydra (X enters with counters)`
 
-### Phase 3: Card Advantage Effects
+### Phase 3: Stun Counters
 
-- [x] **Draw cards (expand)**
-  - Already have Divination (draw 2). Add more patterns:
-  - Draw N cards effect
-  - "Target player draws N cards"
-  - Register cards: Opt ({U} scry 1, draw 1), Think Twice ({1U} draw 1, flashback {2U} - just the draw part for now)
-  - Test: draw effect adds cards from library to hand
-  - Test: drawing from empty library doesn't crash (should be a loss condition)
-  - Commit: `[W4] Expand draw card effects`
+- [x] **Implement stun counters in untap step**
+  - Stun counter mechanic: if a permanent has a stun counter, when it would untap, instead remove a stun counter (it stays tapped)
+  - Modify `untap_step()` in `player.py`:
+    - For each tapped permanent on battlefield:
+      - If it has stun counters (`card.counters.get("STUN", 0) > 0`): remove one stun counter, do NOT untap
+      - Otherwise: untap as normal
+  - Use existing `card.counters` dict with key "STUN"
+  - Helper: `add_stun_counter(card)` → `card.counters["STUN"] = card.counters.get("STUN", 0) + 1`
+  - Test: creature with stun counter does not untap, stun counter removed
+  - Test: creature with 2 stun counters: first untap removes 1 (stays tapped), second untap removes 1 (stays tapped), third untap actually untaps
+  - Test: creature without stun counters untaps normally
+  - Test: stun counter on a tapped land prevents untap
+  - Commit: `[W4] Implement stun counters (prevent untap, remove instead)`
 
-- [x] **Scry N**
-  - Look at top N cards of library, put any number on top in any order and rest on bottom in any order
-  - Simplified version for RL: Scry 1 = look at top card, choose to keep on top or put on bottom
-  - For Scry N > 1: simplified as look at N, auto-sort (keep best on top) since RL can't easily handle complex reordering
-  - Test: scry 1 allows keeping card on top
-  - Test: scry 1 allows putting card on bottom
-  - Commit: `[W4] Implement Scry mechanic`
+- [x] **Stun counter test card — Frost Breath effect**
+  - Register a spell effect that taps a creature and puts a stun counter on it:
+  - Card: Frost Breath ({2U}, Instant)
+  - Effect: "Tap up to two target creatures. Those creatures don't untap during their controller's next untap step."
+  - Simplified: "Tap target creature and put a stun counter on it."
+  - Test: cast on creature → creature becomes tapped with stun counter
+  - Test: on next untap step, creature stays tapped (stun counter removed)
+  - Test: on the untap step after that, creature untaps normally
+  - Commit: `[W4] Add Frost Breath (tap + stun counter)`
 
-- [x] **Discard effects**
-  - "Target player discards a card" - opponent reveals hand, you choose OR they choose randomly
-  - "Each opponent discards a card" - each opponent discards
-  - Targeted discard (Duress): reveal hand, choose noncreature/nonland card
-  - Register cards: Duress ({B} target opponent reveals hand, you choose noncreature/nonland, they discard)
-  - Test: discard removes card from hand to graveyard
-  - Test: Duress-style targeted discard
-  - Commit: `[W4] Implement discard effects`
+### Phase 4: -1/-1 Counters
 
-- [x] **Mill**
-  - "Mill N" = put top N cards from library into graveyard
-  - Test: mill puts cards from library to graveyard
-  - Test: milling entire library sets up for loss condition
-  - Commit: `[W4] Implement mill mechanic`
+- [x] **Add -1/-1 counter support to Card**
+  - Use existing `card.counters` dict with key "M1M1" (minus-one/minus-one)
+  - Modify `effective_power` property on Card: subtract M1M1 counters
+    - `return base_power + counters.get("P1P1", 0) - counters.get("M1M1", 0) + temp_power_mod`
+  - Modify `effective_toughness` property: subtract M1M1 counters
+    - `return base_toughness + counters.get("P1P1", 0) - counters.get("M1M1", 0) + temp_toughness_mod`
+  - Helper: `add_m1m1_counter(card, count=1)` → `card.counters["M1M1"] = card.counters.get("M1M1", 0) + count`
+  - Test: creature with 1 M1M1 counter has reduced P/T
+  - Test: creature with P1P1 and M1M1 counters: they offset each other
+  - Test: 2/2 creature with 2 M1M1 counters → 0/0 effective toughness
+  - Commit: `[W4] Add -1/-1 counter support to effective P/T calculation`
 
-### Phase 4: Pump and Utility Effects
+- [x] **-1/-1 counters and state-based actions**
+  - Modify `StateBasedActions._handle_lethal_creatures()` in `state_based.py`:
+    - Creature with `effective_toughness <= 0` already handled (toughness ≤ 0 → graveyard)
+    - Verify this works for M1M1 counters: a 2/2 with 2 M1M1 counters should die to SBAs
+    - Note: this should already work since `effective_toughness` includes M1M1, but write the test to confirm
+  - Also: add P1P1 / M1M1 counter annihilation — if a creature has both, remove pairs (SBA rule 704.5r):
+    - If creature has N P1P1 and M M1M1 counters: remove min(N, M) of each
+  - Test: 2/2 with 2 M1M1 counters → dies to SBA (toughness 0)
+  - Test: 2/2 with 3 M1M1 counters → dies to SBA (toughness -1)
+  - Test: creature with 3 P1P1 and 2 M1M1 → annihilate 2 of each, left with 1 P1P1
+  - Commit: `[W4] Handle -1/-1 counters in SBAs with counter annihilation`
 
-- [x] **Temporary pump (+X/+X until end of turn)** (pump_creature implemented; EOT cleanup deferred to W2's temp effects system)
-  - Modify creature's power and toughness temporarily
-  - If W2's temporary effects system exists, use it. Otherwise, implement a basic version.
-  - Fix Giant Growth to be temporary instead of permanent
-  - Register cards: Giant Growth ({G} +3/+3 until EOT), Sure Strike ({1R} +3/+0 and first strike until EOT)
-  - Test: pump effect increases P/T
-  - Test: pump effect wears off at end of turn
-  - Commit: `[W4] Implement temporary pump effects (+X/+X until EOT)`
+- [x] **-1/-1 counter test card — Grim Affliction**
+  - Card: Grim Affliction ({2B}, Instant)
+  - Effect: "Put a -1/-1 counter on target creature."
+  - Register spell effect: add 1 M1M1 counter to target creature
+  - Test: cast on 2/2 → becomes 1/1
+  - Test: cast on 1/1 → becomes 0/0, dies to SBA
+  - Test: cast on creature with P1P1 counter → counters annihilate
+  - Commit: `[W4] Add Grim Affliction (put -1/-1 counter on creature)`
 
-- [ ] **Give keyword until end of turn** (deferred - needs W1/W2 keyword system)
-  - Temporarily grant a keyword to a creature
-  - Register cards: Crash Through ({R} creatures you control gain trample until EOT, draw a card)
-  - Uses temporary effects system
-  - Test: creature gains keyword until end of turn
-  - Test: keyword goes away at cleanup
-  - Commit: `[W4] Implement temporary keyword granting`
+### Phase 5: Final Verification
 
-- [x] **Direct life gain / life loss**
-  - "You gain N life" / "Target player loses N life"
-  - Drain: "Target opponent loses N life, you gain N life"
-  - Register cards: Vampire Spawn ETB ({2B} 2/3, ETB: each opponent loses 2 life, you gain 2 life)
-  - Test: life gain increases player life total
-  - Test: life loss decreases player life total
-  - Test: drain does both
-  - Commit: `[W4] Implement direct life gain/loss effects`
-
-### Phase 5: Counterspells
-
-- [x] **Counter target spell**
-  - When cast, target a spell on the stack. That spell is removed from the stack and put into its owner's graveyard without resolving.
-  - Register cards: Cancel ({1UU} counter target spell), Negate ({1U} counter target noncreature spell)
-  - This requires the stack to be targetable
-  - Test: counter removes spell from stack to graveyard
-  - Test: countered spell does not resolve
-  - Test: Negate can't counter creature spells
-  - Commit: `[W4] Implement counterspell effects`
-
-### Phase 6: Final Verification
-
-- [x] **Run full test suite and ensure everything passes** (70 passed, 6 pre-existing failures unrelated to W4)
+- [x] **Run full test suite and ensure everything passes**
   - `cd python && python -m pytest tests/ -v`
+  - Verify all 171+ existing tests still pass
+  - Verify all new kicker/X/counter tests pass
   - Fix any regressions
   - Commit any fixes: `[W4] Fix test regressions`
 
-- [x] **Update this PLAN.md** - check off all completed tasks
+- [x] **Update this PLAN.md** — check off all completed tasks
 
 - [x] **Notify PM**: Branch is ready for merge
 
 ---
 
 ## Notes
-- You merge LAST (after W1, W2, W3). Your effects integrate with all their work.
-- `game_action_util.py` is your PRIMARY file. You own the effect registry.
-- Coordinate with W3 on token creation - they need Treasure and Food tokens, you build the framework.
-- Coordinate with W2 on temporary effects - they're building the cleanup system, you create temp pump effects.
-- If W2's temp effects system isn't ready, build a minimal version that hooks into cleanup.
-- The counterspell system is complex - if you run out of time, mark it as incomplete and move on. It can be done in Sprint 2.
-- For effects that check Indestructible or keywords, add the check but don't fail if the keyword system isn't merged yet. Use `hasattr` or `getattr` with defaults.
+- You merge LAST (after W1, W2, W3). Resolve conflicts with all previous merges.
+- **Kicker auto-kick for RL**: the simplest approach is to auto-kick when affordable. This keeps the action space at 54 slots. If separate kick/no-kick actions are needed, that's a Sprint 3 enhancement.
+- **X costs auto-maximize for RL**: same rationale — choose maximum X automatically. The RL agent learns when to cast (or not) based on board state.
+- **Counter keys**: use "P1P1" for +1/+1, "M1M1" for -1/-1, "STUN" for stun counters. These are string keys in `card.counters: Dict[str, int]`.
+- Your `mana.py` changes (X parsing) should be backward-compatible — existing cost strings without X should parse identically.
+- Your `card.py` changes (kicker_cost, was_kicked, x_value) are new fields with defaults — should not conflict with W3's `flashback_cost` addition.
+- Your `state_based.py` changes (counter annihilation) are additive to the existing `_handle_lethal_creatures` check.
+- For stun counters in `player.py` `untap_step()`: W1 may also touch `player.py` for life event emission. Your changes are in `untap_step()`, not `gain_life`/`lose_life`, so conflicts should be minimal.
