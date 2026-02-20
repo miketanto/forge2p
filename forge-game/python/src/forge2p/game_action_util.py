@@ -314,6 +314,104 @@ def create_food_token(game: "Game", controller: Player) -> Card:
     return token
 
 
+# ---------------------------------------------------------------------------
+# Named Mechanic Helpers (W2 Sprint 2)
+# ---------------------------------------------------------------------------
+
+def register_landfall_ability(card_name: str, effect_factory: TriggeredEffectFactory) -> None:
+    """Register a Landfall triggered ability for a card.
+
+    Landfall triggers when a land enters the battlefield under the
+    permanent's controller's control.  Uses the existing CARD_MOVED event.
+    """
+    from .card import TemporaryEffect  # avoid top-level circular
+
+    def _landfall_condition(ctx: PermanentContext) -> Callable[[Event], bool]:
+        controller_id = ctx.controller.player_id
+        game = ctx.game
+
+        def check(event: Event) -> bool:
+            if event.type != EventType.CARD_MOVED:
+                return False
+            payload = event.payload
+            if payload.get("to") != "BATTLEFIELD":
+                return False
+            card_id = payload.get("card_id")
+            if card_id is None:
+                return False
+            card = game.find_card(card_id)
+            if card is None:
+                return False
+            if not card.is_land():
+                return False
+            card_controller = card.controller_id or card.owner_id
+            return card_controller == controller_id
+
+        return check
+
+    register_triggered_ability(
+        card_name,
+        TriggeredAbilityTemplate(
+            event_type=EventType.CARD_MOVED,
+            condition_factory=_landfall_condition,
+            effect_factory=effect_factory,
+            description=f"Landfall ({card_name})",
+        ),
+    )
+
+
+def register_prowess_ability(card_name: str) -> None:
+    """Register the Prowess triggered ability for a card.
+
+    Prowess: Whenever you cast a noncreature spell, this creature gets
+    +1/+1 until end of turn.
+    """
+    from .card import TemporaryEffect
+
+    def _prowess_condition(ctx: PermanentContext) -> Callable[[Event], bool]:
+        controller_id = ctx.controller.player_id
+        game = ctx.game
+
+        def check(event: Event) -> bool:
+            if event.type != EventType.CARD_CAST:
+                return False
+            payload = event.payload
+            if payload.get("controller") != controller_id:
+                return False
+            card_id = payload.get("card_id")
+            if card_id is None:
+                return False
+            card = game.find_card(card_id)
+            if card is None:
+                return False
+            return not card.is_creature()
+
+        return check
+
+    def _prowess_effect(ctx: PermanentContext) -> Callable[[Event], None]:
+        permanent = ctx.permanent
+
+        def apply(event: Event) -> None:
+            permanent.temporary_effects.append(TemporaryEffect(power_mod=1, toughness_mod=1))
+
+        return apply
+
+    register_triggered_ability(
+        card_name,
+        TriggeredAbilityTemplate(
+            event_type=EventType.CARD_CAST,
+            condition_factory=_prowess_condition,
+            effect_factory=_prowess_effect,
+            description=f"Prowess ({card_name})",
+        ),
+    )
+
+
+def check_raid(game: "Game", controller: Player) -> bool:
+    """Return True if the controller attacked this turn (Raid condition)."""
+    return game.player_attacked_this_turn(controller.player_id)
+
+
 def _register_default_content() -> None:
     """Populate the registries with the minimal self-play card pool."""
 
@@ -426,6 +524,31 @@ def _register_default_content() -> None:
 
     register_spell_effect("Cancel", cancel)
     register_spell_effect("Negate", negate)
+
+    # --- Named Mechanics Cards (W2) ---
+    from .card import TemporaryEffect
+
+    # Scythe Leopard: Landfall — +1/+1 until end of turn
+    def _scythe_leopard_effect(ctx: PermanentContext) -> Callable[[Event], None]:
+        permanent = ctx.permanent
+
+        def apply(event: Event) -> None:
+            permanent.temporary_effects.append(TemporaryEffect(power_mod=1, toughness_mod=1))
+
+        return apply
+
+    register_landfall_ability("Scythe Leopard", _scythe_leopard_effect)
+
+    # Territorial Scythecat: Landfall — +1/+1 until end of turn
+    def _territorial_scythecat_effect(ctx: PermanentContext) -> Callable[[Event], None]:
+        permanent = ctx.permanent
+
+        def apply(event: Event) -> None:
+            permanent.temporary_effects.append(TemporaryEffect(power_mod=1, toughness_mod=1))
+
+        return apply
+
+    register_landfall_ability("Territorial Scythecat", _territorial_scythecat_effect)
 
 
 _register_default_content()

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from forge2p.card import Card
+from forge2p.card import Card, TemporaryEffect
 from forge2p.game import Game
 from forge2p.phase import PhaseType
 from forge2p.player import Player
@@ -114,3 +114,89 @@ class TestAttackedThisTurn:
         # After cleanup, on the next turn start (UNTAP), flag is reset
         game.advance_phase()  # moves past CLEANUP into next turn's UNTAP
         assert game.player_attacked_this_turn(p1.player_id) is False
+
+
+# ===========================================================================
+# Phase 2: Landfall
+# ===========================================================================
+
+def _place_on_battlefield(game: Game, card: Card, player: Player) -> None:
+    """Put a card directly onto a player's battlefield and register triggers."""
+    card.controller_id = player.player_id
+    battlefield = player.zone(ZoneType.BATTLEFIELD)
+    game.action.change_zone(card, battlefield, cause="test-setup")
+
+
+class TestLandfall:
+    """Tests for the Landfall triggered ability."""
+
+    def test_scythe_leopard_gets_buff_on_land_play(self):
+        """Play a land → Scythe Leopard gets +1/+1 until end of turn."""
+        game = build_game()
+        p1 = game.players[0]
+
+        # Put Scythe Leopard on battlefield
+        leopard = make_creature(800, "Scythe Leopard", p1.player_id, 1, 1, mana_cost="G")
+        _place_on_battlefield(game, leopard, p1)
+        leopard.summoning_sick = False
+
+        assert leopard.power == 1
+        assert leopard.toughness == 1
+
+        # Advance to main phase and play a land
+        advance_to_phase(game, PhaseType.MAIN_PRECOMBAT)
+        forest = make_land(801, "Forest", p1.player_id, "G")
+        p1.zone(ZoneType.HAND).add(forest)
+        game.action.play_land(forest, p1)
+
+        # Leopard should now be 2/2
+        effective_power = leopard.power + sum(e.power_mod for e in leopard.temporary_effects)
+        effective_toughness = leopard.toughness + sum(e.toughness_mod for e in leopard.temporary_effects)
+        assert effective_power == 2
+        assert effective_toughness == 2
+
+    def test_scythe_leopard_bonus_is_temporary(self):
+        """Landfall bonus goes away at end of turn."""
+        game = build_game()
+        p1 = game.players[0]
+
+        leopard = make_creature(800, "Scythe Leopard", p1.player_id, 1, 1, mana_cost="G")
+        _place_on_battlefield(game, leopard, p1)
+        leopard.summoning_sick = False
+
+        advance_to_phase(game, PhaseType.MAIN_PRECOMBAT)
+        forest = make_land(801, "Forest", p1.player_id, "G")
+        p1.zone(ZoneType.HAND).add(forest)
+        game.action.play_land(forest, p1)
+
+        # Verify buff is there
+        assert len(leopard.temporary_effects) == 1
+
+        # Advance to cleanup → temporary effects removed
+        advance_to_phase(game, PhaseType.CLEANUP)
+        assert len(leopard.temporary_effects) == 0
+        assert leopard.power == 1
+        assert leopard.toughness == 1
+
+    def test_opponent_land_does_not_trigger_your_landfall(self):
+        """Opponent playing a land does NOT trigger your Landfall."""
+        game = build_game()
+        p1 = game.players[0]
+        p2 = game.players[1]
+
+        leopard = make_creature(800, "Scythe Leopard", p1.player_id, 1, 1, mana_cost="G")
+        _place_on_battlefield(game, leopard, p1)
+        leopard.summoning_sick = False
+
+        # Simulate opponent playing a land by moving it to their battlefield
+        opp_forest = make_land(802, "Forest", p2.player_id, "G")
+        opp_forest.controller_id = p2.player_id
+        p2.zone(ZoneType.HAND).add(opp_forest)
+        # Advance to main phase — P1 is active
+        advance_to_phase(game, PhaseType.MAIN_PRECOMBAT)
+        # Manually move opponent's land to battlefield (simulating their play)
+        game.action.change_zone(opp_forest, p2.zone(ZoneType.BATTLEFIELD), cause="play-land")
+
+        # Leopard should still be 1/1 — no landfall trigger
+        effective_power = leopard.power + sum(e.power_mod for e in leopard.temporary_effects)
+        assert effective_power == 1
