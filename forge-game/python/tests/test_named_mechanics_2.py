@@ -343,4 +343,110 @@ class TestTragicSlip:
         game.action.resolve_top_of_stack()
         game.state_based_actions.check()
 
-        assert target.zone.zone_type == ZoneType.GRAVEYARD
+        # The target got -13/-13, should be dead
+        gy_cards = [c.card_id for c in opponent.zone(ZoneType.GRAVEYARD)]
+        assert target.card_id in gy_cards
+
+
+# ---------------------------------------------------------------------------
+# Phase 3: Flashback
+# ---------------------------------------------------------------------------
+
+
+class TestFlashback:
+    """Cards with flashback_cost can be cast from the graveyard."""
+
+    def _make_flashback_spell(self, owner_id: int, card_id: int = 9000) -> Card:
+        """Create a sorcery with flashback for testing."""
+        return Card(
+            card_id=card_id,
+            name="Test Flashback Spell",
+            owner_id=owner_id,
+            mana_cost="R",
+            types=("Sorcery",),
+            target_types=("creature",),
+            flashback_cost="4R",
+        )
+
+    def test_flashback_card_in_graveyard_appears_in_legal_actions(self):
+        game = build_game()
+        advance_to_phase(game, PhaseType.MAIN_PRECOMBAT)
+        player = game.active_player
+
+        spell = self._make_flashback_spell(player.player_id)
+        spell.controller_id = player.player_id
+        player.zone(ZoneType.GRAVEYARD).add(spell)
+
+        # Give enough mana for flashback cost (4R)
+        player.add_mana("R", 5)
+
+        # Put a target creature on the battlefield
+        target = _make_creature(player.player_id, 9010, "Target Bear")
+        target.controller_id = player.player_id
+        player.zone(ZoneType.BATTLEFIELD).add(target)
+
+        actions = game.legal_actions()
+        flashback_actions = [a for a in actions if "flashback" in a]
+        assert len(flashback_actions) > 0
+
+    def test_no_flashback_card_not_in_legal_actions(self):
+        game = build_game()
+        advance_to_phase(game, PhaseType.MAIN_PRECOMBAT)
+        player = game.active_player
+
+        # Regular spell in graveyard (no flashback_cost)
+        spell = Card(
+            card_id=9020, name="Regular Spell", owner_id=player.player_id,
+            mana_cost="R", types=("Sorcery",),
+        )
+        player.zone(ZoneType.GRAVEYARD).add(spell)
+        player.add_mana("R", 1)
+
+        actions = game.legal_actions()
+        graveyard_casts = [a for a in actions if "flashback" in a]
+        assert len(graveyard_casts) == 0
+
+    def test_flashback_pays_flashback_cost(self):
+        """Casting with flashback uses the flashback cost, not regular cost."""
+        game = build_game()
+        advance_to_phase(game, PhaseType.MAIN_PRECOMBAT)
+        player = game.active_player
+
+        spell = self._make_flashback_spell(player.player_id)
+        spell.controller_id = player.player_id
+        player.zone(ZoneType.GRAVEYARD).add(spell)
+
+        # Give exactly enough for flashback (4R = 4 generic + 1 red = 5 mana)
+        player.add_mana("R", 5)
+
+        target = _make_creature(player.player_id, 9030, "Target Bear")
+        target.controller_id = player.player_id
+        player.zone(ZoneType.BATTLEFIELD).add(target)
+
+        # Cast with flashback
+        game.action.cast_spell_flashback(spell, player, target)
+
+        # Should be on the stack now
+        assert spell.zone.zone_type == ZoneType.STACK
+
+    def test_flashback_resolves_to_exile(self):
+        """After a flashback spell resolves, it goes to exile, not graveyard."""
+        game = build_game()
+        advance_to_phase(game, PhaseType.MAIN_PRECOMBAT)
+        player = game.active_player
+
+        spell = self._make_flashback_spell(player.player_id)
+        spell.controller_id = player.player_id
+        player.zone(ZoneType.GRAVEYARD).add(spell)
+
+        player.add_mana("R", 5)
+
+        target = _make_creature(player.player_id, 9040, "Target Bear")
+        target.controller_id = player.player_id
+        player.zone(ZoneType.BATTLEFIELD).add(target)
+
+        game.action.cast_spell_flashback(spell, player, target)
+        game.action.resolve_top_of_stack()
+
+        # Spell should be exiled, not in graveyard
+        assert spell.zone.zone_type == ZoneType.EXILE

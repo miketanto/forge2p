@@ -310,6 +310,20 @@ class Game:
             else:
                 actions.append(f"cast:{card.card_id}")
 
+        # Flashback: castable from graveyard
+        graveyard = priority_player.zone(ZoneType.GRAVEYARD)
+        for card in graveyard:
+            if card.flashback_cost is None:
+                continue
+            if not self._can_cast_flashback(card, priority_player, phase):
+                continue
+            targets = self.valid_targets(card, controller_id=priority_player.player_id)
+            if card.target_types:
+                for target in targets:
+                    actions.append(f"flashback:{card.card_id}->{self.format_target(target)}")
+            else:
+                actions.append(f"flashback:{card.card_id}")
+
         for permanent in battlefield:
             context = ActivatedAbilityContext(game=self, source=permanent, controller=priority_player)
             for ability in activated_abilities_for_card(permanent):
@@ -508,6 +522,24 @@ class Game:
         if card.is_type("Instant") or card.has_keyword("FLASH"):
             return True
 
+        if player.player_id != self._active_player_id:
+            return False
+        if phase in {PhaseType.MAIN_PRECOMBAT, PhaseType.MAIN_POSTCOMBAT} and len(self.stack) == 0:
+            return True
+        return False
+
+    def _can_cast_flashback(self, card: Card, player: Player, phase: PhaseType) -> bool:
+        """Check if a card in the graveyard can be cast with flashback."""
+        if card.flashback_cost is None:
+            return False
+        cost = ManaCost.parse(card.flashback_cost)
+        if not player.mana_pool.can_pay(cost):
+            if not can_generate_cost(player, cost):
+                return False
+        # Instants/Flash can be cast anytime
+        if card.is_type("Instant") or card.has_keyword("FLASH"):
+            return True
+        # Sorceries: only during main phases with empty stack by active player
         if player.player_id != self._active_player_id:
             return False
         if phase in {PhaseType.MAIN_PRECOMBAT, PhaseType.MAIN_POSTCOMBAT} and len(self.stack) == 0:
