@@ -460,5 +460,19 @@ def _register_default_content() -> None:
 
     register_enchantment_effect("Werebear", werebear_effect)
 
+    # --- Tragic Slip (W3: Morbid test card) ---
+    from .card import TemporaryEffect
+
+    def tragic_slip(context: SpellContext, target: Optional[object]) -> None:
+        if target is None:
+            raise ValueError("Tragic Slip requires a target")
+        if isinstance(target, Card) and target.is_creature():
+            if has_morbid(context.game):
+                target.temporary_effects.append(TemporaryEffect(power_mod=-13, toughness_mod=-13))
+            else:
+                target.temporary_effects.append(TemporaryEffect(power_mod=-1, toughness_mod=-1))
+
+    register_spell_effect("Tragic Slip", tragic_slip)
+
 
 _register_default_content()

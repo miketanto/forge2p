@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from forge2p.card import Card
+from forge2p.card import Card, TemporaryEffect
 from forge2p.game import Game
 from forge2p.game_action_util import has_morbid, has_threshold
 from forge2p.phase import PhaseType
@@ -247,3 +247,100 @@ class TestMorbid:
 
         game.action.change_zone(creature, player.zone(ZoneType.GRAVEYARD), cause="destroy")
         assert has_morbid(game) is True
+
+
+# ---------------------------------------------------------------------------
+# Phase 2c: Tragic Slip (Morbid test card)
+# ---------------------------------------------------------------------------
+
+
+class TestTragicSlip:
+    """Tragic Slip: -1/-1, or -13/-13 with Morbid."""
+
+    def _setup_game_with_target(self):
+        """Return (game, player, opponent, target_creature)."""
+        game = build_game()
+        advance_to_phase(game, PhaseType.MAIN_PRECOMBAT)
+        player = game.active_player
+        opponent = game.opponents(player.player_id)[0]
+
+        # Put a 3/3 creature on opponent's battlefield
+        target = _make_creature(opponent.player_id, 8200, "Nessian Courser", 3, 3)
+        target.controller_id = opponent.player_id
+        opponent.zone(ZoneType.BATTLEFIELD).add(target)
+
+        # Give player mana to cast Tragic Slip
+        player.add_mana("B", 1)
+
+        return game, player, opponent, target
+
+    def test_without_morbid(self):
+        """Without Morbid, target gets -1/-1 (survives as 2/2)."""
+        game, player, opponent, target = self._setup_game_with_target()
+
+        # Cast Tragic Slip at the target
+        slip = Card(
+            card_id=8210, name="Tragic Slip", owner_id=player.player_id,
+            mana_cost="B", types=("Instant",), target_types=("creature",),
+        )
+        slip.controller_id = player.player_id
+        player.zone(ZoneType.HAND).add(slip)
+
+        game.action.cast_spell(slip, player, target)
+        game.action.resolve_top_of_stack()
+
+        assert target.effective_power == 2
+        assert target.effective_toughness == 2
+
+    def test_with_morbid(self):
+        """With Morbid, target gets -13/-13 (dies via SBA)."""
+        game, player, opponent, target = self._setup_game_with_target()
+
+        # Kill a creature first to enable Morbid
+        fodder = _make_creature(player.player_id, 8220, "Fodder")
+        fodder.controller_id = player.player_id
+        player.zone(ZoneType.BATTLEFIELD).add(fodder)
+        game.action.change_zone(fodder, player.zone(ZoneType.GRAVEYARD), cause="sacrifice")
+        assert has_morbid(game) is True
+
+        # Cast Tragic Slip at the target
+        slip = Card(
+            card_id=8211, name="Tragic Slip", owner_id=player.player_id,
+            mana_cost="B", types=("Instant",), target_types=("creature",),
+        )
+        slip.controller_id = player.player_id
+        player.zone(ZoneType.HAND).add(slip)
+
+        game.action.cast_spell(slip, player, target)
+        game.action.resolve_top_of_stack()
+        game.state_based_actions.check()
+
+        # Target should be in graveyard (killed by -13/-13)
+        assert target.zone.zone_type == ZoneType.GRAVEYARD
+
+    def test_morbid_from_earlier_death(self):
+        """Morbid works even if creature died earlier in the turn."""
+        game, player, opponent, target = self._setup_game_with_target()
+
+        # Kill a creature to set morbid flag
+        fodder = _make_creature(opponent.player_id, 8230, "Victim")
+        fodder.controller_id = opponent.player_id
+        opponent.zone(ZoneType.BATTLEFIELD).add(fodder)
+        game.action.change_zone(fodder, opponent.zone(ZoneType.GRAVEYARD), cause="destroy")
+
+        # Morbid should be active
+        assert has_morbid(game) is True
+
+        # Cast Tragic Slip
+        slip = Card(
+            card_id=8212, name="Tragic Slip", owner_id=player.player_id,
+            mana_cost="B", types=("Instant",), target_types=("creature",),
+        )
+        slip.controller_id = player.player_id
+        player.zone(ZoneType.HAND).add(slip)
+
+        game.action.cast_spell(slip, player, target)
+        game.action.resolve_top_of_stack()
+        game.state_based_actions.check()
+
+        assert target.zone.zone_type == ZoneType.GRAVEYARD
