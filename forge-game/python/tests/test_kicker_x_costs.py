@@ -238,3 +238,59 @@ class TestBurstLightning:
 
         assert bolt.was_kicked is True
         assert target.damage_marked == 4
+
+
+# ===========================================================================
+# Phase 2: X Cost Tests
+# ===========================================================================
+
+
+class TestManaCostXParsing:
+    """Test ManaCost.parse() with X in cost strings."""
+
+    def test_parse_xr(self):
+        """'XR' → x_count=1, colored R=1, generic=0."""
+        cost = ManaCost.parse("XR")
+        assert cost.x_count == 1
+        assert cost.colored == {"R": 1}
+        assert cost.generic == 0
+
+    def test_parse_xxr(self):
+        """'XXR' → x_count=2, colored R=1, generic=0."""
+        cost = ManaCost.parse("XXR")
+        assert cost.x_count == 2
+        assert cost.colored == {"R": 1}
+        assert cost.generic == 0
+
+    def test_parse_just_x(self):
+        """'X' → x_count=1, no colored, generic=0."""
+        cost = ManaCost.parse("X")
+        assert cost.x_count == 1
+        assert cost.colored == {}
+        assert cost.generic == 0
+
+    def test_parse_2xg(self):
+        """'2XG' → x_count=1, colored G=1, generic=2."""
+        cost = ManaCost.parse("2XG")
+        assert cost.x_count == 1
+        assert cost.colored == {"G": 1}
+        assert cost.generic == 2
+
+    def test_parse_no_x_backward_compat(self):
+        """'3WU' → x_count=0, existing behavior."""
+        cost = ManaCost.parse("3WU")
+        assert cost.x_count == 0
+        assert cost.colored == {"W": 1, "U": 1}
+        assert cost.generic == 3
+
+    def test_parse_empty_string(self):
+        """Empty string → x_count=0."""
+        cost = ManaCost.parse("")
+        assert cost.x_count == 0
+
+    def test_parse_xrg(self):
+        """'XRG' → x_count=1, colored R=1 G=1."""
+        cost = ManaCost.parse("XRG")
+        assert cost.x_count == 1
+        assert cost.colored == {"R": 1, "G": 1}
+        assert cost.generic == 0
