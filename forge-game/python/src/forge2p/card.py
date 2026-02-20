@@ -178,15 +178,17 @@ class Card:
     def effective_power(self) -> int:
         base = self.power or 0
         bonus = self.counters.get("P1P1", 0)
+        penalty = self.counters.get("M1M1", 0)
         temp = sum(e.power_mod for e in self.temporary_effects)
-        return max(0, base + bonus + temp)
+        return max(0, base + bonus - penalty + temp)
 
     @property
     def effective_toughness(self) -> int:
         base = self.toughness or 0
         bonus = self.counters.get("P1P1", 0)
+        penalty = self.counters.get("M1M1", 0)
         temp = sum(e.toughness_mod for e in self.temporary_effects)
-        return max(0, base + bonus + temp)
+        return max(0, base + bonus - penalty + temp)
 
     def cleanup_temporary_effects(self) -> None:
         self.temporary_effects.clear()

@@ -570,3 +570,46 @@ class TestFrostBreath:
         # Next untap step: finally untaps
         game.players[1].untap_step()
         assert target.tapped is False
+
+
+# ===========================================================================
+# Phase 4: -1/-1 Counter Tests
+# ===========================================================================
+
+
+class TestMinusOneCounters:
+    """Test -1/-1 counters on effective P/T calculation."""
+
+    def test_m1m1_reduces_power_toughness(self):
+        """Creature with 1 M1M1 counter has reduced P/T."""
+        creature = Card(card_id=800, name="Bear", owner_id=1, power=2, toughness=2,
+                        types=("CREATURE",))
+        creature.add_counters("M1M1", 1)
+        assert creature.effective_power == 1
+        assert creature.effective_toughness == 1
+
+    def test_m1m1_and_p1p1_offset(self):
+        """Creature with P1P1 and M1M1 counters: they offset in effective stats."""
+        creature = Card(card_id=800, name="Bear", owner_id=1, power=2, toughness=2,
+                        types=("CREATURE",))
+        creature.add_counters("P1P1", 2)
+        creature.add_counters("M1M1", 1)
+        # 2 + 2(P1P1) - 1(M1M1) = 3
+        assert creature.effective_power == 3
+        assert creature.effective_toughness == 3
+
+    def test_m1m1_brings_to_zero(self):
+        """2/2 creature with 2 M1M1 counters → 0/0 effective stats."""
+        creature = Card(card_id=800, name="Bear", owner_id=1, power=2, toughness=2,
+                        types=("CREATURE",))
+        creature.add_counters("M1M1", 2)
+        assert creature.effective_power == 0
+        assert creature.effective_toughness == 0
+
+    def test_m1m1_clamped_at_zero(self):
+        """Effective stats don't go negative (clamped at 0)."""
+        creature = Card(card_id=800, name="Bear", owner_id=1, power=2, toughness=2,
+                        types=("CREATURE",))
+        creature.add_counters("M1M1", 5)
+        assert creature.effective_power == 0
+        assert creature.effective_toughness == 0
