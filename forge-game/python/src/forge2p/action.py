@@ -276,17 +276,23 @@ class GameAction:
                 pass
 
     def _detach_auras(self, card: Card) -> None:
-        """When a permanent leaves the battlefield, detach and destroy its auras."""
+        """When a permanent leaves the battlefield, handle its attachments.
+
+        Auras go to graveyard. Equipment stays on battlefield unattached.
+        """
         for attachment_id in list(card.attachments):
             attachment = self._game.find_card(attachment_id)
-            if attachment is not None and attachment.is_aura():
-                attachment.attached_to = None
+            if attachment is None:
+                continue
+            attachment.attached_to = None
+            if attachment.is_aura():
                 owner = self._game.player(attachment.owner_id)
                 graveyard = owner.zone(ZoneType.GRAVEYARD)
                 if attachment.zone is not None and attachment.zone.zone_type == ZoneType.BATTLEFIELD:
                     self.change_zone(attachment, graveyard, cause="aura-detach")
+            # Equipment stays on battlefield - just unattach (already done above)
         card.attachments.clear()
-        # If this card itself is an aura, clean up attachment refs
+        # If this card itself is an attachment, clean up refs on its host
         if card.attached_to is not None:
             host = self._game.find_card(card.attached_to)
             if host is not None and card.card_id in host.attachments:
