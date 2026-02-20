@@ -160,11 +160,55 @@ class GameAction:
             raise ValueError("Spell does not accept a target")
 
         cost = ManaCost.parse(card.mana_cost)
-        if not controller.pay_cost(cost):
-            if not self._auto_pay_cost(controller, cost):
-                raise ValueError(f"Player {controller.player_id} cannot pay cost {cost} for {card.name}")
+
+        # X costs: auto-maximize X value based on available mana
+        card.x_value = 0
+        if cost.x_count > 0:
+            # Calculate available mana (pool + untapped lands)
+            available = controller.mana_pool.total_mana()
+            battlefield = controller.zone(ZoneType.BATTLEFIELD)
+            for perm in battlefield:
+                if perm.produces_mana() and not perm.tapped:
+                    available += len(perm.mana_production or "")
+            # Subtract non-X portion of cost
+            non_x_cost = cost.generic + sum(cost.colored.values())
+            remaining = max(0, available - non_x_cost)
+            card.x_value = remaining // cost.x_count
+            # Build effective cost with X resolved
+            cost = ManaCost(
+                generic=cost.generic + card.x_value * cost.x_count,
+                colored=dict(cost.colored),
+            )
+
+        # Kicker: auto-kick if player can afford base + kicker
+        card.was_kicked = False
+        if card.kicker_cost:
+            kicker = ManaCost.parse(card.kicker_cost)
+            combined = ManaCost(
+                generic=cost.generic + kicker.generic,
+                colored={},
+            )
+            for sym in set(list(cost.colored.keys()) + list(kicker.colored.keys())):
+                combined.colored[sym] = cost.colored.get(sym, 0) + kicker.colored.get(sym, 0)
+
+            # Try to pay combined cost (base + kicker)
+            if controller.pay_cost(combined):
+                card.was_kicked = True
+            elif self._auto_pay_cost(controller, combined) and controller.pay_cost(combined):
+                card.was_kicked = True
+            else:
+                # Fall back to base cost only
+                if not controller.pay_cost(cost):
+                    if not self._auto_pay_cost(controller, cost):
+                        raise ValueError(f"Player {controller.player_id} cannot pay cost {cost} for {card.name}")
+                    if not controller.pay_cost(cost):
+                        raise ValueError(f"Player {controller.player_id} cannot pay cost {cost} for {card.name}")
+        else:
             if not controller.pay_cost(cost):
-                raise ValueError(f"Player {controller.player_id} cannot pay cost {cost} for {card.name}")
+                if not self._auto_pay_cost(controller, cost):
+                    raise ValueError(f"Player {controller.player_id} cannot pay cost {cost} for {card.name}")
+                if not controller.pay_cost(cost):
+                    raise ValueError(f"Player {controller.player_id} cannot pay cost {cost} for {card.name}")
 
         card.controller_id = controller.player_id
         self.change_zone(card, self._game.stack_zone, cause="cast")

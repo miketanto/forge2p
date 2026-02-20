@@ -40,14 +40,14 @@ Your job: implement Kicker (optional additional cost), X costs (variable mana), 
 
 ### Phase 1: Kicker
 
-- [ ] **Add `kicker_cost` field to Card**
+- [x] **Add `kicker_cost` field to Card**
   - Add `kicker_cost: Optional[str] = None` to Card dataclass in `card.py`
   - Add `was_kicked: bool = False` to Card (reset when card changes zones or is cast)
   - The `kicker_cost` is a mana cost string like "2" or "1R" that can optionally be paid during casting
   - No test needed for just the field — test with casting in next task
   - Commit: `[W4] Add kicker_cost and was_kicked fields to Card`
 
-- [ ] **Implement kicker cost payment during casting**
+- [x] **Implement kicker cost payment during casting**
   - Modify `cast_spell()` in `action.py`:
     - After regular cost is determined, check if card has `kicker_cost`
     - If kicker is available and player has enough mana for base + kicker: pay both and set `card.was_kicked = True`
@@ -60,7 +60,7 @@ Your job: implement Kicker (optional additional cost), X costs (variable mana), 
   - Test: card without kicker → `was_kicked` stays False
   - Commit: `[W4] Implement kicker cost payment during casting`
 
-- [ ] **Kicker test card — Goblin Bushwhacker**
+- [x] **Kicker test card — Goblin Bushwhacker**
   - Card: Goblin Bushwhacker ({R}, 1/1 Creature — Goblin Warrior, kicker_cost="R")
   - Has HASTE keyword
   - ETB effect: "When Goblin Bushwhacker enters the battlefield, if it was kicked, creatures you control get +1/+0 and gain haste until end of turn."
@@ -70,7 +70,7 @@ Your job: implement Kicker (optional additional cost), X costs (variable mana), 
   - Test: pump wears off at end of turn
   - Commit: `[W4] Add Goblin Bushwhacker (kicker → pump team)`
 
-- [ ] **Second Kicker test card — Burst Lightning**
+- [x] **Second Kicker test card — Burst Lightning**
   - Card: Burst Lightning ({R}, Instant, kicker_cost="4")
   - Effect: "Burst Lightning deals 2 damage to any target. If this spell was kicked, it deals 4 damage instead."
   - Register spell effect: check `source.was_kicked`, deal 2 or 4 damage
@@ -80,7 +80,7 @@ Your job: implement Kicker (optional additional cost), X costs (variable mana), 
 
 ### Phase 2: X Costs
 
-- [ ] **Modify ManaCost.parse to handle X**
+- [x] **Modify ManaCost.parse to handle X**
   - Update `ManaCost.parse(cost_str)` in `mana.py` to recognize "X" in cost strings
   - Add `x_count: int = 0` to `ManaCost` dataclass (number of X's in the cost — usually 1, sometimes 2 for "XX")
   - Parsing rules:
@@ -94,7 +94,7 @@ Your job: implement Kicker (optional additional cost), X costs (variable mana), 
   - Test: parse "3WU" → x_count=0 (no X, existing behavior unchanged)
   - Commit: `[W4] Add X cost parsing to ManaCost`
 
-- [ ] **Implement X value selection during casting**
+- [x] **Implement X value selection during casting**
   - Add `x_value: int = 0` to Card (or to a casting context on Game)
   - Modify `cast_spell()` in `action.py`:
     - If card's mana cost has `x_count > 0`:
@@ -109,7 +109,7 @@ Your job: implement Kicker (optional additional cost), X costs (variable mana), 
   - Test: card with "XXR" cost, player has 5 mana → X=2 (4 generic split as 2+2, plus R)
   - Commit: `[W4] Implement X value selection during casting`
 
-- [ ] **X cost test card — Fireball**
+- [x] **X cost test card — Fireball**
   - Card: Fireball ({XR}, Sorcery)
   - Effect: "Fireball deals X damage to any target."
   - Register spell effect: deal `source.x_value` damage to target
@@ -118,7 +118,7 @@ Your job: implement Kicker (optional additional cost), X costs (variable mana), 
   - Test: cast with X=5, target is a player → player loses 5 life
   - Commit: `[W4] Add Fireball (X damage spell)`
 
-- [ ] **Second X cost test card — Hydra**
+- [x] **Second X cost test card — Hydra**
   - Card: Apocalypse Hydra ({XRG}, Creature — Hydra Beast, base 0/0)
   - Effect: "Apocalypse Hydra enters the battlefield with X +1/+1 counters on it."
   - Register as ETB effect: add X P1P1 counters
@@ -128,7 +128,7 @@ Your job: implement Kicker (optional additional cost), X costs (variable mana), 
 
 ### Phase 3: Stun Counters
 
-- [ ] **Implement stun counters in untap step**
+- [x] **Implement stun counters in untap step**
   - Stun counter mechanic: if a permanent has a stun counter, when it would untap, instead remove a stun counter (it stays tapped)
   - Modify `untap_step()` in `player.py`:
     - For each tapped permanent on battlefield:
@@ -142,7 +142,7 @@ Your job: implement Kicker (optional additional cost), X costs (variable mana), 
   - Test: stun counter on a tapped land prevents untap
   - Commit: `[W4] Implement stun counters (prevent untap, remove instead)`
 
-- [ ] **Stun counter test card — Frost Breath effect**
+- [x] **Stun counter test card — Frost Breath effect**
   - Register a spell effect that taps a creature and puts a stun counter on it:
   - Card: Frost Breath ({2U}, Instant)
   - Effect: "Tap up to two target creatures. Those creatures don't untap during their controller's next untap step."
@@ -154,7 +154,7 @@ Your job: implement Kicker (optional additional cost), X costs (variable mana), 
 
 ### Phase 4: -1/-1 Counters
 
-- [ ] **Add -1/-1 counter support to Card**
+- [x] **Add -1/-1 counter support to Card**
   - Use existing `card.counters` dict with key "M1M1" (minus-one/minus-one)
   - Modify `effective_power` property on Card: subtract M1M1 counters
     - `return base_power + counters.get("P1P1", 0) - counters.get("M1M1", 0) + temp_power_mod`
@@ -166,7 +166,7 @@ Your job: implement Kicker (optional additional cost), X costs (variable mana), 
   - Test: 2/2 creature with 2 M1M1 counters → 0/0 effective toughness
   - Commit: `[W4] Add -1/-1 counter support to effective P/T calculation`
 
-- [ ] **-1/-1 counters and state-based actions**
+- [x] **-1/-1 counters and state-based actions**
   - Modify `StateBasedActions._handle_lethal_creatures()` in `state_based.py`:
     - Creature with `effective_toughness <= 0` already handled (toughness ≤ 0 → graveyard)
     - Verify this works for M1M1 counters: a 2/2 with 2 M1M1 counters should die to SBAs
@@ -178,7 +178,7 @@ Your job: implement Kicker (optional additional cost), X costs (variable mana), 
   - Test: creature with 3 P1P1 and 2 M1M1 → annihilate 2 of each, left with 1 P1P1
   - Commit: `[W4] Handle -1/-1 counters in SBAs with counter annihilation`
 
-- [ ] **-1/-1 counter test card — Grim Affliction**
+- [x] **-1/-1 counter test card — Grim Affliction**
   - Card: Grim Affliction ({2B}, Instant)
   - Effect: "Put a -1/-1 counter on target creature."
   - Register spell effect: add 1 M1M1 counter to target creature
@@ -189,16 +189,16 @@ Your job: implement Kicker (optional additional cost), X costs (variable mana), 
 
 ### Phase 5: Final Verification
 
-- [ ] **Run full test suite and ensure everything passes**
+- [x] **Run full test suite and ensure everything passes**
   - `cd python && python -m pytest tests/ -v`
   - Verify all 171+ existing tests still pass
   - Verify all new kicker/X/counter tests pass
   - Fix any regressions
   - Commit any fixes: `[W4] Fix test regressions`
 
-- [ ] **Update this PLAN.md** — check off all completed tasks
+- [x] **Update this PLAN.md** — check off all completed tasks
 
-- [ ] **Notify PM**: Branch is ready for merge
+- [x] **Notify PM**: Branch is ready for merge
 
 ---
 

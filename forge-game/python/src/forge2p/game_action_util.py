@@ -782,5 +782,64 @@ def _register_default_content() -> None:
 
     register_spell_effect("Think Twice", think_twice)
 
+    # --- Kicker cards (W4 Sprint 2) ---
+
+    def goblin_bushwhacker_etb(context: PermanentContext) -> None:
+        """If kicked, all creatures you control get +1/+0 and haste until EOT."""
+        if not context.permanent.was_kicked:
+            return
+        battlefield = context.controller.zone(ZoneType.BATTLEFIELD)
+        for card in battlefield:
+            if card.is_creature():
+                card.temporary_effects.append(
+                    TemporaryEffect(power_mod=1, keywords_granted={"HASTE"})
+                )
+
+    register_enter_the_battlefield_effect("Goblin Bushwhacker", goblin_bushwhacker_etb)
+
+    def burst_lightning(context: SpellContext, target: Optional[object]) -> None:
+        """Deals 2 damage (4 if kicked) to any target."""
+        if target is None:
+            raise ValueError("Burst Lightning requires a target")
+        damage = 4 if context.source.was_kicked else 2
+        deal_damage(target, damage)
+
+    register_spell_effect("Burst Lightning", burst_lightning)
+
+    def fireball(context: SpellContext, target: Optional[object]) -> None:
+        """Deal X damage to any target."""
+        if target is None:
+            raise ValueError("Fireball requires a target")
+        deal_damage(target, context.source.x_value)
+
+    register_spell_effect("Fireball", fireball)
+
+    def apocalypse_hydra_etb(context: PermanentContext) -> None:
+        """Enters the battlefield with X +1/+1 counters."""
+        x = context.permanent.x_value
+        if x > 0:
+            context.permanent.add_counters("P1P1", x)
+
+    register_enter_the_battlefield_effect("Apocalypse Hydra", apocalypse_hydra_etb)
+
+    def frost_breath(context: SpellContext, target: Optional[object]) -> None:
+        """Tap target creature and put a stun counter on it."""
+        if target is None:
+            raise ValueError("Frost Breath requires a target")
+        if isinstance(target, Card) and target.is_creature():
+            target.tap()
+            target.add_counters("STUN", 1)
+
+    register_spell_effect("Frost Breath", frost_breath)
+
+    def grim_affliction(context: SpellContext, target: Optional[object]) -> None:
+        """Put a -1/-1 counter on target creature."""
+        if target is None:
+            raise ValueError("Grim Affliction requires a target")
+        if isinstance(target, Card) and target.is_creature():
+            target.add_counters("M1M1", 1)
+
+    register_spell_effect("Grim Affliction", grim_affliction)
+
 
 _register_default_content()

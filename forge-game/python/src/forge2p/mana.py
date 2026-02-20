@@ -15,6 +15,7 @@ class ManaCost:
 
     generic: int
     colored: Dict[str, int]
+    x_count: int = 0
 
     @classmethod
     def parse(cls, cost: str | None) -> "ManaCost":
@@ -22,6 +23,7 @@ class ManaCost:
             return cls(0, {})
         generic = 0
         colored: Dict[str, int] = {}
+        x_count = 0
         buffer = ""
         for char in cost.upper():
             if char.isdigit():
@@ -30,13 +32,15 @@ class ManaCost:
             if buffer:
                 generic += int(buffer)
                 buffer = ""
-            if char in COLOR_SYMBOLS:
+            if char == "X":
+                x_count += 1
+            elif char in COLOR_SYMBOLS:
                 colored[char] = colored.get(char, 0) + 1
             else:
                 generic += 1
         if buffer:
             generic += int(buffer)
-        return cls(generic, colored)
+        return cls(generic, colored, x_count)
 
     def __str__(self) -> str:
         parts: list[str] = []

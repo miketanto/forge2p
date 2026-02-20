@@ -19,16 +19,29 @@ class StateBasedActions:
     game: "Game"
 
     def check(self) -> None:
+        self._annihilate_counters()
         self._handle_lethal_creatures()
         self._handle_token_cleanup()
         self._handle_player_state()
+
+    def _annihilate_counters(self) -> None:
+        """Rule 704.5r: remove matching pairs of +1/+1 and -1/-1 counters."""
+        for player in self.game.players:
+            battlefield = player.zone(ZoneType.BATTLEFIELD)
+            for permanent in battlefield:
+                p1p1 = permanent.counters.get("P1P1", 0)
+                m1m1 = permanent.counters.get("M1M1", 0)
+                if p1p1 > 0 and m1m1 > 0:
+                    remove = min(p1p1, m1m1)
+                    permanent.remove_counters("P1P1", remove)
+                    permanent.remove_counters("M1M1", remove)
 
     def _handle_lethal_creatures(self) -> None:
         to_graveyard: List[Card] = []
         for player in self.game.players:
             battlefield = player.zone(ZoneType.BATTLEFIELD)
             for permanent in list(battlefield):
-                if permanent.is_creature() and (permanent.toughness or 0) <= 0:
+                if permanent.is_creature() and permanent.effective_toughness <= 0:
                     # Zero toughness kills even indestructible creatures
                     to_graveyard.append(permanent)
                 elif permanent.lethal_damage_received() and not permanent.has_keyword("INDESTRUCTIBLE"):

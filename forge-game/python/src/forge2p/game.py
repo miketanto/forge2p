@@ -561,6 +561,9 @@ class Game:
         if card.is_land():
             return False
         cost = ManaCost.parse(card.mana_cost)
+        # For X costs, check only the non-X portion (X=0 is legal)
+        if cost.x_count > 0:
+            cost = ManaCost(generic=cost.generic, colored=dict(cost.colored))
         pool = mana_pool if mana_pool is not None else player.mana_pool
         if not pool.can_pay(cost):
             if not can_generate_cost(player, cost):
