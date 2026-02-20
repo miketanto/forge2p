@@ -427,5 +427,21 @@ def _register_default_content() -> None:
     register_spell_effect("Cancel", cancel)
     register_spell_effect("Negate", negate)
 
+    # --- Kicker cards (W4 Sprint 2) ---
+    from .card import TemporaryEffect
+
+    def goblin_bushwhacker_etb(context: PermanentContext) -> None:
+        """If kicked, all creatures you control get +1/+0 and haste until EOT."""
+        if not context.permanent.was_kicked:
+            return
+        battlefield = context.controller.zone(ZoneType.BATTLEFIELD)
+        for card in battlefield:
+            if card.is_creature():
+                card.temporary_effects.append(
+                    TemporaryEffect(power_mod=1, keywords_granted={"HASTE"})
+                )
+
+    register_enter_the_battlefield_effect("Goblin Bushwhacker", goblin_bushwhacker_etb)
+
 
 _register_default_content()

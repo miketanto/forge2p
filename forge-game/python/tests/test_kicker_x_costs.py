@@ -132,3 +132,69 @@ class TestKickerCostPayment:
 
         game.action.cast_spell(card, game.players[0], target=target)
         assert card.was_kicked is False  # Can't afford kicker
+
+
+class TestGoblinBushwhacker:
+    """Test Goblin Bushwhacker: {R} 1/1, Haste, kicker R → pump team."""
+
+    def _make_bushwhacker(self, game: Game) -> Card:
+        return add_card_to_hand(game, 0,
+                                name="Goblin Bushwhacker",
+                                mana_cost="R",
+                                types=("CREATURE",),
+                                subtypes=("Goblin", "Warrior"),
+                                power=1, toughness=1,
+                                kicker_cost="R",
+                                keywords={"HASTE"})
+
+    def test_cast_without_kicker_no_pump(self):
+        """Bushwhacker without kicker: no pump effect."""
+        game = setup_game_with_mana(p1_mana={"R": 1})
+        bush = self._make_bushwhacker(game)
+        # Add another creature to check it doesn't get pumped
+        ally = Card(card_id=801, name="Bear", owner_id=1, power=2, toughness=2,
+                    types=("CREATURE",), controller_id=1)
+        game.players[0].zone(ZoneType.BATTLEFIELD).add(ally)
+
+        game.action.cast_spell(bush, game.players[0])
+        # Resolve the spell from the stack
+        game.action.resolve_top_of_stack()
+
+        assert bush.was_kicked is False
+        assert ally.effective_power == 2  # No pump
+        assert not ally.has_keyword("HASTE")
+
+    def test_cast_with_kicker_pumps_team(self):
+        """Bushwhacker with kicker: all creatures get +1/+0 and haste."""
+        game = setup_game_with_mana(p1_mana={"R": 2})
+        bush = self._make_bushwhacker(game)
+        ally = Card(card_id=801, name="Bear", owner_id=1, power=2, toughness=2,
+                    types=("CREATURE",), controller_id=1)
+        game.players[0].zone(ZoneType.BATTLEFIELD).add(ally)
+
+        game.action.cast_spell(bush, game.players[0])
+        game.action.resolve_top_of_stack()
+
+        assert bush.was_kicked is True
+        assert ally.effective_power == 3  # 2 + 1 from pump
+        assert ally.effective_toughness == 2  # toughness unchanged
+        assert ally.has_keyword("HASTE")
+        # Bushwhacker itself should also be pumped
+        assert bush.effective_power == 2  # 1 + 1
+
+    def test_kicker_pump_wears_off_at_eot(self):
+        """Pump effect from kicked Bushwhacker wears off at end of turn cleanup."""
+        game = setup_game_with_mana(p1_mana={"R": 2})
+        bush = self._make_bushwhacker(game)
+        ally = Card(card_id=801, name="Bear", owner_id=1, power=2, toughness=2,
+                    types=("CREATURE",), controller_id=1)
+        game.players[0].zone(ZoneType.BATTLEFIELD).add(ally)
+
+        game.action.cast_spell(bush, game.players[0])
+        game.action.resolve_top_of_stack()
+        assert ally.effective_power == 3  # pumped
+
+        # Simulate end-of-turn cleanup
+        ally.cleanup_temporary_effects()
+        assert ally.effective_power == 2  # pump worn off
+        assert not ally.has_keyword("HASTE")  # granted keyword gone
