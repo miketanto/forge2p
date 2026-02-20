@@ -613,3 +613,71 @@ class TestMinusOneCounters:
         creature.add_counters("M1M1", 5)
         assert creature.effective_power == 0
         assert creature.effective_toughness == 0
+
+
+class TestMinusOneCountersSBA:
+    """Test -1/-1 counters interacting with state-based actions."""
+
+    def test_m1m1_kills_creature_via_sba(self):
+        """2/2 with 2 M1M1 counters → 0/0 toughness → dies to SBA."""
+        game = build_game()
+        player = game.players[0]
+        creature = Card(card_id=800, name="Bear", owner_id=1, power=2, toughness=2,
+                        types=("CREATURE",), controller_id=1)
+        player.zone(ZoneType.BATTLEFIELD).add(creature)
+        creature.add_counters("M1M1", 2)
+
+        game.state_based_actions.check()
+
+        # Creature should be in graveyard
+        assert creature.zone is not None
+        assert creature.zone.zone_type == ZoneType.GRAVEYARD
+
+    def test_m1m1_excess_kills_creature(self):
+        """2/2 with 3 M1M1 counters → effective toughness -1 (clamped 0) → dies."""
+        game = build_game()
+        player = game.players[0]
+        creature = Card(card_id=800, name="Bear", owner_id=1, power=2, toughness=2,
+                        types=("CREATURE",), controller_id=1)
+        player.zone(ZoneType.BATTLEFIELD).add(creature)
+        creature.add_counters("M1M1", 3)
+
+        game.state_based_actions.check()
+
+        assert creature.zone is not None
+        assert creature.zone.zone_type == ZoneType.GRAVEYARD
+
+    def test_counter_annihilation(self):
+        """Creature with 3 P1P1 and 2 M1M1 → annihilate 2 of each, left with 1 P1P1."""
+        game = build_game()
+        player = game.players[0]
+        creature = Card(card_id=800, name="Bear", owner_id=1, power=2, toughness=2,
+                        types=("CREATURE",), controller_id=1)
+        player.zone(ZoneType.BATTLEFIELD).add(creature)
+        creature.add_counters("P1P1", 3)
+        creature.add_counters("M1M1", 2)
+
+        game.state_based_actions.check()
+
+        # Counter annihilation: min(3,2)=2 removed from each → 1 P1P1, 0 M1M1
+        assert creature.counters.get("P1P1", 0) == 1
+        assert creature.counters.get("M1M1", 0) == 0
+        # Creature survives (2 + 1 P1P1 = 3/3)
+        assert creature.zone.zone_type == ZoneType.BATTLEFIELD
+
+    def test_counter_annihilation_equal(self):
+        """Equal P1P1 and M1M1 counters: all annihilated."""
+        game = build_game()
+        player = game.players[0]
+        creature = Card(card_id=800, name="Bear", owner_id=1, power=2, toughness=2,
+                        types=("CREATURE",), controller_id=1)
+        player.zone(ZoneType.BATTLEFIELD).add(creature)
+        creature.add_counters("P1P1", 2)
+        creature.add_counters("M1M1", 2)
+
+        game.state_based_actions.check()
+
+        assert creature.counters.get("P1P1", 0) == 0
+        assert creature.counters.get("M1M1", 0) == 0
+        # Creature still alive (base 2/2)
+        assert creature.zone.zone_type == ZoneType.BATTLEFIELD
