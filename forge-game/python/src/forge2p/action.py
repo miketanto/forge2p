@@ -16,6 +16,7 @@ from .game_action_util import (
     build_triggered_abilities,
     deal_damage,
     get_activated_ability,
+    get_enchantment_effect,
 )
 from .mana import ManaCost
 from .player import Player
@@ -45,6 +46,7 @@ class GameAction:
         self.combat_state = combat_state
         self._pending_targets: Dict[int, object] = {}
         self._permanent_triggers: Dict[int, List[Trigger]] = {}
+        self._permanent_static_effects: Dict[int, object] = {}
 
     # ------------------------------------------------------------------
     # Zone Changes
@@ -53,6 +55,8 @@ class GameAction:
         previous_zone = card.zone
         if previous_zone is not None and previous_zone.zone_type == ZoneType.BATTLEFIELD:
             self._unregister_permanent_triggers(card.card_id)
+            self._unregister_permanent_static_effect(card.card_id)
+            self._detach_auras(card)
         card.move_to(destination)
         event = Event(
             EventType.CARD_MOVED,
@@ -77,6 +81,8 @@ class GameAction:
                 triggers = build_triggered_abilities(context)
                 if triggers:
                     self._register_permanent_triggers(card.card_id, triggers)
+                if card.is_enchantment() or card.is_artifact():
+                    self._register_permanent_static_effect(card, controller)
         return card
 
     def draw_cards(self, player: Player, count: int = 1) -> List[Card]:
@@ -182,6 +188,18 @@ class GameAction:
         if card.is_creature():
             destination = controller.zone(ZoneType.BATTLEFIELD)
             card.summoning_sick = True
+            if card.is_type("HASTE"):
+                card.summoning_sick = False
+            self.change_zone(card, destination, cause="resolve-permanent")
+        elif card.is_enchantment() or card.is_artifact():
+            destination = controller.zone(ZoneType.BATTLEFIELD)
+            card.summoning_sick = False
+            # Handle Aura attachment
+            if card.is_aura():
+                target = self._pending_targets.pop(card.card_id, None)
+                if target is not None and isinstance(target, Card):
+                    card.attached_to = target.card_id
+                    target.attachments.append(card.card_id)
             self.change_zone(card, destination, cause="resolve-permanent")
         elif card.is_enchantment() or card.is_artifact():
             destination = controller.zone(ZoneType.BATTLEFIELD)
@@ -248,6 +266,51 @@ class GameAction:
         triggers = self._permanent_triggers.pop(card_id, [])
         for trigger in triggers:
             self.trigger_handler.unregister(trigger)
+
+    def _register_permanent_static_effect(self, card: Card, controller: Player) -> None:
+        from .static_effects import BoundStaticEffect
+        effect_fn = get_enchantment_effect(card.name)
+        if effect_fn is None:
+            return
+        game = self._game
+        bound = BoundStaticEffect(
+            apply_fn=lambda: effect_fn(game, card, controller),
+            description=f"{card.name} continuous effect",
+        )
+        self._permanent_static_effects[card.card_id] = bound
+        game.static_effects.add(bound)
+
+    def _unregister_permanent_static_effect(self, card_id: int) -> None:
+        effect = self._permanent_static_effects.pop(card_id, None)
+        if effect is not None:
+            try:
+                self._game.static_effects.remove(effect)
+            except ValueError:
+                pass
+
+    def _detach_auras(self, card: Card) -> None:
+        """When a permanent leaves the battlefield, handle its attachments.
+
+        Auras go to graveyard. Equipment stays on battlefield unattached.
+        """
+        for attachment_id in list(card.attachments):
+            attachment = self._game.find_card(attachment_id)
+            if attachment is None:
+                continue
+            attachment.attached_to = None
+            if attachment.is_aura():
+                owner = self._game.player(attachment.owner_id)
+                graveyard = owner.zone(ZoneType.GRAVEYARD)
+                if attachment.zone is not None and attachment.zone.zone_type == ZoneType.BATTLEFIELD:
+                    self.change_zone(attachment, graveyard, cause="aura-detach")
+            # Equipment stays on battlefield - just unattach (already done above)
+        card.attachments.clear()
+        # If this card itself is an attachment, clean up refs on its host
+        if card.attached_to is not None:
+            host = self._game.find_card(card.attached_to)
+            if host is not None and card.card_id in host.attachments:
+                host.attachments.remove(card.card_id)
+            card.attached_to = None
 
     # ------------------------------------------------------------------
     # Combat Support

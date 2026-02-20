@@ -42,6 +42,8 @@ class Card:
     keywords: Set[str] = field(default_factory=set)
     enters_tapped: bool = False
     temporary_effects: List[TemporaryEffect] = field(default_factory=list)
+    attached_to: Optional[int] = None
+    attachments: List[int] = field(default_factory=list)
 
     def has_keyword(self, kw: str) -> bool:
         upper = kw.upper()
@@ -57,6 +59,9 @@ class Card:
 
     def remove_keyword(self, kw: str) -> None:
         self.keywords.discard(kw.upper())
+
+    def is_aura(self) -> bool:
+        return self.is_enchantment() and "AURA" in (s.upper() for s in self.subtypes)
 
     def export_public_view(self) -> dict[str, object]:
         """Serialize public card information for observations."""
@@ -123,6 +128,7 @@ class Card:
 
     def is_wall(self) -> bool:
         return self.is_type("WALL")
+
 
     def can_attack(self) -> bool:
         sick = self.summoning_sick and not self.has_keyword("HASTE")
