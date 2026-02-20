@@ -162,6 +162,13 @@ class GameAction:
         self.trigger_handler.dispatch(
             Event(EventType.CARD_CAST, {"card_id": card.card_id, "controller": controller.player_id})
         )
+        # Sprint 2 — W1: NONCREATURE_CAST event
+        if not card.is_creature():
+            self.trigger_handler.dispatch(Event(
+                EventType.NONCREATURE_CAST,
+                {"card_id": card.card_id, "card_name": card.name,
+                 "controller_id": controller.player_id, "card_types": list(card.types)},
+            ))
         self._game._register_action(controller.player_id)
 
     def play_land(self, card: Card, controller: Player) -> None:
@@ -176,6 +183,11 @@ class GameAction:
         self.change_zone(card, controller.zone(ZoneType.BATTLEFIELD), cause="play-land")
         card.summoning_sick = False
         self._game.register_land_play()
+        # Sprint 2 — W1: LAND_PLAYED event
+        self.trigger_handler.dispatch(Event(
+            EventType.LAND_PLAYED,
+            {"card_id": card.card_id, "card_name": card.name, "controller_id": controller.player_id},
+        ))
         self._game._register_action(controller.player_id)
         self._game.state_based_actions.check()
 

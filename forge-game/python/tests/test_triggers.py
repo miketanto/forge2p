@@ -194,3 +194,89 @@ class TestCreatureDiesEvent:
         gy = p1.zone(ZoneType.GRAVEYARD)
         game.action.change_zone(enchantment, gy, cause="destroy")
         assert len(captured) == 0
+
+
+class TestLandPlayedEvent:
+    """LAND_PLAYED fires when a land is played."""
+
+    def test_land_played_fires(self):
+        game = build_game()
+        advance_to_phase(game, PhaseType.MAIN_PRECOMBAT)
+        captured = capture_events(game, EventType.LAND_PLAYED)
+        p1 = game.players[0]
+        land = Card(card_id=9020, name="Forest", owner_id=p1.player_id,
+                    types=["LAND"], mana_production="G")
+        hand = p1.zone(ZoneType.HAND)
+        hand.add(land)
+        game.action.play_land(land, p1)
+        assert len(captured) == 1
+        assert captured[0].payload["card_id"] == 9020
+        assert captured[0].payload["card_name"] == "Forest"
+        assert captured[0].payload["controller_id"] == p1.player_id
+
+    def test_land_played_not_for_creatures(self):
+        """Casting a creature should NOT emit LAND_PLAYED."""
+        game = build_game()
+        advance_to_phase(game, PhaseType.MAIN_PRECOMBAT)
+        captured = capture_events(game, EventType.LAND_PLAYED)
+        p1 = game.players[0]
+        creature = Card(card_id=9021, name="Bear", owner_id=p1.player_id,
+                        types=["CREATURE"], power=2, toughness=2, mana_cost="1G")
+        hand = p1.zone(ZoneType.HAND)
+        hand.add(creature)
+        # Give player mana to cast
+        p1.add_mana("G", 1)
+        p1.add_mana("W", 1)  # for generic
+        game.action.cast_spell(creature, p1)
+        assert len(captured) == 0
+
+
+class TestNoncreatureCastEvent:
+    """NONCREATURE_CAST fires for non-creature spells."""
+
+    def test_noncreature_cast_fires_for_sorcery(self):
+        game = build_game()
+        advance_to_phase(game, PhaseType.MAIN_PRECOMBAT)
+        captured = capture_events(game, EventType.NONCREATURE_CAST)
+        p1 = game.players[0]
+        spell = Card(card_id=9030, name="Divination", owner_id=p1.player_id,
+                     types=["SORCERY"], mana_cost="2U")
+        hand = p1.zone(ZoneType.HAND)
+        hand.add(spell)
+        p1.add_mana("U", 1)
+        p1.add_mana("W", 2)  # for generic
+        game.action.cast_spell(spell, p1)
+        assert len(captured) == 1
+        assert captured[0].payload["card_id"] == 9030
+        assert captured[0].payload["card_name"] == "Divination"
+        assert captured[0].payload["controller_id"] == p1.player_id
+        assert "SORCERY" in captured[0].payload["card_types"]
+
+    def test_noncreature_cast_fires_for_enchantment(self):
+        game = build_game()
+        advance_to_phase(game, PhaseType.MAIN_PRECOMBAT)
+        captured = capture_events(game, EventType.NONCREATURE_CAST)
+        p1 = game.players[0]
+        ench = Card(card_id=9031, name="Test Enchantment", owner_id=p1.player_id,
+                    types=["ENCHANTMENT"], mana_cost="W")
+        hand = p1.zone(ZoneType.HAND)
+        hand.add(ench)
+        p1.add_mana("W", 1)
+        game.action.cast_spell(ench, p1)
+        assert len(captured) == 1
+        assert "ENCHANTMENT" in captured[0].payload["card_types"]
+
+    def test_noncreature_cast_not_for_creature(self):
+        """Casting a creature should NOT fire NONCREATURE_CAST."""
+        game = build_game()
+        advance_to_phase(game, PhaseType.MAIN_PRECOMBAT)
+        captured = capture_events(game, EventType.NONCREATURE_CAST)
+        p1 = game.players[0]
+        creature = Card(card_id=9032, name="Bear", owner_id=p1.player_id,
+                        types=["CREATURE"], power=2, toughness=2, mana_cost="1G")
+        hand = p1.zone(ZoneType.HAND)
+        hand.add(creature)
+        p1.add_mana("G", 1)
+        p1.add_mana("W", 1)
+        game.action.cast_spell(creature, p1)
+        assert len(captured) == 0
