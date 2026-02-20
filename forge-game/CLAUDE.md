@@ -180,6 +180,7 @@ When starting a new Claude Code session in a worktree, the user will say **"you 
 5. **Follow TDD:** Write test first, implement, verify, commit with `[W{N}]` prefix
 6. **Check off tasks** in your PLAN.md as you complete them
 7. **Run tests before every commit:** `cd python && python -m pytest tests/ -v`
+8. **Save tokens:** Run `/compact` after each commit. Only read files you need for the current task. See WORKFLOW.md "Context Management" section.
 
 ### Worktree Locations
 | Worker | Directory | Branch |

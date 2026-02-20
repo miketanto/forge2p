@@ -219,6 +219,16 @@ def get_enchantment_effect(card_name: str) -> Optional[EnchantmentEffectFn]:
     return _ENCHANTMENT_EFFECTS.get(card_name.lower())
 
 
+def has_threshold(player: Player) -> bool:
+    """Return True if the player has Threshold (7+ cards in graveyard)."""
+    return len(player.zone(ZoneType.GRAVEYARD)) >= 7
+
+
+def has_morbid(game: "Game") -> bool:
+    """Return True if Morbid is active (a creature died this turn)."""
+    return game.creature_died_this_turn
+
+
 def deal_damage(
     target: object,
     amount: int,
@@ -719,6 +729,58 @@ def _register_default_content() -> None:
             token.keywords.add("FLYING")
 
     register_enter_the_battlefield_effect("Wingmate Roc", _wingmate_roc_etb)
+
+    # --- Werebear (W3: Threshold test card) ---
+
+    def werebear_tap_mana(ctx: ActivatedAbilityContext, target: Optional[object]) -> None:
+        ctx.controller.add_mana("G", 1)
+
+    register_activated_ability("Werebear", ActivatedAbilityTemplate(
+        key="tap_mana",
+        effect=werebear_tap_mana,
+        cost_tap=True,
+        is_mana_ability=True,
+        description="{T}: Add {G}.",
+    ))
+
+    def werebear_effect(game: "Game", card: Card, controller: Player) -> None:
+        if has_threshold(controller):
+            card.power = 4
+            card.toughness = 4
+        else:
+            card.power = 1
+            card.toughness = 1
+
+    register_enchantment_effect("Werebear", werebear_effect)
+
+    # --- Tragic Slip (W3: Morbid test card) ---
+
+    def tragic_slip(context: SpellContext, target: Optional[object]) -> None:
+        if target is None:
+            raise ValueError("Tragic Slip requires a target")
+        if isinstance(target, Card) and target.is_creature():
+            if has_morbid(context.game):
+                target.temporary_effects.append(TemporaryEffect(power_mod=-13, toughness_mod=-13))
+            else:
+                target.temporary_effects.append(TemporaryEffect(power_mod=-1, toughness_mod=-1))
+
+    register_spell_effect("Tragic Slip", tragic_slip)
+
+    # --- Firebolt (W3: Flashback sorcery — deal 2 damage) ---
+
+    def firebolt(context: SpellContext, target: Optional[object]) -> None:
+        if target is None:
+            raise ValueError("Firebolt requires a target")
+        deal_damage(target, 2)
+
+    register_spell_effect("Firebolt", firebolt)
+
+    # --- Think Twice (W3: Flashback instant — draw a card) ---
+
+    def think_twice(context: SpellContext, target: Optional[object]) -> None:
+        context.game.action.draw_cards(context.controller, 1)
+
+    register_spell_effect("Think Twice", think_twice)
 
 
 _register_default_content()

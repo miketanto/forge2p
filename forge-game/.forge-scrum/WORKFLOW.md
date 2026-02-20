@@ -35,22 +35,22 @@ bash .forge-scrum/setup-worktrees.sh
 2. When a worker completes their plan, review and merge to master:
    ```bash
    cd ~/forge/forge-game
-   git merge --no-ff w1/sprint-1/combat-keywords
+   git merge --no-ff w1/sprint-2/event-triggers
    ```
 3. Run full test suite after each merge
 4. Update SPRINT.md to mark workstreams complete
 5. If merge conflicts arise, coordinate with affected workers
-6. After all Sprint 1 workers merge, create new worktree branches for Sprint 2
+6. After all Sprint 2 workers merge, create new worktree branches for Sprint 3
 
 ### Branch Naming
 ```
 w{N}/sprint-{S}/{feature-slug}
 ```
 Examples:
-- `w1/sprint-1/combat-keywords`
-- `w2/sprint-1/noncombat-keywords`
-- `w3/sprint-1/enchantments-artifacts`
-- `w4/sprint-1/effects-tokens`
+- `w1/sprint-2/event-triggers`
+- `w2/sprint-2/named-mechanics-1`
+- `w3/sprint-2/named-mechanics-2`
+- `w4/sprint-2/kicker-x-costs`
 
 ### Commit Message Format
 ```
@@ -61,32 +61,56 @@ Optional longer explanation.
 
 ### Test Conventions
 - Each worker creates their own test file(s) to minimize merge conflicts
-- Worker 1: `tests/test_keywords_combat.py`
-- Worker 2: `tests/test_keywords_noncombat.py`
-- Worker 3: `tests/test_enchantments.py`, `tests/test_artifacts.py`
-- Worker 4: `tests/test_effects.py`, `tests/test_tokens.py`
+- Worker 1: `tests/test_triggers.py`
+- Worker 2: `tests/test_named_mechanics_1.py`
+- Worker 3: `tests/test_named_mechanics_2.py`
+- Worker 4: `tests/test_kicker_x_costs.py`
 - After merge, PM runs ALL tests to catch integration issues
 
-### File Ownership (minimize conflicts)
+### File Ownership — Sprint 2 (minimize conflicts)
 
 | File | Primary Owner | May Touch |
 |------|--------------|-----------|
-| `combat.py` | W1 | W2 (lifelink damage) |
-| `card.py` | W1 (adds keywords field) | All (read-only after W1 sets up) |
-| `game.py` | W2 (timing rules) | W3 (casting new types) |
-| `action.py` | W2 (targeting) | W3 (equip action) |
-| `state_based.py` | W2 (indestructible) | W1 (deathtouch) |
-| `game_action_util.py` | W4 (effects) | W3 (enchantment effects) |
-| `zone.py` | W3 (aura detach) | W4 (token cleanup) |
-| `trigger.py` | W4 (expand system) | - |
-| `events.py` | W4 (expand events) | - |
-| `static_effects.py` | W3 (continuous effects) | - |
+| `events.py` | W1 (expand EventType) | — |
+| `trigger.py` | W1 (enhancements) | — |
+| `action.py` | W1 (emit events in zone changes, combat, damage) | W3 (cast from graveyard), W4 (kicker cost payment) |
+| `player.py` | W1 (emit life events) | W4 (stun counters in untap_step) |
+| `game.py` | W1 (emit new events) | W3 (flashback casting check in _can_cast_card), W4 (X cost in _can_cast_card) |
+| `game_action_util.py` | W2 (Prowess/Landfall/Raid templates) | W1 (trigger test cards), W3 (flashback/Threshold/Morbid), W4 (kicker/X cost card effects) |
+| `card.py` | W4 (-1/-1 counters, kicker_cost, x_value) | W3 (flashback_cost field) |
+| `mana.py` | W4 (X cost parsing) | — |
+| `state_based.py` | W4 (-1/-1 counter check, counter annihilation) | — |
+| `static_effects.py` | W3 (Threshold continuous effects) | — |
 
 ### Conflict Resolution Rules
 1. If two workers need to modify the same file, coordinate via PM
 2. The "Primary Owner" makes structural changes; others add to existing structures
-3. W1 MUST merge first in Sprint 1 (sets up keywords field that others depend on)
+3. W1 MUST merge first in Sprint 2 (sets up expanded events that others depend on)
 4. Merge order: W1 -> W2 -> W3 -> W4 (each builds on previous)
+5. W2/W3 can develop in parallel using existing CARD_MOVED/CARD_CAST events
+
+### Context Management (Reduce Token Usage)
+
+Workers run in long sessions. Follow these rules to keep context lean and avoid wasting tokens:
+
+1. **One task at a time** — Focus on a single PLAN.md task. Don't read ahead or explore unrelated code.
+2. **`/compact` after each commit** — After committing a completed task, run `/compact` before starting the next one. This clears accumulated context from the previous task.
+3. **Re-read files from disk** — After `/compact`, re-read any files you need from disk. Don't rely on stale context from before the compact.
+4. **Only read what you need** — Use targeted `Grep`/`Glob` searches instead of reading entire files. Only read your Primary Files and Test Files unless a specific task requires others.
+5. **Keep commits atomic** — One task = one commit. Don't batch multiple tasks into a single commit.
+6. **Don't read CLAUDE.md repeatedly** — Read it once during onboarding. It's already loaded as project context.
+7. **Skip the Java reference** — Don't explore `src/main/java/` unless your task specifically says to consult the Java implementation.
+
+**Typical task cycle:**
+```
+1. Read the next unchecked task in PLAN.md
+2. Read only the files needed for that task
+3. Write test → implement → verify
+4. Commit with [WN] prefix
+5. Check off task in PLAN.md
+6. Run /compact
+7. Repeat from step 1
+```
 
 ### Definition of Done
 - [ ] All new code has tests that pass

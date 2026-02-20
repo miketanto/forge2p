@@ -1,9 +1,9 @@
-# Worker 2 (W2) - Sprint 1: Non-Combat Keywords + Game Rules
+# Worker 2 (W2) - Sprint 2: Landfall + Prowess + Raid
 
-**Branch:** `w2/sprint-1/noncombat-keywords`
+**Branch:** `w2/sprint-2/named-mechanics-1`
 **Worktree:** `~/forge/forge-game-w2/`
-**Primary Files:** `game.py`, `action.py`, `state_based.py`
-**Test Files:** `tests/test_keywords_noncombat.py`
+**Primary Files:** `game_action_util.py`, `game.py`
+**Test Files:** `tests/test_named_mechanics_1.py`
 
 ## Onboarding
 
@@ -11,124 +11,139 @@ When user says "you are W2":
 1. Read this file to know your tasks
 2. Read `CLAUDE.md` for project context
 3. Read `.forge-scrum/WORKFLOW.md` for git conventions
-4. Check your branch: should be on `w2/sprint-1/noncombat-keywords`
+4. Check your branch: should be on `w2/sprint-2/named-mechanics-1`
 5. Start working on the next unchecked task below
 6. Use TDD: write test first, then implement, then verify
 7. Commit with prefix `[W2]` after each completed task
 8. Run `cd python && python -m pytest tests/ -v` before each commit
+9. **Run `/compact` after each commit** to clear context before starting next task (see WORKFLOW.md "Context Management")
 
-**IMPORTANT:** W1 is adding a `keywords: Set[str]` field to Card. You should use the same pattern:
-- `card.has_keyword("HASTE")`, `card.has_keyword("FLASH")`, etc.
-- If W1 hasn't merged yet, add the keywords field yourself (it will merge cleanly since it's the same addition)
-- Or create your own temporary helper until merge
+**IMPORTANT:** W1 is expanding the event system with new EventTypes (LAND_PLAYED, NONCREATURE_CAST, ATTACK_DECLARED, etc.). You can develop in parallel by using the existing `CARD_MOVED` and `CARD_CAST` events with condition predicates. After W1 merges, you can optionally simplify your conditions to use the new fine-grained events, but it's not required — the existing events carry enough payload info.
+
+---
+
+## Context
+
+Sprint 1 gave us:
+- `TriggeredAbilityTemplate` with `event_type`, `condition_factory`, `effect_factory` — used for permanent-scoped triggers
+- `TemporaryEffect` on Card with `power_mod`, `toughness_mod`, `keywords_granted` — expires at cleanup
+- `EventType.CARD_MOVED` fires on zone changes with payload: `card_id`, `from`, `to`, `cause`
+- `EventType.CARD_CAST` fires on spell casting with payload: `card_id`, `card_name`, `controller_id`
+
+Your job: implement Landfall, Prowess, and Raid as named mechanics using the triggered ability framework and temporary effects system.
 
 ---
 
 ## Tasks
 
-### Phase 1: Casting Timing Keywords
+### Phase 1: Attacked-This-Turn Flag
 
-- [x] **Haste (full implementation)**
-  - Currently haste is partially hacked in spell resolution. Refactor to use the keywords system.
-  - A creature with HASTE keyword is not affected by summoning sickness
-  - Modify summoning sickness check: if `card.has_keyword("HASTE")`, can attack/activate immediately
-  - Remove any existing haste hacks in spell resolution
-  - Test: creature with Haste can attack the turn it enters
-  - Test: creature without Haste cannot attack the turn it enters
-  - Test: creature with Haste can use tap abilities the turn it enters
-  - Commit: `[W2] Implement Haste keyword properly`
+- [x] **Add `attacked_this_turn` tracking to Game**
+  - Add `attacked_this_turn: Dict[int, bool]` to `Game` (keyed by player_id), initialized to `{p.id: False for p in players}`
+  - In `declare_attackers()` (in `action.py`): when a player declares at least one attacker, set `game.attacked_this_turn[active_player.id] = True`
+  - At end of turn (in `game.py` `advance_phase()` at CLEANUP or TURN_CHANGED): reset all entries to `False`
+  - Expose helper: `game.player_attacked_this_turn(player_id) -> bool`
+  - Test: initially False for both players
+  - Test: after declaring attackers, True for active player
+  - Test: resets to False at end of turn
+  - Test: does not affect the other player's flag
+  - Commit: `[W2] Add attacked-this-turn tracking to Game`
 
-- [x] **Flash**
-  - A permanent with FLASH can be cast any time you could cast an instant
-  - Modify casting validation in `game.py` or `action.py`: if card has FLASH keyword, it bypasses sorcery-speed restriction
-  - This applies to creatures, enchantments, artifacts - any permanent type
-  - Test: creature with Flash can be cast during opponent's turn
-  - Test: creature with Flash can be cast during combat
-  - Test: creature without Flash can only be cast at sorcery speed
-  - Commit: `[W2] Implement Flash (cast permanents at instant speed)`
+### Phase 2: Landfall
 
-### Phase 2: Protection Keywords
+- [x] **Implement Landfall triggered ability**
+  - Landfall = "Whenever a land enters the battlefield under your control, [effect]"
+  - Implementation approach:
+    - Listen to `CARD_MOVED` event (or `LAND_PLAYED` if W1 has merged)
+    - Condition: card moved to BATTLEFIELD AND card is a land AND controller matches the permanent's controller
+    - The condition should check: `event.payload.get("to") == "BATTLEFIELD"` and that the moved card is a land belonging to the trigger's controller
+  - Create a `register_landfall_ability(card_name, effect_factory)` helper in `game_action_util.py` that wraps the boilerplate
+  - Test card: **Scythe Leopard** ({G}, 1/1 Creature — Cat)
+    - Landfall: "Whenever a land enters the battlefield under your control, Scythe Leopard gets +1/+1 until end of turn."
+    - Effect: add `TemporaryEffect(power_mod=1, toughness_mod=1)` to Scythe Leopard
+  - Test: play a land → Scythe Leopard gets +1/+1 (becomes 2/2)
+  - Test: play two lands (if allowed) → Scythe Leopard gets +2/+2 (stacks)
+  - Test: at end of turn, bonus goes away (back to 1/1)
+  - Test: opponent playing a land does NOT trigger your Landfall
+  - Commit: `[W2] Implement Landfall mechanic with Scythe Leopard`
 
-- [x] **Hexproof**
-  - A permanent with HEXPROOF cannot be the target of spells or abilities controlled by opponents
-  - Modify targeting validation in `action.py` or `game.py`: when generating valid targets, exclude opponent's permanents with HEXPROOF
-  - The controller CAN still target their own hexproof permanent
-  - Test: opponent cannot target creature with Hexproof
-  - Test: controller CAN target their own creature with Hexproof
-  - Test: hexproof does NOT prevent non-targeted effects (board wipes)
-  - Commit: `[W2] Implement Hexproof (can't be targeted by opponents)`
+- [x] **Second Landfall test card — Territorial Scythecat**
+  - Card: Territorial Scythecat ({1G}, 2/2 Creature — Cat)
+  - Landfall: "Whenever a land enters the battlefield under your control, Territorial Scythecat gets +1/+1 until end of turn."
+  - Same pattern as Scythe Leopard but different base stats
+  - Test: play a land → becomes 3/3
+  - Test: bonus is temporary
+  - Commit: `[W2] Add Territorial Scythecat (Landfall +1/+1)`
 
-- [x] **Ward N**
-  - When a permanent with WARD is targeted by a spell or ability an opponent controls, counter that spell unless they pay N additional mana
-  - This is a triggered ability on being targeted
-  - For now, implement as: when opponent targets a ward creature, the spell is automatically countered (simplified - no mana payment option in current UI)
-  - OR implement with a choice if the action system supports it
-  - Test: opponent targets creature with Ward, spell is countered (if they can't pay)
-  - Test: own spells targeting own Ward creature are NOT affected
-  - Commit: `[W2] Implement Ward (counter opponent's targeting unless pay)`
+### Phase 3: Prowess
 
-- [x] **Indestructible**
-  - A permanent with INDESTRUCTIBLE cannot be destroyed by "destroy" effects or by lethal damage
-  - Modify `state_based.py`: when checking lethal damage, skip creatures with INDESTRUCTIBLE
-  - Modify destroy effects: skip permanents with INDESTRUCTIBLE
-  - Indestructible creatures CAN still be exiled, bounced, sacrificed, or get -X/-X to 0 toughness
-  - Test: indestructible creature survives lethal damage
-  - Test: indestructible creature survives "destroy" effects
-  - Test: indestructible creature dies to -X/-X reducing toughness to 0
-  - Test: indestructible creature can still be exiled
-  - Commit: `[W2] Implement Indestructible`
+- [x] **Implement Prowess triggered ability**
+  - Prowess = "Whenever you cast a noncreature spell, this creature gets +1/+1 until end of turn."
+  - Implementation approach:
+    - Listen to `CARD_CAST` event (or `NONCREATURE_CAST` if W1 has merged)
+    - Condition: the cast card is NOT a creature AND the caster is the Prowess creature's controller
+    - To check "not a creature": look up the card by `event.payload["card_id"]` and check `not card.is_creature()`
+  - Create a `register_prowess_ability(card_name)` helper in `game_action_util.py` that wraps the boilerplate (Prowess always does +1/+1 until EOT)
+  - Effect: add `TemporaryEffect(power_mod=1, toughness_mod=1)` to the Prowess creature
+  - Test card: **Monastery Swiftspear** ({R}, 1/2 Creature — Human Monk, keywords: HASTE)
+    - Has Prowess
+  - Test: cast an instant → Monastery Swiftspear gets +1/+1 (becomes 2/3)
+  - Test: cast two noncreature spells in one turn → gets +2/+2 (stacks, becomes 3/4)
+  - Test: cast a creature spell → NO Prowess trigger
+  - Test: opponent casts a noncreature spell → NO Prowess trigger
+  - Test: at end of turn, Prowess bonuses go away
+  - Commit: `[W2] Implement Prowess mechanic with Monastery Swiftspear`
 
-### Phase 3: Damage Keywords
+- [x] **Second Prowess test card — Stormchaser Drake**
+  - Card: Stormchaser Drake ({1U}, 1/3 Creature — Drake, keywords: FLYING)
+  - Prowess (same implementation pattern)
+  - Test: cast a noncreature spell → becomes 2/4
+  - Test: bonus is temporary
+  - This verifies Prowess works correctly on a second card with different base stats
+  - Commit: `[W2] Add Stormchaser Drake (Prowess + Flying)`
 
-- [x] **Lifelink**
-  - When a creature with LIFELINK deals damage, its controller gains that much life
-  - Modify combat damage resolution: after damage is dealt, if source has LIFELINK, gain life
-  - This applies to ALL damage (combat and non-combat, e.g., activated abilities)
-  - Test: lifelink creature deals 3 combat damage, controller gains 3 life
-  - Test: lifelink creature blocked and deals damage, controller gains life
-  - Test: multiple lifelink creatures attacking, controller gains correct total
-  - Commit: `[W2] Implement Lifelink (gain life equal to damage dealt)`
+### Phase 4: Raid
 
-### Phase 4: Enter-Tapped Mechanic
+- [x] **Implement Raid conditional mechanic**
+  - Raid = "If you attacked this turn, [enhanced effect]" — an ability word for spells/ETBs
+  - Implementation: Raid is NOT a triggered ability. It's a conditional check on spell effects or ETB effects.
+  - Pattern: in the spell effect or ETB handler, check `game.player_attacked_this_turn(controller.id)`
+  - If True: apply enhanced effect. If False: apply base effect (or no effect).
+  - Create a helper: `check_raid(game, controller) -> bool` in `game_action_util.py`
+  - Test card: **Mardu Hordechief** ({2W}, 2/3 Creature — Human Warrior)
+    - ETB: "Raid — When Mardu Hordechief enters the battlefield, if you attacked this turn, create a 1/1 white Warrior creature token."
+    - Register as ETB effect that checks Raid condition
+  - Test: play Mardu Hordechief after attacking → creates a 1/1 Warrior token
+  - Test: play Mardu Hordechief without attacking → no token created
+  - Commit: `[W2] Implement Raid mechanic with Mardu Hordechief`
 
-- [x] **Enters-tapped**
-  - Some permanents enter the battlefield tapped (e.g., Gruul Guildgate)
-  - Add `enters_tapped: bool = False` to Card or handle via ETB effect
-  - When a card with this flag enters the battlefield, it's immediately tapped
-  - Test: land with enters_tapped enters battlefield tapped
-  - Test: creature with enters_tapped enters battlefield tapped (and has summoning sickness)
-  - Test: normal card enters battlefield untapped
-  - Commit: `[W2] Implement enters-tapped mechanic`
+- [x] **Second Raid test card — Raid spell effect**
+  - Card: **Wingmate Roc** ({3WW}, 3/4 Creature — Bird, keywords: FLYING)
+    - ETB: "Raid — When Wingmate Roc enters the battlefield, if you attacked this turn, create a 3/4 white Bird creature token with flying."
+  - Test: play after attacking → creates 3/4 flying Bird token
+  - Test: play without attacking → no token
+  - This tests Raid with a different effect (larger token with keyword)
+  - Commit: `[W2] Add Wingmate Roc (Raid → create 3/4 flyer token)`
 
-### Phase 5: Temporary Effects Cleanup
-
-- [x] **End-of-turn effect removal**
-  - Many effects last "until end of turn" (e.g., +3/+3 from Giant Growth should be temporary)
-  - Add a system for tracking temporary effects with expiry
-  - Add `temporary_effects: List[TemporaryEffect]` to Card or Game
-  - At CLEANUP phase, remove all "until end of turn" effects
-  - Implement `TemporaryEffect` dataclass: `power_mod`, `toughness_mod`, `keywords_granted`, `expires_at_cleanup`
-  - Test: temporary +3/+3 goes away at end of turn
-  - Test: temporary keyword grant (e.g., flying) goes away at end of turn
-  - Test: permanent effects (counters) do NOT go away
-  - Commit: `[W2] Implement temporary effects with end-of-turn cleanup`
-
-### Phase 6: Final Verification
+### Phase 5: Final Verification
 
 - [x] **Run full test suite and ensure everything passes**
   - `cd python && python -m pytest tests/ -v`
+  - Verify all 171+ existing tests still pass
+  - Verify all new named mechanic tests pass
   - Fix any regressions
   - Commit any fixes: `[W2] Fix test regressions`
 
-- [x] **Update this PLAN.md** - check off all completed tasks
+- [x] **Update this PLAN.md** — check off all completed tasks
 
 - [x] **Notify PM**: Branch is ready for merge
 
 ---
 
 ## Notes
-- You merge SECOND (after W1). Resolve any conflicts with W1's keywords changes.
-- Your targeting restriction work (Hexproof, Ward) sets the foundation for W3's Aura targeting.
-- Do NOT modify `combat.py` unless absolutely necessary for Lifelink - coordinate with W1.
-- The temporary effects system is critical for Sprint 2 (Prowess gives +1/+1 until EOT).
-- Giant Growth is currently a PERMANENT +3/+3 in the codebase - your temp effects system should fix this.
+- You merge SECOND (after W1). Resolve any conflicts with W1's event system changes.
+- **Parallel dev strategy**: Use `CARD_MOVED`/`CARD_CAST` events with condition predicates. These carry enough payload (`card_id`, `from`, `to`, `cause`, `controller_id`) to implement Landfall and Prowess conditions. After W1 merges, you can optionally switch to `LAND_PLAYED`/`NONCREATURE_CAST` but it's not required.
+- The `TemporaryEffect` system from Sprint 1 already handles cleanup at end of turn — just append effects to `card.temporary_effects`.
+- For Raid, you need `attacked_this_turn` on Game. Add it in Phase 1 — this is a small change to `game.py` and `action.py` that shouldn't conflict with W1.
+- The `register_landfall_ability` and `register_prowess_ability` helpers reduce boilerplate. W2 owns `game_action_util.py` for this sprint — keep your additions in a clearly marked section.
+- For token creation in Raid cards, use the existing `create_token()` from `game_action_util.py` (added in Sprint 1 by W4).

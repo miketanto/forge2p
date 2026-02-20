@@ -1,42 +1,32 @@
 # Sprint Board
 
-## Current Sprint: Sprint 1 - Core Mechanics
+## Current Sprint: Sprint 2 - Triggers + Named Mechanics
 
-**Goal:** Implement core keyword abilities, new card types, and effects library in parallel.
-**Merge Order:** W1 -> W2 -> W3 -> W4 (W1 sets up shared keywords infrastructure)
+**Goal:** Expand the event/trigger infrastructure and add named mechanics (Landfall, Prowess, Flashback, Kicker, etc.) needed for MTG Foundations card scripting in Sprint 3.
+**Merge Order:** W1 -> W2 -> W3 -> W4 (W1 builds expanded event system that W2/W3 depend on)
 
 | Worker | Workstream | Branch | Status | Notes |
 |--------|-----------|--------|--------|-------|
-| W1 | Combat Keywords | `w1/sprint-1/combat-keywords` | MERGED | Keywords infra + Flying/Reach/Menace/Defender/First Strike/Double Strike/Trample/Deathtouch/Vigilance |
-| W2 | Non-Combat Keywords | `w2/sprint-1/noncombat-keywords-dev` | MERGED | Haste/Flash/Hexproof/Ward/Indestructible/Lifelink/Enters-Tapped/Temporary Effects |
-| W3 | Enchantments + Artifacts | `w3/sprint-1/enchantments-artifacts` | MERGED | Enchantments/Auras/Artifacts/Equipment/Treasure/Food tokens |
-| W4 | Effects + Tokens | `w4/sprint-1/effects-tokens` | MERGED | Token framework/Destroy/Exile/Bounce/Sacrifice/Fight/Counterspells/Draw/Scry/Mill/Pump/Life effects |
+| W1 | Event System + Core Triggers | `w1/sprint-2/event-triggers` | READY | 10 new EventTypes, emit at correct points, Soul Warden/Blood Artist/Firebrand Archer trigger cards |
+| W2 | Landfall + Prowess + Raid | `w2/sprint-2/named-mechanics-1` | READY | attacked-this-turn flag, Landfall/Prowess/Raid mechanics with test cards |
+| W3 | Threshold + Morbid + Flashback | `w3/sprint-2/named-mechanics-2` | READY | Threshold/Morbid conditions, creature-died tracking, Flashback + AlternateCost framework |
+| W4 | Kicker + X Costs + Counters | `w4/sprint-2/kicker-x-costs` | READY | Kicker/X costs in mana system, stun counters, -1/-1 counters |
 
 ### Dependencies
 ```
-W1 (keywords field on Card) ──merge──> W2, W3, W4 can merge after
-W2 (targeting restrictions)  ──merge──> W3 (aura targeting)
-No other hard dependencies during development (only at merge time)
+W1 (expanded events) ──merge──> W2, W3 can simplify conditions after
+W2/W3 can develop in parallel using existing CARD_MOVED/CARD_CAST events
+W4 is mostly independent (mana/counter changes)
+Merge order: W1 → W2 → W3 → W4
 ```
 
 ### Merge Checklist
-- [x] W1 merged to master (full test suite passes)
-- [x] W2 merged to master (full test suite passes)
-- [x] W3 merged to master (full test suite passes)
-- [x] W4 merged to master (full test suite passes)
-- [x] Integration tests pass across all merged features (165 passed, 6 pre-existing failures)
-- [ ] Sprint 2 branches created from updated master
-
----
-
-## Sprint 2: Triggers + Named Mechanics (UPCOMING)
-
-| Worker | Workstream | Branch | Status |
-|--------|-----------|--------|--------|
-| W1 | Event System + Triggers | `w1/sprint-2/triggers` | BLOCKED (Sprint 1) |
-| W2 | Landfall + Prowess + Raid | `w2/sprint-2/named-mechanics-1` | BLOCKED (Sprint 1) |
-| W3 | Threshold + Morbid + Flashback | `w3/sprint-2/named-mechanics-2` | BLOCKED (Sprint 1) |
-| W4 | Kicker + X Costs + Cleanup | `w4/sprint-2/named-mechanics-3` | BLOCKED (Sprint 1) |
+- [ ] W1 merged to master (full test suite passes)
+- [ ] W2 merged to master (full test suite passes)
+- [ ] W3 merged to master (full test suite passes)
+- [ ] W4 merged to master (full test suite passes)
+- [ ] Integration tests pass across all merged features
+- [ ] Sprint 3 branches created from updated master
 
 ---
 
@@ -48,4 +38,14 @@ Card scripting for all 292 MTG Foundations cards. Details TBD after Sprint 2.
 
 ## Completed Sprints
 
-(none yet)
+### Sprint 1 — Core Mechanics (COMPLETED)
+
+**Goal:** Implement core keyword abilities, new card types, and effects library in parallel.
+**Result:** 171/171 tests passing. All 4 workstreams merged successfully.
+
+| Worker | Workstream | Branch | Status | Notes |
+|--------|-----------|--------|--------|-------|
+| W1 | Combat Keywords | `w1/sprint-1/combat-keywords` | MERGED | Keywords infra + Flying/Reach/Menace/Defender/First Strike/Double Strike/Trample/Deathtouch/Vigilance |
+| W2 | Non-Combat Keywords | `w2/sprint-1/noncombat-keywords-dev` | MERGED | Haste/Flash/Hexproof/Ward/Indestructible/Lifelink/Enters-Tapped/Temporary Effects |
+| W3 | Enchantments + Artifacts | `w3/sprint-1/enchantments-artifacts` | MERGED | Enchantments/Auras/Artifacts/Equipment/Treasure/Food tokens |
+| W4 | Effects + Tokens | `w4/sprint-1/effects-tokens` | MERGED | Token framework/Destroy/Exile/Bounce/Sacrifice/Fight/Counterspells/Draw/Scry/Mill/Pump/Life effects |

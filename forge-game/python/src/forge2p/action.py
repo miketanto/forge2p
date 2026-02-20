@@ -47,6 +47,7 @@ class GameAction:
         self._pending_targets: Dict[int, object] = {}
         self._permanent_triggers: Dict[int, List[Trigger]] = {}
         self._permanent_static_effects: Dict[int, object] = {}
+        self._flashback_cards: set[int] = set()  # card IDs cast with flashback
 
     # ------------------------------------------------------------------
     # Zone Changes
@@ -83,6 +84,8 @@ class GameAction:
                     EventType.CREATURE_DIES,
                     {"card_id": card.card_id, "card_name": card.name, "controller_id": controller_id},
                 ))
+                # Sprint 2 — W3: Track creature deaths for Morbid
+                self._game.creature_died_this_turn = True
             # PERMANENT_LEAVES: any permanent leaving battlefield
             self.trigger_handler.dispatch(Event(
                 EventType.PERMANENT_LEAVES,
@@ -110,7 +113,7 @@ class GameAction:
                 triggers = build_triggered_abilities(context)
                 if triggers:
                     self._register_permanent_triggers(card.card_id, triggers)
-                if card.is_enchantment() or card.is_artifact():
+                if card.is_enchantment() or card.is_artifact() or get_enchantment_effect(card.name) is not None:
                     self._register_permanent_static_effect(card, controller)
         return card
 
@@ -175,6 +178,40 @@ class GameAction:
                 {"card_id": card.card_id, "card_name": card.name,
                  "controller_id": controller.player_id, "card_types": list(card.types)},
             ))
+        self._game._register_action(controller.player_id)
+
+    def cast_spell_flashback(self, card: Card, controller: Player, target: Optional[object] = None) -> None:
+        """Cast a spell from the graveyard using its flashback cost."""
+        if card.flashback_cost is None:
+            raise ValueError(f"{card.name} does not have flashback")
+        graveyard = controller.zone(ZoneType.GRAVEYARD)
+        if card not in graveyard.cards:
+            raise ValueError("Card must be in graveyard to cast with flashback")
+
+        self._pending_targets.pop(card.card_id, None)
+        valid_targets = self._game.valid_targets(card, controller_id=controller.player_id)
+        if card.target_types:
+            if target is None:
+                raise ValueError(f"{card.name} requires a target")
+            if target not in valid_targets:
+                raise ValueError("Invalid target for spell")
+            self._pending_targets[card.card_id] = target
+        elif target is not None:
+            raise ValueError("Spell does not accept a target")
+
+        cost = ManaCost.parse(card.flashback_cost)
+        if not controller.pay_cost(cost):
+            if not self._auto_pay_cost(controller, cost):
+                raise ValueError(f"Cannot pay flashback cost {card.flashback_cost} for {card.name}")
+            if not controller.pay_cost(cost):
+                raise ValueError(f"Cannot pay flashback cost {card.flashback_cost} for {card.name}")
+
+        card.controller_id = controller.player_id
+        self._flashback_cards.add(card.card_id)
+        self.change_zone(card, self._game.stack_zone, cause="cast-flashback")
+        self.trigger_handler.dispatch(
+            Event(EventType.CARD_CAST, {"card_id": card.card_id, "controller": controller.player_id})
+        )
         self._game._register_action(controller.player_id)
 
     def play_land(self, card: Card, controller: Player) -> None:
@@ -256,8 +293,14 @@ class GameAction:
             )
             if not warded:
                 self._resolve_spell_effect(card, target)
-            destination = controller.zone(ZoneType.GRAVEYARD)
-            self.change_zone(card, destination, cause="resolve-spell")
+            # Flashback spells go to exile after resolving
+            if card.card_id in self._flashback_cards:
+                self._flashback_cards.discard(card.card_id)
+                destination = controller.zone(ZoneType.EXILE)
+                self.change_zone(card, destination, cause="resolve-spell-flashback")
+            else:
+                destination = controller.zone(ZoneType.GRAVEYARD)
+                self.change_zone(card, destination, cause="resolve-spell")
         self._game.state_based_actions.check()
         return card
 

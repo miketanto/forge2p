@@ -107,6 +107,7 @@ class Game:
         self._untap_completed = False
         self._attacked_this_turn: Dict[int, bool] = {p.player_id: False for p in self.players}
         self._set_priority(starting_player_id)
+        self.creature_died_this_turn: bool = False
 
     def player_attacked_this_turn(self, player_id: int) -> bool:
         return self._attacked_this_turn.get(player_id, False)
@@ -277,6 +278,7 @@ class Game:
                 self._cleanup_temporary_effects()
                 self._reset_damage_on_all_permanents()
                 self._reset_attacked_this_turn()
+                self.creature_died_this_turn = False
 
     def _reset_attacked_this_turn(self) -> None:
         for pid in self._attacked_this_turn:
@@ -353,6 +355,20 @@ class Game:
                     actions.append(f"cast:{card.card_id}->{self.format_target(target)}")
             else:
                 actions.append(f"cast:{card.card_id}")
+
+        # Flashback: castable from graveyard
+        graveyard = priority_player.zone(ZoneType.GRAVEYARD)
+        for card in graveyard:
+            if card.flashback_cost is None:
+                continue
+            if not self._can_cast_flashback(card, priority_player, phase):
+                continue
+            targets = self.valid_targets(card, controller_id=priority_player.player_id)
+            if card.target_types:
+                for target in targets:
+                    actions.append(f"flashback:{card.card_id}->{self.format_target(target)}")
+            else:
+                actions.append(f"flashback:{card.card_id}")
 
         for permanent in battlefield:
             context = ActivatedAbilityContext(game=self, source=permanent, controller=priority_player)
@@ -552,6 +568,24 @@ class Game:
         if card.is_type("Instant") or card.has_keyword("FLASH"):
             return True
 
+        if player.player_id != self._active_player_id:
+            return False
+        if phase in {PhaseType.MAIN_PRECOMBAT, PhaseType.MAIN_POSTCOMBAT} and len(self.stack) == 0:
+            return True
+        return False
+
+    def _can_cast_flashback(self, card: Card, player: Player, phase: PhaseType) -> bool:
+        """Check if a card in the graveyard can be cast with flashback."""
+        if card.flashback_cost is None:
+            return False
+        cost = ManaCost.parse(card.flashback_cost)
+        if not player.mana_pool.can_pay(cost):
+            if not can_generate_cost(player, cost):
+                return False
+        # Instants/Flash can be cast anytime
+        if card.is_type("Instant") or card.has_keyword("FLASH"):
+            return True
+        # Sorceries: only during main phases with empty stack by active player
         if player.player_id != self._active_player_id:
             return False
         if phase in {PhaseType.MAIN_PRECOMBAT, PhaseType.MAIN_POSTCOMBAT} and len(self.stack) == 0:
