@@ -224,6 +224,11 @@ def has_threshold(player: Player) -> bool:
     return len(player.zone(ZoneType.GRAVEYARD)) >= 7
 
 
+def has_morbid(game: "Game") -> bool:
+    """Return True if Morbid is active (a creature died this turn)."""
+    return game.creature_died_this_turn
+
+
 def deal_damage(target: object, amount: int) -> None:
     """Deal damage to a player or permanent."""
 

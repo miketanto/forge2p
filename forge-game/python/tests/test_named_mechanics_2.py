@@ -6,7 +6,7 @@ import pytest
 
 from forge2p.card import Card
 from forge2p.game import Game
-from forge2p.game_action_util import has_threshold
+from forge2p.game_action_util import has_morbid, has_threshold
 from forge2p.phase import PhaseType
 from forge2p.player import Player
 from forge2p.rules import GameRules
@@ -222,3 +222,28 @@ class TestCreatureDiedThisTurn:
         game.action.change_zone(enchantment, gy, cause="destroy")
 
         assert game.creature_died_this_turn is False
+
+
+# ---------------------------------------------------------------------------
+# Phase 2b: Morbid Condition
+# ---------------------------------------------------------------------------
+
+
+class TestMorbid:
+    """has_morbid(game) returns True if a creature died this turn."""
+
+    def test_no_creature_died(self):
+        game = build_game()
+        assert has_morbid(game) is False
+
+    def test_creature_died(self):
+        game = build_game()
+        advance_to_phase(game, PhaseType.MAIN_PRECOMBAT)
+        player = game.active_player
+
+        creature = _make_creature(player.player_id, 8100)
+        creature.controller_id = player.player_id
+        player.zone(ZoneType.BATTLEFIELD).add(creature)
+
+        game.action.change_zone(creature, player.zone(ZoneType.GRAVEYARD), cause="destroy")
+        assert has_morbid(game) is True
