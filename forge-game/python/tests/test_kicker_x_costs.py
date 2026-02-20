@@ -294,3 +294,68 @@ class TestManaCostXParsing:
         assert cost.x_count == 1
         assert cost.colored == {"R": 1, "G": 1}
         assert cost.generic == 0
+
+
+class TestXCostCasting:
+    """Test X value selection during spell casting."""
+
+    def test_x_cost_auto_maximize(self):
+        """Card with 'XR' cost, player has 5 mana (4G+1R) → X=4."""
+        game = setup_game_with_mana(p1_mana={"R": 1, "G": 4})
+        card = add_card_to_hand(game, 0,
+                                name="Fireball",
+                                mana_cost="XR",
+                                types=("SORCERY",),
+                                target_types=("creature", "player"))
+        target = Card(card_id=800, name="Bear", owner_id=2, power=2, toughness=2,
+                      types=("CREATURE",), controller_id=2)
+        game.players[1].zone(ZoneType.BATTLEFIELD).add(target)
+
+        game.action.cast_spell(card, game.players[0], target=target)
+        assert card.x_value == 4
+        assert game.players[0].mana_pool.total_mana() == 0  # All mana spent
+
+    def test_x_cost_only_colored_available(self):
+        """Card with 'XR' cost, player has only R → X=0."""
+        game = setup_game_with_mana(p1_mana={"R": 1})
+        card = add_card_to_hand(game, 0,
+                                name="Fireball",
+                                mana_cost="XR",
+                                types=("SORCERY",),
+                                target_types=("creature", "player"))
+        target = Card(card_id=800, name="Bear", owner_id=2, power=2, toughness=2,
+                      types=("CREATURE",), controller_id=2)
+        game.players[1].zone(ZoneType.BATTLEFIELD).add(target)
+
+        game.action.cast_spell(card, game.players[0], target=target)
+        assert card.x_value == 0
+
+    def test_xx_cost_splitting(self):
+        """Card with 'XXR' cost, player has 5 mana → X=2 (4 generic split as 2+2, plus R)."""
+        game = setup_game_with_mana(p1_mana={"R": 1, "G": 4})
+        card = add_card_to_hand(game, 0,
+                                name="XX Spell",
+                                mana_cost="XXR",
+                                types=("SORCERY",),
+                                target_types=("creature", "player"))
+        target = Card(card_id=800, name="Bear", owner_id=2, power=2, toughness=2,
+                      types=("CREATURE",), controller_id=2)
+        game.players[1].zone(ZoneType.BATTLEFIELD).add(target)
+
+        game.action.cast_spell(card, game.players[0], target=target)
+        assert card.x_value == 2  # (5 total - 1R) / 2 = 2
+        assert game.players[0].mana_pool.total_mana() == 0
+
+    def test_x_cost_castable_with_x_zero(self):
+        """Card with X cost is castable even when X would be 0."""
+        game = setup_game_with_mana(p1_mana={"R": 1})
+        card = add_card_to_hand(game, 0,
+                                name="Fireball",
+                                mana_cost="XR",
+                                types=("SORCERY",),
+                                target_types=("creature", "player"))
+        # Should be castable (X=0 is legal)
+        actions = game.legal_actions()
+        cast_actions = [a for a in actions if a.startswith("cast:")]
+        card_cast_actions = [a for a in cast_actions if str(card.card_id) in a]
+        assert len(card_cast_actions) > 0  # Fireball should be castable

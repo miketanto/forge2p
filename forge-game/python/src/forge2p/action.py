@@ -129,6 +129,25 @@ class GameAction:
 
         cost = ManaCost.parse(card.mana_cost)
 
+        # X costs: auto-maximize X value based on available mana
+        card.x_value = 0
+        if cost.x_count > 0:
+            # Calculate available mana (pool + untapped lands)
+            available = controller.mana_pool.total_mana()
+            battlefield = controller.zone(ZoneType.BATTLEFIELD)
+            for perm in battlefield:
+                if perm.produces_mana() and not perm.tapped:
+                    available += len(perm.mana_production or "")
+            # Subtract non-X portion of cost
+            non_x_cost = cost.generic + sum(cost.colored.values())
+            remaining = max(0, available - non_x_cost)
+            card.x_value = remaining // cost.x_count
+            # Build effective cost with X resolved
+            cost = ManaCost(
+                generic=cost.generic + card.x_value * cost.x_count,
+                colored=dict(cost.colored),
+            )
+
         # Kicker: auto-kick if player can afford base + kicker
         card.was_kicked = False
         if card.kicker_cost:
