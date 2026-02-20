@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from forge2p.card import Card, TemporaryEffect
+from forge2p.card import AlternateCost, Card, TemporaryEffect
 from forge2p.game import Game
 from forge2p.game_action_util import has_morbid, has_threshold
 from forge2p.phase import PhaseType
@@ -602,3 +602,64 @@ class TestThinkTwice:
         actions = game.legal_actions()
         flashback_actions = [a for a in actions if "flashback" in a]
         assert len(flashback_actions) > 0
+
+
+# ---------------------------------------------------------------------------
+# Phase 4: AlternateCost Abstraction
+# ---------------------------------------------------------------------------
+
+
+class TestAlternateCost:
+    """AlternateCost generalizes flashback for future mechanics."""
+
+    def test_flashback_generates_alternate_cost(self):
+        """A card with flashback_cost should have a matching AlternateCost."""
+        card = Card(
+            card_id=9300, name="Flash Spell", owner_id=1,
+            mana_cost="R", types=("Sorcery",), flashback_cost="4R",
+        )
+        alt_costs = card.get_alternate_costs()
+        assert len(alt_costs) == 1
+        ac = alt_costs[0]
+        assert ac.cost_str == "4R"
+        assert ac.source_zone == ZoneType.GRAVEYARD
+        assert ac.post_resolve_zone == ZoneType.EXILE
+        assert ac.label == "Flashback"
+
+    def test_no_flashback_no_alternate_costs(self):
+        """A card without flashback has no alternate costs."""
+        card = Card(
+            card_id=9310, name="Normal Spell", owner_id=1,
+            mana_cost="R", types=("Sorcery",),
+        )
+        assert card.get_alternate_costs() == []
+
+    def test_alternate_cost_with_custom_zone(self):
+        """AlternateCost can represent mechanics beyond flashback."""
+        ac = AlternateCost(
+            cost_str="3B",
+            source_zone=ZoneType.EXILE,
+            post_resolve_zone=ZoneType.GRAVEYARD,
+            label="Escape",
+        )
+        assert ac.cost_str == "3B"
+        assert ac.source_zone == ZoneType.EXILE
+        assert ac.post_resolve_zone == ZoneType.GRAVEYARD
+
+    def test_flashback_still_works_through_abstraction(self):
+        """Flashback spells still function after adding AlternateCost."""
+        game = build_game()
+        advance_to_phase(game, PhaseType.MAIN_PRECOMBAT)
+        player = game.active_player
+        opponent = game.opponents(player.player_id)[0]
+
+        bolt = _make_firebolt(player.player_id, 9320)
+        bolt.controller_id = player.player_id
+        player.zone(ZoneType.GRAVEYARD).add(bolt)
+        player.add_mana("R", 5)
+
+        game.action.cast_spell_flashback(bolt, player, opponent)
+        game.action.resolve_top_of_stack()
+
+        assert opponent.life == 18
+        assert bolt.zone.zone_type == ZoneType.EXILE

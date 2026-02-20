@@ -5,8 +5,20 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Set, Tuple, TYPE_CHECKING
 
+from .zone import ZoneType
+
 if TYPE_CHECKING:  # pragma: no cover - typing helper
     from .zone import Zone
+
+
+@dataclass(frozen=True)
+class AlternateCost:
+    """Describes an alternate casting cost (e.g. Flashback, Escape, Jump-start)."""
+
+    cost_str: str                   # Mana cost string (e.g., "4R")
+    source_zone: ZoneType           # Zone the card must be in (e.g., GRAVEYARD)
+    post_resolve_zone: ZoneType     # Where card goes after resolution (e.g., EXILE)
+    label: str                      # Name of the mechanic (e.g., "Flashback")
 
 
 @dataclass
@@ -46,6 +58,18 @@ class Card:
     attachments: List[int] = field(default_factory=list)
     is_token: bool = False
     flashback_cost: Optional[str] = None
+
+    def get_alternate_costs(self) -> List[AlternateCost]:
+        """Return alternate casting costs derived from card attributes."""
+        costs: List[AlternateCost] = []
+        if self.flashback_cost is not None:
+            costs.append(AlternateCost(
+                cost_str=self.flashback_cost,
+                source_zone=ZoneType.GRAVEYARD,
+                post_resolve_zone=ZoneType.EXILE,
+                label="Flashback",
+            ))
+        return costs
 
     def has_keyword(self, kw: str) -> bool:
         upper = kw.upper()
