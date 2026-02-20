@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Dict, Optional, Tuple, TYPE_CHECKING
+from typing import Dict, Optional, Set, Tuple, TYPE_CHECKING
 
 if TYPE_CHECKING:  # pragma: no cover - typing helper
     from .zone import Zone
@@ -29,6 +29,16 @@ class Card:
     summoning_sick: bool = True
     damage_marked: int = 0
     target_types: Tuple[str, ...] = ()
+    keywords: Set[str] = field(default_factory=set)
+
+    def has_keyword(self, kw: str) -> bool:
+        return kw.upper() in self.keywords
+
+    def add_keyword(self, kw: str) -> None:
+        self.keywords.add(kw.upper())
+
+    def remove_keyword(self, kw: str) -> None:
+        self.keywords.discard(kw.upper())
 
     def export_public_view(self) -> dict[str, object]:
         """Serialize public card information for observations."""
@@ -50,6 +60,7 @@ class Card:
             "damage_marked": self.damage_marked,
             "counters": dict(self.counters),
             "target_types": list(self.target_types),
+            "keywords": sorted(self.keywords),
         }
 
     def move_to(self, zone: "Zone", position: Optional[int] = None) -> None:
@@ -82,8 +93,23 @@ class Card:
     def is_land(self) -> bool:
         return self.is_type("LAND")
 
+    def is_enchantment(self) -> bool:
+        return self.is_type("ENCHANTMENT")
+
+    def is_artifact(self) -> bool:
+        return self.is_type("ARTIFACT")
+
+    def is_permanent(self) -> bool:
+        """Return True if this card is a permanent type (creature, enchantment, artifact, land)."""
+        return self.is_creature() or self.is_enchantment() or self.is_artifact() or self.is_land()
+
+    def is_wall(self) -> bool:
+        return self.is_type("WALL")
+
     def can_attack(self) -> bool:
-        return self.is_creature() and not self.tapped and not self.summoning_sick
+        sick = self.summoning_sick and not self.has_keyword("HASTE")
+        return (self.is_creature() and not self.tapped and not sick
+                and not self.is_wall() and not self.has_keyword("DEFENDER"))
 
     def can_block(self) -> bool:
         return self.is_creature() and not self.tapped
@@ -104,5 +130,17 @@ class Card:
         self.damage_marked = 0
 
     def lethal_damage_received(self) -> bool:
-        return self.is_creature() and self.damage_marked >= (self.toughness or 0)
+        return self.is_creature() and self.damage_marked >= self.effective_toughness
+
+    @property
+    def effective_power(self) -> int:
+        base = self.power or 0
+        bonus = self.counters.get("P1P1", 0)
+        return max(0, base + bonus)
+
+    @property
+    def effective_toughness(self) -> int:
+        base = self.toughness or 0
+        bonus = self.counters.get("P1P1", 0)
+        return max(0, base + bonus)
 

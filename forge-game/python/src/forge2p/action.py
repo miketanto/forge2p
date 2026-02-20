@@ -94,9 +94,9 @@ class GameAction:
         if len(drawn) < count:
             opponents = self._game.opponents(player.player_id)
             if opponents:
-                self._game.finish(opponents[0].player_id)
+                self._game.finish(opponents[0].player_id, reason="deckout")
             else:
-                self._game.finish(player.player_id)
+                self._game.finish(player.player_id, reason="deckout")
         self._game.state_based_actions.check()
         return drawn
 
@@ -180,6 +180,10 @@ class GameAction:
         if card.is_creature():
             destination = controller.zone(ZoneType.BATTLEFIELD)
             card.summoning_sick = True
+            self.change_zone(card, destination, cause="resolve-permanent")
+        elif card.is_enchantment() or card.is_artifact():
+            destination = controller.zone(ZoneType.BATTLEFIELD)
+            card.summoning_sick = False
             self.change_zone(card, destination, cause="resolve-permanent")
         else:
             target = self._pending_targets.pop(card.card_id, None)
@@ -279,6 +283,12 @@ class GameAction:
             return
         if card.name == "Drill Shot" and target is not None:
             deal_damage(target, 3)
+        elif card.name == "Shock" and target is not None:
+            deal_damage(target, 2)
+        elif card.name == "Battlegrowth" and isinstance(target, Card):
+            target.add_counters("P1P1", 1)
+        elif card.name == "Divination":
+            self.draw_cards(controller, 2)
 
     def _auto_pay_cost(self, controller: Player, cost: ManaCost) -> bool:
         pool_snapshot = dict(controller.mana_pool.as_dict())
