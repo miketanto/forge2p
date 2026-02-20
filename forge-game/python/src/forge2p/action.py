@@ -81,7 +81,7 @@ class GameAction:
                 triggers = build_triggered_abilities(context)
                 if triggers:
                     self._register_permanent_triggers(card.card_id, triggers)
-                if card.is_enchantment() or card.is_artifact():
+                if card.is_enchantment() or card.is_artifact() or get_enchantment_effect(card.name) is not None:
                     self._register_permanent_static_effect(card, controller)
         return card
 

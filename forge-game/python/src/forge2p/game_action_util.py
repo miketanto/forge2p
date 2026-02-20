@@ -432,5 +432,28 @@ def _register_default_content() -> None:
     register_spell_effect("Cancel", cancel)
     register_spell_effect("Negate", negate)
 
+    # --- Werebear (W3: Threshold test card) ---
+
+    def werebear_tap_mana(ctx: ActivatedAbilityContext, target: Optional[object]) -> None:
+        ctx.controller.add_mana("G", 1)
+
+    register_activated_ability("Werebear", ActivatedAbilityTemplate(
+        key="tap_mana",
+        effect=werebear_tap_mana,
+        cost_tap=True,
+        is_mana_ability=True,
+        description="{T}: Add {G}.",
+    ))
+
+    def werebear_effect(game: "Game", card: Card, controller: Player) -> None:
+        if has_threshold(controller):
+            card.power = 4
+            card.toughness = 4
+        else:
+            card.power = 1
+            card.toughness = 1
+
+    register_enchantment_effect("Werebear", werebear_effect)
+
 
 _register_default_content()
