@@ -219,18 +219,37 @@ def get_enchantment_effect(card_name: str) -> Optional[EnchantmentEffectFn]:
     return _ENCHANTMENT_EFFECTS.get(card_name.lower())
 
 
-def deal_damage(target: object, amount: int) -> None:
+def deal_damage(
+    target: object,
+    amount: int,
+    *,
+    source_id: Optional[int] = None,
+    game: Optional[object] = None,
+    is_combat: bool = False,
+) -> None:
     """Deal damage to a player or permanent."""
 
     if amount <= 0:
         return
     if isinstance(target, Player):
         target.lose_life(amount)
-        return
-    if isinstance(target, Card):
+        target_id = target.player_id
+        target_type = "player"
+    elif isinstance(target, Card):
         target.mark_damage(amount)
-        return
-    raise ValueError("Unsupported damage target type")
+        target_id = target.card_id
+        target_type = "creature"
+    else:
+        raise ValueError("Unsupported damage target type")
+
+    # Sprint 2 — W1: emit DAMAGE_DEALT event
+    if game is not None:
+        from .events import Event, EventType
+        game.trigger_handler.dispatch(Event(
+            EventType.DAMAGE_DEALT,
+            {"source_id": source_id, "target_id": target_id,
+             "target_type": target_type, "amount": amount, "is_combat": is_combat},
+        ))
 
 
 def can_generate_cost(controller: Player, cost: ManaCost) -> bool:
@@ -320,12 +339,12 @@ def _register_default_content() -> None:
     def drill_shot(context: SpellContext, target: Optional[object]) -> None:
         if target is None:
             raise ValueError("Drill Shot requires a target")
-        deal_damage(target, 3)
+        deal_damage(target, 3, source_id=context.source.card_id, game=context.game)
 
     def lightning_bolt(context: SpellContext, target: Optional[object]) -> None:
         if target is None:
             raise ValueError("Lightning Bolt requires a target")
-        deal_damage(target, 3)
+        deal_damage(target, 3, source_id=context.source.card_id, game=context.game)
 
     def giant_growth(context: SpellContext, target: Optional[object]) -> None:
         if target is None:
@@ -426,6 +445,117 @@ def _register_default_content() -> None:
 
     register_spell_effect("Cancel", cancel)
     register_spell_effect("Negate", negate)
+
+    # ---------------------------------------------------------------
+    # Sprint 2 — W1: Trigger Test Cards
+    # ---------------------------------------------------------------
+
+    # Soul Warden: "Whenever a creature enters the battlefield, you gain 1 life."
+    register_triggered_ability("Soul Warden", TriggeredAbilityTemplate(
+        event_type=EventType.CREATURE_ENTERS,
+        condition_factory=lambda ctx: lambda event: True,
+        effect_factory=lambda ctx: lambda event: ctx.controller.gain_life(1),
+        description="Whenever a creature enters the battlefield, you gain 1 life.",
+    ))
+
+    # Blood Artist: "Whenever a creature dies, target opponent loses 1 life and you gain 1 life."
+    def _blood_artist_effect_factory(ctx: PermanentContext) -> Callable[[Event], None]:
+        def effect(event: Event) -> None:
+            opponents = ctx.game.opponents(ctx.controller.player_id)
+            for opp in opponents:
+                opp.lose_life(1)
+            ctx.controller.gain_life(1)
+        return effect
+
+    register_triggered_ability("Blood Artist", TriggeredAbilityTemplate(
+        event_type=EventType.CREATURE_DIES,
+        condition_factory=lambda ctx: lambda event: True,
+        effect_factory=_blood_artist_effect_factory,
+        description="Whenever a creature dies, target opponent loses 1 life and you gain 1 life.",
+    ))
+
+    # Firebrand Archer: "Whenever you cast a noncreature spell, deal 1 damage to each opponent."
+    def _firebrand_condition_factory(ctx: PermanentContext) -> Callable[[Event], bool]:
+        controller_id = ctx.controller.player_id
+        def condition(event: Event) -> bool:
+            return event.payload.get("controller_id") == controller_id
+        return condition
+
+    def _firebrand_effect_factory(ctx: PermanentContext) -> Callable[[Event], None]:
+        def effect(event: Event) -> None:
+            opponents = ctx.game.opponents(ctx.controller.player_id)
+            for opp in opponents:
+                deal_damage(opp, 1, source_id=ctx.permanent.card_id, game=ctx.game)
+        return effect
+
+    register_triggered_ability("Firebrand Archer", TriggeredAbilityTemplate(
+        event_type=EventType.NONCREATURE_CAST,
+        condition_factory=_firebrand_condition_factory,
+        effect_factory=_firebrand_effect_factory,
+        description="Whenever you cast a noncreature spell, Firebrand Archer deals 1 damage to each opponent.",
+    ))
+
+    # LTB test card: "Burglar Rat Variant" — "When ~ leaves the battlefield, each opponent discards a card."
+    def _ltb_condition_factory(ctx: PermanentContext) -> Callable[[Event], bool]:
+        card_id = ctx.permanent.card_id
+        def condition(event: Event) -> bool:
+            return event.payload.get("card_id") == card_id
+        return condition
+
+    def _ltb_effect_factory(ctx: PermanentContext) -> Callable[[Event], None]:
+        def effect(event: Event) -> None:
+            opponents = ctx.game.opponents(ctx.controller.player_id)
+            for opp in opponents:
+                hand = opp.zone(ZoneType.HAND)
+                if len(hand.cards) > 0:
+                    discard_card = hand.cards[0]
+                    ctx.game.action.change_zone(discard_card, opp.zone(ZoneType.GRAVEYARD), cause="discard-ltb")
+        return effect
+
+    register_triggered_ability("Burglar Rat Variant", TriggeredAbilityTemplate(
+        event_type=EventType.PERMANENT_LEAVES,
+        condition_factory=_ltb_condition_factory,
+        effect_factory=_ltb_effect_factory,
+        description="When Burglar Rat Variant leaves the battlefield, each opponent discards a card.",
+    ))
+
+    # Combat trigger test: "Battle Rager" — "Whenever ~ attacks, [controller gains 1 life]"
+    def _attack_trigger_condition(ctx: PermanentContext) -> Callable[[Event], bool]:
+        card_id = ctx.permanent.card_id
+        def condition(event: Event) -> bool:
+            return event.payload.get("card_id") == card_id
+        return condition
+
+    def _attack_trigger_effect(ctx: PermanentContext) -> Callable[[Event], None]:
+        def effect(event: Event) -> None:
+            ctx.controller.gain_life(1)
+        return effect
+
+    register_triggered_ability("Battle Rager", TriggeredAbilityTemplate(
+        event_type=EventType.ATTACK_DECLARED,
+        condition_factory=_attack_trigger_condition,
+        effect_factory=_attack_trigger_effect,
+        description="Whenever Battle Rager attacks, you gain 1 life.",
+    ))
+
+    # Combat damage trigger: "Shadowmage Infiltrator" — "Whenever ~ deals combat damage to a player, draw a card."
+    def _combat_damage_condition(ctx: PermanentContext) -> Callable[[Event], bool]:
+        card_id = ctx.permanent.card_id
+        def condition(event: Event) -> bool:
+            return event.payload.get("source_id") == card_id
+        return condition
+
+    def _combat_damage_effect(ctx: PermanentContext) -> Callable[[Event], None]:
+        def effect(event: Event) -> None:
+            ctx.game.action.draw_cards(ctx.controller, 1)
+        return effect
+
+    register_triggered_ability("Shadowmage Infiltrator", TriggeredAbilityTemplate(
+        event_type=EventType.COMBAT_DAMAGE_DEALT,
+        condition_factory=_combat_damage_condition,
+        effect_factory=_combat_damage_effect,
+        description="Whenever Shadowmage Infiltrator deals combat damage to a player, draw a card.",
+    ))
 
 
 _register_default_content()

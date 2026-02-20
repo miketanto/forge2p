@@ -53,8 +53,12 @@ class GameAction:
 
     def change_zone(self, card: Card, destination: Zone, *, cause: Optional[str] = None) -> Card:
         previous_zone = card.zone
-        if previous_zone is not None and previous_zone.zone_type == ZoneType.BATTLEFIELD:
-            self._unregister_permanent_triggers(card.card_id)
+        leaving_battlefield = (
+            previous_zone is not None and previous_zone.zone_type == ZoneType.BATTLEFIELD
+        )
+        if leaving_battlefield:
+            # Detach auras/equipment and remove static effects immediately,
+            # but DEFER trigger unregistration so LTB triggers can fire.
             self._unregister_permanent_static_effect(card.card_id)
             self._detach_auras(card)
         card.move_to(destination)
@@ -69,10 +73,35 @@ class GameAction:
         )
         final_event = self.replacement_handler.apply(event)
         self.trigger_handler.dispatch(final_event)
+
+        # Sprint 2 — W1: Fine-grained events after CARD_MOVED
+        if leaving_battlefield:
+            controller_id = card.controller_id or card.owner_id
+            # CREATURE_DIES: battlefield → graveyard for creatures
+            if destination.zone_type == ZoneType.GRAVEYARD and card.is_creature():
+                self.trigger_handler.dispatch(Event(
+                    EventType.CREATURE_DIES,
+                    {"card_id": card.card_id, "card_name": card.name, "controller_id": controller_id},
+                ))
+            # PERMANENT_LEAVES: any permanent leaving battlefield
+            self.trigger_handler.dispatch(Event(
+                EventType.PERMANENT_LEAVES,
+                {"card_id": card.card_id, "card_name": card.name, "controller_id": controller_id,
+                 "destination": destination.zone_type.name},
+            ))
+            # Now safe to unregister triggers (after LTB events have fired)
+            self._unregister_permanent_triggers(card.card_id)
+
         if destination.zone_type == ZoneType.BATTLEFIELD:
             if card.enters_tapped:
                 card.tap()
             controller_id = card.controller_id or card.owner_id
+            # CREATURE_ENTERS: creature entering battlefield
+            if card.is_creature() and controller_id is not None:
+                self.trigger_handler.dispatch(Event(
+                    EventType.CREATURE_ENTERS,
+                    {"card_id": card.card_id, "card_name": card.name, "controller_id": controller_id},
+                ))
             if controller_id is not None:
                 controller = self._game.player(controller_id)
                 context = PermanentContext(game=self._game, permanent=card, controller=controller)
@@ -139,6 +168,13 @@ class GameAction:
         self.trigger_handler.dispatch(
             Event(EventType.CARD_CAST, {"card_id": card.card_id, "controller": controller.player_id})
         )
+        # Sprint 2 — W1: NONCREATURE_CAST event
+        if not card.is_creature():
+            self.trigger_handler.dispatch(Event(
+                EventType.NONCREATURE_CAST,
+                {"card_id": card.card_id, "card_name": card.name,
+                 "controller_id": controller.player_id, "card_types": list(card.types)},
+            ))
         self._game._register_action(controller.player_id)
 
     def play_land(self, card: Card, controller: Player) -> None:
@@ -153,6 +189,11 @@ class GameAction:
         self.change_zone(card, controller.zone(ZoneType.BATTLEFIELD), cause="play-land")
         card.summoning_sick = False
         self._game.register_land_play()
+        # Sprint 2 — W1: LAND_PLAYED event
+        self.trigger_handler.dispatch(Event(
+            EventType.LAND_PLAYED,
+            {"card_id": card.card_id, "card_name": card.name, "controller_id": controller.player_id},
+        ))
         self._game._register_action(controller.player_id)
         self._game.state_based_actions.check()
 
@@ -324,6 +365,12 @@ class GameAction:
             if not attacker.has_keyword("VIGILANCE"):
                 attacker.tap()
             self.combat_state.declare_attacker(attacker, defender)
+            # Sprint 2 — W1: ATTACK_DECLARED event
+            self.trigger_handler.dispatch(Event(
+                EventType.ATTACK_DECLARED,
+                {"card_id": attacker.card_id, "card_name": attacker.name,
+                 "controller_id": controller.player_id, "defending_player_id": defender.player_id},
+            ))
         self._game._register_action(controller.player_id)
 
     def declare_blocker(self, defender: Player, attacker_card: Card, blocker: Card) -> None:
@@ -337,7 +384,29 @@ class GameAction:
         self._game._register_action(defender.player_id)
 
     def assign_combat_damage(self) -> None:
+        # Snapshot life totals to detect combat damage to players
+        defender_life_before = {}
+        for group in self.combat_state.groups():
+            pid = group.defender.player_id
+            if pid not in defender_life_before:
+                defender_life_before[pid] = group.defender.life
+
         self.combat_state.assign_combat_damage()
+
+        # Sprint 2 — W1: COMBAT_DAMAGE_DEALT for each attacker that hit a player
+        for group in self.combat_state.groups():
+            attacker = group.attacker
+            defender = group.defender
+            before = defender_life_before.get(defender.player_id, defender.life)
+            dealt = before - defender.life
+            # Reset the "before" for this defender to current life for multi-attacker tracking
+            defender_life_before[defender.player_id] = defender.life
+            if dealt > 0:
+                self.trigger_handler.dispatch(Event(
+                    EventType.COMBAT_DAMAGE_DEALT,
+                    {"source_id": attacker.card_id, "source_name": attacker.name,
+                     "player_id": defender.player_id, "amount": dealt},
+                ))
 
         # Lifelink: gain life equal to damage dealt (approximated as power)
         for group in self.combat_state.groups():
@@ -368,9 +437,9 @@ class GameAction:
         if applied:
             return
         if card.name == "Drill Shot" and target is not None:
-            deal_damage(target, 3)
+            deal_damage(target, 3, source_id=card.card_id, game=self._game)
         elif card.name == "Shock" and target is not None:
-            deal_damage(target, 2)
+            deal_damage(target, 2, source_id=card.card_id, game=self._game)
         elif card.name == "Battlegrowth" and isinstance(target, Card):
             target.add_counters("P1P1", 1)
         elif card.name == "Divination":

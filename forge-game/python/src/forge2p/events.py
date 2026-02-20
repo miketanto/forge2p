@@ -17,6 +17,18 @@ class EventType(Enum):
     GAME_STARTED = auto()
     GAME_FINISHED = auto()
 
+    # Sprint 2 — W1: Fine-grained events for triggers
+    CREATURE_ENTERS = auto()       # A creature entered the battlefield
+    CREATURE_DIES = auto()         # A creature moved from battlefield to graveyard
+    PERMANENT_LEAVES = auto()      # Any permanent left the battlefield
+    DAMAGE_DEALT = auto()          # Damage was dealt to a creature or player
+    LIFE_GAINED = auto()           # A player gained life
+    LIFE_LOST = auto()             # A player lost life
+    LAND_PLAYED = auto()           # A land was played (not cast)
+    NONCREATURE_CAST = auto()      # A noncreature spell was cast
+    ATTACK_DECLARED = auto()       # An attacker was declared
+    COMBAT_DAMAGE_DEALT = auto()   # Combat damage was dealt to a player
+
 
 @dataclass(frozen=True)
 class Event:
