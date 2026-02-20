@@ -29,6 +29,7 @@ class Card:
     summoning_sick: bool = True
     damage_marked: int = 0
     target_types: Tuple[str, ...] = ()
+    is_token: bool = False
 
     def export_public_view(self) -> dict[str, object]:
         """Serialize public card information for observations."""
