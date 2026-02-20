@@ -66,6 +66,8 @@ class GameAction:
         final_event = self.replacement_handler.apply(event)
         self.trigger_handler.dispatch(final_event)
         if destination.zone_type == ZoneType.BATTLEFIELD:
+            if card.enters_tapped:
+                card.tap()
             controller_id = card.controller_id or card.owner_id
             if controller_id is not None:
                 controller = self._game.player(controller_id)
@@ -109,7 +111,7 @@ class GameAction:
             raise ValueError("Spell must be in hand to cast")
 
         self._pending_targets.pop(card.card_id, None)
-        valid_targets = self._game.valid_targets(card)
+        valid_targets = self._game.valid_targets(card, controller_id=controller.player_id)
         if card.target_types:
             if target is None:
                 raise ValueError(f"{card.name} requires a target")
@@ -187,7 +189,14 @@ class GameAction:
             self.change_zone(card, destination, cause="resolve-permanent")
         else:
             target = self._pending_targets.pop(card.card_id, None)
-            self._resolve_spell_effect(card, target)
+            # Ward: counter spell if targeting opponent's ward creature
+            warded = (
+                isinstance(target, Card)
+                and target.has_keyword("WARD")
+                and target.controller_id != (card.controller_id or card.owner_id)
+            )
+            if not warded:
+                self._resolve_spell_effect(card, target)
             destination = controller.zone(ZoneType.GRAVEYARD)
             self.change_zone(card, destination, cause="resolve-spell")
         self._game.state_based_actions.check()
@@ -266,6 +275,17 @@ class GameAction:
 
     def assign_combat_damage(self) -> None:
         self.combat_state.assign_combat_damage()
+
+        # Lifelink: gain life equal to damage dealt (approximated as power)
+        for group in self.combat_state.groups():
+            attacker = group.attacker
+            if not attacker.has_keyword("LIFELINK"):
+                continue
+            cid = attacker.controller_id or attacker.owner_id
+            controller = self._game.player(cid)
+            attacker_power = max(attacker.power or 0, 0)
+            if attacker_power > 0:
+                controller.gain_life(attacker_power)
 
     def cleanup_combat(self) -> None:
         fallen = self.combat_state.remove_dead()

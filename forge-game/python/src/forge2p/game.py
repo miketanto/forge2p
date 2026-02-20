@@ -87,7 +87,7 @@ class Game:
     def player(self, player_id: int) -> Player:
         return self._player_by_id[player_id]
 
-    def valid_targets(self, card: Card) -> List[Target]:
+    def valid_targets(self, card: Card, controller_id: Optional[int] = None) -> List[Target]:
         if not card.target_types:
             return []
         targets: List[Game.Target] = []
@@ -104,6 +104,13 @@ class Game:
                 battlefield = player.zone(ZoneType.BATTLEFIELD)
                 for permanent in battlefield:
                     if permanent.is_creature():
+                        # Hexproof: opponents can't target
+                        if (
+                            permanent.has_keyword("HEXPROOF")
+                            and controller_id is not None
+                            and permanent.controller_id != controller_id
+                        ):
+                            continue
                         key = ("card", permanent.card_id)
                         if key not in seen:
                             targets.append(permanent)
@@ -226,7 +233,13 @@ class Game:
             if phase == PhaseType.CLEANUP:
                 self.combat.clear()
                 self._defending_player_id = None
+                self._cleanup_temporary_effects()
                 self._reset_damage_on_all_permanents()
+
+    def _cleanup_temporary_effects(self) -> None:
+        for player in self.players:
+            for card in player.zone(ZoneType.BATTLEFIELD):
+                card.cleanup_temporary_effects()
 
     def _reset_damage_on_all_permanents(self) -> None:
         for player in self.players:
@@ -288,7 +301,7 @@ class Game:
         for card in hand:
             if not self._can_cast_card(card, priority_player, phase):
                 continue
-            targets = self.valid_targets(card)
+            targets = self.valid_targets(card, controller_id=priority_player.player_id)
             if card.target_types:
                 for target in targets:
                     actions.append(f"cast:{card.card_id}->{self.format_target(target)}")
@@ -490,7 +503,7 @@ class Game:
         if not pool.can_pay(cost):
             if not can_generate_cost(player, cost):
                 return False
-        if card.is_type("Instant"):
+        if card.is_type("Instant") or card.has_keyword("FLASH"):
             return True
 
         if player.player_id != self._active_player_id:

@@ -3,10 +3,19 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Dict, Optional, Set, Tuple, TYPE_CHECKING
+from typing import Dict, List, Optional, Set, Tuple, TYPE_CHECKING
 
 if TYPE_CHECKING:  # pragma: no cover - typing helper
     from .zone import Zone
+
+
+@dataclass
+class TemporaryEffect:
+    """A temporary modifier that expires at end of turn cleanup."""
+
+    power_mod: int = 0
+    toughness_mod: int = 0
+    keywords_granted: Set[str] = field(default_factory=set)
 
 
 @dataclass
@@ -31,9 +40,17 @@ class Card:
     deathtouch_damage: bool = False
     target_types: Tuple[str, ...] = ()
     keywords: Set[str] = field(default_factory=set)
+    enters_tapped: bool = False
+    temporary_effects: List[TemporaryEffect] = field(default_factory=list)
 
     def has_keyword(self, kw: str) -> bool:
-        return kw.upper() in self.keywords
+        upper = kw.upper()
+        if upper in self.keywords:
+            return True
+        for effect in self.temporary_effects:
+            if upper in effect.keywords_granted:
+                return True
+        return False
 
     def add_keyword(self, kw: str) -> None:
         self.keywords.add(kw.upper())
@@ -151,11 +168,16 @@ class Card:
     def effective_power(self) -> int:
         base = self.power or 0
         bonus = self.counters.get("P1P1", 0)
-        return max(0, base + bonus)
+        temp = sum(e.power_mod for e in self.temporary_effects)
+        return max(0, base + bonus + temp)
 
     @property
     def effective_toughness(self) -> int:
         base = self.toughness or 0
         bonus = self.counters.get("P1P1", 0)
-        return max(0, base + bonus)
+        temp = sum(e.toughness_mod for e in self.temporary_effects)
+        return max(0, base + bonus + temp)
+
+    def cleanup_temporary_effects(self) -> None:
+        self.temporary_effects.clear()
 

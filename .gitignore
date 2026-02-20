@@ -94,3 +94,8 @@ forge-gui/tools/PerSetTrackingResults
 # Ignore python temporaries
 __pycache__
 *.pyc
+
+forge-game-w1/
+forge-game-w2/
+forge-game-w3/
+forge-game-w4/
