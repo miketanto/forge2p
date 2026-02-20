@@ -468,6 +468,8 @@ def test_decking_out_causes_loss():
     opponent = game.opponents(active.player_id)[0]
     active.zone(ZoneType.LIBRARY).cards.clear()
 
+    # Turn 1 skips draw (play/draw rule). Set to turn 2 so draw triggers.
+    game.phase_handler._turn_number = 2
     advance_to_phase(game, PhaseType.DRAW)
 
     assert game.winner == opponent.player_id

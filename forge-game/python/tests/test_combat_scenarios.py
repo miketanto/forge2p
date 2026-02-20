@@ -61,22 +61,14 @@ class TestCombatScenarios(unittest.TestCase):
 
         # 1. Alice Attacks
         env.step(10) # Select Bear
-        env.step(52) # Confirm
-        
-        # Pass Priority
-        env.step(53) # Alice Pass
-        if game.priority_player.player_id == 2:
-             env.step(53) # Bob Pass
+        env.step(52) # Confirm attackers (P2 gets priority)
+        env.step(53) # P2 passes → advance to DECLARE_BLOCKERS
 
         # 2. Bob Blocks
         env.step(10) # Select Goblin (Slot 10)
         env.step(30) # Target Bear (Slot 30)
-        env.step(52) # Confirm
-
-        # Pass Priority
-        env.step(53) # Bob Pass
-        if game.priority_player.player_id == 1:
-             env.step(53) # Alice Pass
+        env.step(52) # Confirm blocks (P1 gets priority)
+        env.step(53) # P1 passes → advance to COMBAT_DAMAGE
 
         # Check Damage
         self.assertEqual(attacker.damage_marked, 1, "Bear should have 1 damage")
@@ -118,28 +110,20 @@ class TestCombatScenarios(unittest.TestCase):
         # 1. Alice Attacks with Both
         env.step(10) # Select Bear
         env.step(11) # Select Spider
-        env.step(52) # Confirm
-        
-        # Pass Priority
-        env.step(53) # Alice Pass
-        if game.priority_player.player_id == 2:
-             env.step(53) # Bob Pass
+        env.step(52) # Confirm attackers (P2 gets priority)
+        env.step(53) # P2 passes → advance to DECLARE_BLOCKERS
 
         # 2. Bob Blocks
         # Goblin blocks Bear
         env.step(10) # Select Goblin (Slot 10)
         env.step(30) # Target Bear (Slot 30)
-        
+
         # Wall blocks Spider
         env.step(11) # Select Wall (Slot 11)
         env.step(31) # Target Spider (Slot 31)
-        
-        env.step(52) # Confirm
 
-        # Pass Priority
-        env.step(53) # Bob Pass
-        if game.priority_player.player_id == 1:
-             env.step(53) # Alice Pass
+        env.step(52) # Confirm blocks (P1 gets priority)
+        env.step(53) # P1 passes → advance to COMBAT_DAMAGE
 
         # Check Damage
         self.assertEqual(attacker1.damage_marked, 1, "Bear should have 1 damage")
@@ -184,12 +168,8 @@ class TestCombatScenarios(unittest.TestCase):
 
         # 1. Alice Attacks
         env.step(10) # Select Wurm
-        env.step(52) # Confirm
-        
-        # Pass Priority
-        env.step(53) # Alice Pass
-        if game.priority_player.player_id == 2:
-             env.step(53) # Bob Pass
+        env.step(52) # Confirm attackers (P2 gets priority)
+        env.step(53) # P2 passes → advance to DECLARE_BLOCKERS
 
         # 2. Bob Blocks with All
         # Bear (10) -> Wurm (30)
@@ -201,27 +181,20 @@ class TestCombatScenarios(unittest.TestCase):
         # Wall (12) -> Wurm (30)
         env.step(12)
         env.step(30)
-        
-        env.step(52) # Confirm
 
-        # Pass Priority -> Alice gets priority to Order
-        env.step(53) # Bob Pass
-        
+        env.step(52) # Confirm blocks (P1 gets priority)
+
         # 3. Alice Orders Blockers
-        # Alice passes to trigger ordering interception
+        # P1 passes → ordering interception (Wurm has 3 blockers)
         env.step(53)
-        
+
         # Order: Wall (32) -> Bear (30) -> Ogre (31)
-        # Note: Opponent Board slots relative to Alice.
-        # Bob's board: Bear (0->30), Ogre (1->31), Wall (2->32)
+        # Bob's board from Alice's view: Bear (0->30), Ogre (1->31), Wall (2->32)
         env.step(32) # Wall
         env.step(30) # Bear
         env.step(31) # Ogre
-        
-        # Alice Passes Priority (to finish ordering/turn)
-        # Note: After ordering, we return to NEUTRAL. Alice still has priority?
-        # The interception prevents the pass. So we are back in NEUTRAL.
-        # Alice needs to pass again to actually proceed to Damage.
+
+        # P1 passes → advance to COMBAT_DAMAGE
         env.step(53)
 
         # Check Damage
@@ -242,285 +215,182 @@ class TestCombatScenarios(unittest.TestCase):
 
     def test_stack_interaction(self):
         """
-        Scenario: 
+        Scenario: Stack LIFO - Growth saves Wall from Bolt.
         - Alice attacks with Bear (2/2).
         - Bob blocks with Wall (0/3).
-        - Bob casts Giant Growth (Instant) on Wall.
-        - Alice responds with Lightning Bolt (Instant) on Wall.
-        - Stack: [Growth, Bolt].
-        - Bolt resolves -> Wall takes 3 damage -> Dies.
-        - Growth fizzles.
+        - After blocks, Alice casts Lightning Bolt on Wall.
+        - Bob responds with Giant Growth on Wall.
+        - Stack: [Bolt, Growth]. Growth on top.
+        - Growth resolves -> Wall becomes (3/6).
+        - Bolt resolves -> Wall takes 3 damage -> Survives (3/6 with 3 dmg).
+        - Combat Damage: Wall (3/6) deals 3 to Bear -> Bear dies.
+                         Bear (2/2) deals 2 to Wall -> Wall at 5 dmg.
         """
         game, p1, p2 = self._create_game()
-        
+
         # Setup Board
         attacker = Card(card_id=101, owner_id=1, name="Grizzly Bears", types=("Creature",), power=2, toughness=2)
         attacker.controller_id = 1
         attacker.summoning_sick = False
         p1.zone(ZoneType.BATTLEFIELD).add(attacker)
-        
+
         blocker = Card(card_id=201, owner_id=2, name="Wall of Wood", types=("Creature",), power=0, toughness=3)
         blocker.controller_id = 2
         blocker.summoning_sick = False
         p2.zone(ZoneType.BATTLEFIELD).add(blocker)
-        
+
         # Setup Hands
         bolt = Card(card_id=1001, owner_id=1, name="Lightning Bolt", types=("Instant",), mana_cost="R")
         bolt.target_types = ("Creature", "Player")
         p1.zone(ZoneType.HAND).add(bolt)
-        
+
         growth = Card(card_id=2001, owner_id=2, name="Giant Growth", types=("Instant",), mana_cost="G")
         growth.target_types = ("Creature",)
         p2.zone(ZoneType.HAND).add(growth)
-        
-        # Infinite Mana
-        p1.mana_pool.add("R", 10)
-        p2.mana_pool.add("G", 10)
-        
+
+        # Setup Lands for mana (pools drain on phase change)
+        mountain = Card(card_id=1002, owner_id=1, name="Mountain", types=("Land",), mana_production="R")
+        mountain.controller_id = 1
+        p1.zone(ZoneType.BATTLEFIELD).add(mountain)
+
+        forest = Card(card_id=2002, owner_id=2, name="Forest", types=("Land",), mana_production="G")
+        forest.controller_id = 2
+        p2.zone(ZoneType.BATTLEFIELD).add(forest)
+
         game.start()
         self._advance_to_declare_attackers(game)
         env = SequentialForge2PEnv(game)
         env.reset()
 
         # 1. Alice Attacks
-        print("\n--- Step 1: Alice Attacks ---")
-        env.step(10) # Select Bear
-        env.step(52) # Confirm
-        
-        # Pass Priority
-        env.step(53) # Alice Pass
-        if game.priority_player.player_id == 2:
-             env.step(53) # Bob Pass
+        env.step(10) # Select Bear (slot 0 of P1 board: Bear=101 < Mountain=1002)
+        env.step(52) # Confirm attackers (P2 gets priority)
+        env.step(53) # P2 passes → advance to DECLARE_BLOCKERS
 
         # 2. Bob Blocks
-        print("--- Step 2: Bob Blocks ---")
-        env.step(10) # Select Wall
-        env.step(30) # Target Bear
-        
-        # Add mana before confirming blocks, so the mask update after confirm sees it.
-        p2.mana_pool.add("G", 1) # Add mana for Growth
-        p1.mana_pool.add("R", 1) # Add mana for Bolt
-        
-        env.step(52) # Confirm
+        env.step(10) # Select Wall (slot 0 of P2 board: Wall=201 < Forest=2002)
+        env.step(30) # Target Bear (slot 0 of opp board from P2's view)
+        env.step(52) # Confirm blocks (P1 gets priority)
 
-        # 3. Priority in Declare Blockers
-        # Bob has priority first (Active Player is Alice, so Non-Active Player gets priority first in Declare Blockers? 
-        # Actually, usually Active Player gets priority first.
-        # Let's check game logic.
-        # In `game.py`: `_set_priority(self._defending_player_id)` in DECLARE_BLOCKERS.
-        # So Bob (Defender) gets priority first.
-        
-        # Bob casts Giant Growth on Wall
-        # Hand is Slot 0-9. Growth is at index 0 -> Slot 0.
-        print("--- Step 3: Bob casts Giant Growth ---")
-        env.step(0) # Select Growth
-        # Target Wall (My Board, Slot 10)
-        env.step(10) 
-        
-        # Stack: [Growth]
-        # Priority is with Bob (Caster retains priority).
-        env.step(53) # Bob Pass
-        
-        # Priority passes to Alice.
-        
-        # Alice casts Lightning Bolt on Wall
-        # Hand is Slot 0. Bolt is at index 0 -> Slot 0.
-        print("--- Step 4: Alice responds with Lightning Bolt ---")
-        env.step(0) # Select Bolt
-        # Target Wall (Opp Board, Slot 30)
-        # Note: Wall is 201. Alice sees it in Opp Board.
-        # Opp Board starts at 30. Wall is the only card there? No, Bob has lands in library but not on board.
-        # Wall is at index 0 of Bob's board -> Slot 30.
-        env.step(30)
-        
-        # Stack: [Growth, Bolt]
-        
-        # 4. Resolve Stack
-        print("--- Step 5: Resolving Stack (Bolt) ---")
-        env.step(53) # Alice Pass
-        env.step(53) # Bob Pass
-        
-        # Bolt resolves. Wall takes 3 damage.
-        # State-based actions check -> Wall dies.
-        # Note: StateBasedActions resets damage when moving to Graveyard.
-        
-        print(f"Wall Zone: {blocker.zone.zone_type}")
-        self.assertEqual(blocker.zone.zone_type, ZoneType.GRAVEYARD, "Wall should be dead")
-        self.assertEqual(blocker.damage_marked, 0, "Damage should be reset in Graveyard")
-        
-        # Stack: [Growth]
-        # Alice passes
-        print("--- Step 6: Resolving Stack (Growth - Fizzles) ---")
-        env.step(53) # Alice Pass
-        env.step(53) # Bob Pass
-        
-        # Growth resolves. Target is invalid. Should fizzle.
-        # (Our simple engine might raise error or just do nothing)
-        
-        # Pass to Damage Phase
-        print("--- Step 7: Combat Damage ---")
-        env.step(53) # Alice Pass
-        env.step(53) # Bob Pass
-        
-        # Combat Damage
-        # Bear is blocked, but blocker is gone.
-        # Unless Trample, 0 damage to player.
-        # 0 damage to blocker (it's gone).
-        
-        print(f"Bear Damage: {attacker.damage_marked}")
-        print(f"Bob Life: {p2.life}")
-        self.assertEqual(attacker.damage_marked, 0, "Bear should take no damage")
+        # 3. Alice casts Lightning Bolt on Wall
+        # P1 has priority after Confirm blocks. Mountain available for auto-pay.
+        env.step(0)  # Select Bolt from hand (slot 0)
+        env.step(30) # Target Wall (slot 0 of opp board from P1's view)
+        # Stack: [Bolt]. _register_action(P1) → passes=0
+
+        env.step(53) # P1 passes → P2 gets priority
+
+        # 4. Bob responds with Giant Growth on Wall
+        env.step(0)  # Select Growth from hand (slot 0)
+        env.step(10) # Target Wall (slot 0 of P2's own board)
+        # Stack: [Bolt, Growth]. _register_action(P2) → passes=0
+
+        # 5. Resolve Stack (LIFO: Growth first, then Bolt)
+        env.step(53) # P2 passes → P1 gets priority
+        env.step(53) # P1 passes → resolve Growth → Wall becomes (3/6)
+
+        env.step(53) # P1 passes → P2 gets priority
+        env.step(53) # P2 passes → resolve Bolt → Wall takes 3 dmg → (3/6) with 3 dmg → survives
+
+        # 6. Advance to Combat Damage
+        env.step(53) # P1 passes
+        env.step(53) # P2 passes → advance to COMBAT_DAMAGE
+
+        # Combat Damage: Bear (2/2) vs Wall (3/6 with 3 dmg)
+        # Bear deals 2 to Wall → 5 dmg total. Wall deals 3 to Bear → lethal.
+        self.assertEqual(blocker.zone.zone_type, ZoneType.BATTLEFIELD, "Wall should survive (Growth saved it)")
+        self.assertEqual(blocker.damage_marked, 5, "Wall should have 5 damage (3 Bolt + 2 Bear)")
+        self.assertEqual(attacker.zone.zone_type, ZoneType.GRAVEYARD, "Bear should die (Wall hits for 3 after Growth)")
         self.assertEqual(p2.life, 20, "Bob should take no damage")
 
     def test_multiblock_stack_interaction(self):
         """
-        Scenario: "Save the Wurm"
+        Scenario: "Bolt the Blocker"
         1. Alice attacks with Craw Wurm (6/4).
         2. Bob blocks with two Grizzly Bears (2/2 each).
-        3. Alice orders blockers: Bear A, then Bear B.
-        4. Bob casts Giant Growth (+3/+3) on Bear A to save it and kill Wurm.
-           (If successful: Bear A becomes 5/5. Total power 7. Wurm dies.)
-        5. Alice responds with Lightning Bolt (3 dmg) on Bear A.
-        6. Stack: [Growth (Target: Bear A), Bolt (Target: Bear A)].
-        7. Bolt resolves -> Bear A takes 3 damage -> Dies.
-        8. Growth resolves -> Fizzles.
-        9. Combat Damage -> Wurm (6/4) vs Bear B (2/2).
+        3. Alice orders blockers: Bear A first, then Bear B.
+        4. Alice casts Lightning Bolt (3 dmg) on Bear A before combat damage.
+        5. Bolt resolves -> Bear A takes 3 damage -> Dies.
+        6. Combat Damage -> Wurm (6/4) vs Bear B (2/2) only.
            Wurm deals 2 to Bear B (Lethal).
            Bear B deals 2 to Wurm.
            Wurm survives (2 damage marked). Bear B dies.
         """
-        print("\n=== Test: Multi-Block Stack Interaction ===")
         game, p1, p2 = self._create_game()
-        
+
         # Setup Board
         wurm = Card(card_id=105, owner_id=1, name="Craw Wurm", types=("Creature",), power=6, toughness=4)
         wurm.controller_id = 1
         wurm.summoning_sick = False
         p1.zone(ZoneType.BATTLEFIELD).add(wurm)
-        
+
         bear_a = Card(card_id=201, owner_id=2, name="Grizzly Bears A", types=("Creature",), power=2, toughness=2)
         bear_a.controller_id = 2
         bear_a.summoning_sick = False
         p2.zone(ZoneType.BATTLEFIELD).add(bear_a)
-        
+
         bear_b = Card(card_id=202, owner_id=2, name="Grizzly Bears B", types=("Creature",), power=2, toughness=2)
         bear_b.controller_id = 2
         bear_b.summoning_sick = False
         p2.zone(ZoneType.BATTLEFIELD).add(bear_b)
-        
+
         # Setup Hands
         bolt = Card(card_id=1001, owner_id=1, name="Lightning Bolt", types=("Instant",), mana_cost="R")
         bolt.target_types = ("Creature", "Player")
         p1.zone(ZoneType.HAND).add(bolt)
-        
-        growth = Card(card_id=2001, owner_id=2, name="Giant Growth", types=("Instant",), mana_cost="G")
-        growth.target_types = ("Creature",)
-        p2.zone(ZoneType.HAND).add(growth)
-        
-        # Setup Lands (instead of Infinite Mana)
+
+        # Setup Lands for mana
         mountain = Card(card_id=1002, owner_id=1, name="Mountain", types=("Land",), mana_production="R")
         mountain.controller_id = 1
         p1.zone(ZoneType.BATTLEFIELD).add(mountain)
-        
-        forest = Card(card_id=2002, owner_id=2, name="Forest", types=("Land",), mana_production="G")
-        forest.controller_id = 2
-        p2.zone(ZoneType.BATTLEFIELD).add(forest)
-        
+
         game.start()
         self._advance_to_declare_attackers(game)
         env = SequentialForge2PEnv(game)
         env.reset()
 
-        # 1. Alice Attacks
-        print("--- Step 1: Alice Attacks with Craw Wurm ---")
-        env.step(10) # Select Wurm (Slot 10)
-        env.step(52) # Confirm
-        
-        # Pass Priority
-        env.step(53) # Alice Pass
-        if game.priority_player.player_id == 2:
-             env.step(53) # Bob Pass
+        # 1. Alice Attacks with Craw Wurm
+        # P1 board sorted by card_id: Wurm(105)=slot0, Mountain(1002)=slot1
+        env.step(10) # Select Wurm (slot 0)
+        env.step(52) # Confirm attackers (P2 gets priority)
+        env.step(53) # P2 passes → advance to DECLARE_BLOCKERS
 
         # 2. Bob Blocks with Both Bears
-        print("--- Step 2: Bob Blocks with Both Bears ---")
-        # Select Bear A (Slot 10 on P2 board) -> Target Wurm (Slot 30 on P2 view)
-        env.step(10) 
-        env.step(30)
-        
-        # Select Bear B (Slot 11 on P2 board) -> Target Wurm (Slot 30 on P2 view)
-        env.step(11)
-        env.step(30)
-        
-        env.step(52) # Confirm Blocks
+        # P2 board sorted by card_id: Bear A(201)=slot0, Bear B(202)=slot1
+        # P2 opp board (P1): Wurm(105)=slot0, Mountain(1002)=slot1
+        env.step(10) # Select Bear A (P2 board slot 0)
+        env.step(30) # Target Wurm (opp board slot 0)
+        env.step(11) # Select Bear B (P2 board slot 1)
+        env.step(30) # Target Wurm (opp board slot 0)
+        env.step(52) # Confirm blocks (P1 gets priority)
 
-        # 3. Priority in Declare Blockers
-        # Bob gets priority first.
-        print("--- Step 3: Bob casts Giant Growth on Bear A ---")
-        # Bob casts Giant Growth (Hand Slot 0) on Bear A (My Board Slot 10)
-        env.step(0)
-        env.step(10)
-        
-        # Stack: [Growth]
-        # Bob passes priority
+        # 3. Alice Orders Blockers
+        # P1 passes → ordering interception (Wurm has 2 blockers)
         env.step(53)
-        
-        # 4. Alice Responds
-        print("--- Step 4: Alice responds with Lightning Bolt on Bear A ---")
-        # Alice casts Bolt (Hand Slot 0) on Bear A (Opp Board Slot 30)
-        env.step(0)
-        env.step(30)
-        
-        # Stack: [Growth, Bolt]
-        print(f"Stack size before resolve: {len(game.stack)}")
-        print(f"Stack content: {[c.name for c in game.stack]}")
-        if len(game.stack) > 0:
-            print(f"Top of stack: {game.stack.top().name}")
-        
-        # 5. Resolve Stack
-        print("--- Step 5: Resolving Stack (Bolt) ---")
-        env.step(53) # Alice Pass
-        env.step(53) # Bob Pass
-        
-        # Bolt resolves -> Bear A dies.
-        print(f"Bear A Damage: {bear_a.damage_marked}")
-        print(f"Bear A Zone: {bear_a.zone.zone_type}")
+
+        # P1 opp board (P2): Bear A(201)=slot0, Bear B(202)=slot1
+        env.step(30) # Bear A first
+        env.step(31) # Bear B second
+        # Ordering complete → back to NEUTRAL
+
+        # 4. Alice casts Lightning Bolt on Bear A
+        # Mountain available for auto-pay
+        env.step(0)  # Select Bolt from hand (slot 0)
+        env.step(30) # Target Bear A (opp board slot 0)
+        # Stack: [Bolt]. _register_action(P1) → passes=0
+
+        # 5. Resolve Bolt
+        env.step(53) # P1 passes → P2 gets priority
+        env.step(53) # P2 passes → resolve Bolt → Bear A dies
+
         self.assertEqual(bear_a.zone.zone_type, ZoneType.GRAVEYARD, "Bear A should be dead")
-        
-        print("--- Step 6: Resolving Stack (Growth - Fizzles) ---")
-        env.step(53) # Alice Pass
-        env.step(53) # Bob Pass
-        
-        # 6. Ordering (Skipped because Bear A is dead)
-        # Alice passes priority to proceed to damage.
-        # Since only 1 blocker remains, no ordering interception happens.
-        print("--- Step 7: Proceed to Damage (No Ordering needed) ---")
-        env.step(53) # Bob Pass (Stack empty)
-        env.step(53) # Alice Pass (Stack empty -> Intercept check -> No multi-blockers -> Advance Phase)
-        
-        # 7. Combat Damage
-        print("--- Step 8: Combat Damage ---")
-        # Damage happens immediately on phase change.
-        
-        # Wurm (6/4) vs Bear B (2/2).
-        # Wurm deals 2 to Bear B (Lethal).
-        # Bear B deals 2 to Wurm.
-        
-        print(f"Bear B Zone: {bear_b.zone.zone_type}")
-        print(f"Wurm Damage: {wurm.damage_marked}")
-        
-        self.assertEqual(bear_b.zone.zone_type, ZoneType.GRAVEYARD, "Bear B should be dead")
-        self.assertEqual(wurm.damage_marked, 2, "Wurm should take 2 damage")
-        self.assertEqual(wurm.zone.zone_type, ZoneType.BATTLEFIELD, "Wurm should survive")
-        self.assertEqual(p2.life, 20, "Bob should take no damage")
-        env.step(53) # Bob Pass
-        
-        # Wurm (6/4) vs Bear B (2/2).
-        # Wurm deals 2 to Bear B (Lethal).
-        # Bear B deals 2 to Wurm.
-        
-        print(f"Bear B Zone: {bear_b.zone.zone_type}")
-        print(f"Wurm Damage: {wurm.damage_marked}")
-        
+
+        # 6. Advance to Combat Damage
+        env.step(53) # P1 passes
+        env.step(53) # P2 passes → advance to COMBAT_DAMAGE
+
+        # 7. Combat Damage: Wurm (6/4) vs Bear B (2/2) only
+        # Wurm deals 2 to Bear B (lethal). Bear B deals 2 to Wurm.
         self.assertEqual(bear_b.zone.zone_type, ZoneType.GRAVEYARD, "Bear B should be dead")
         self.assertEqual(wurm.damage_marked, 2, "Wurm should take 2 damage")
         self.assertEqual(wurm.zone.zone_type, ZoneType.BATTLEFIELD, "Wurm should survive")
