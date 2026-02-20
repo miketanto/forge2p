@@ -94,9 +94,9 @@ class GameAction:
         if len(drawn) < count:
             opponents = self._game.opponents(player.player_id)
             if opponents:
-                self._game.finish(opponents[0].player_id)
+                self._game.finish(opponents[0].player_id, reason="deckout")
             else:
-                self._game.finish(player.player_id)
+                self._game.finish(player.player_id, reason="deckout")
         self._game.state_based_actions.check()
         return drawn
 
@@ -181,6 +181,10 @@ class GameAction:
             destination = controller.zone(ZoneType.BATTLEFIELD)
             card.summoning_sick = True
             self.change_zone(card, destination, cause="resolve-permanent")
+        elif card.is_enchantment() or card.is_artifact():
+            destination = controller.zone(ZoneType.BATTLEFIELD)
+            card.summoning_sick = False
+            self.change_zone(card, destination, cause="resolve-permanent")
         else:
             target = self._pending_targets.pop(card.card_id, None)
             self._resolve_spell_effect(card, target)
@@ -245,7 +249,8 @@ class GameAction:
                 raise ValueError("Cannot attack with a card you do not control")
             if not attacker.can_attack():
                 raise ValueError(f"{attacker.name} cannot attack")
-            attacker.tap()
+            if not attacker.has_keyword("VIGILANCE"):
+                attacker.tap()
             self.combat_state.declare_attacker(attacker, defender)
         self._game._register_action(controller.player_id)
 
@@ -254,6 +259,8 @@ class GameAction:
             raise ValueError("Blocker must be controlled by defending player")
         if not blocker.can_block():
             raise ValueError(f"{blocker.name} cannot block")
+        if not blocker.can_block_attacker(attacker_card):
+            raise ValueError(f"{blocker.name} cannot block {attacker_card.name} (Flying)")
         self.combat_state.declare_blocker(attacker_card.card_id, blocker)
         self._game._register_action(defender.player_id)
 
@@ -279,6 +286,12 @@ class GameAction:
             return
         if card.name == "Drill Shot" and target is not None:
             deal_damage(target, 3)
+        elif card.name == "Shock" and target is not None:
+            deal_damage(target, 2)
+        elif card.name == "Battlegrowth" and isinstance(target, Card):
+            target.add_counters("P1P1", 1)
+        elif card.name == "Divination":
+            self.draw_cards(controller, 2)
 
     def _auto_pay_cost(self, controller: Player, cost: ManaCost) -> bool:
         pool_snapshot = dict(controller.mana_pool.as_dict())

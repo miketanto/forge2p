@@ -54,45 +54,112 @@ class CombatState:
                 return True
         return False
 
+    def validate_blocks(self) -> List[str]:
+        """Validate block declarations. Returns list of error strings (empty = valid)."""
+        errors: List[str] = []
+        for group in self._attackers.values():
+            attacker = group.attacker
+            if attacker.has_keyword("MENACE") and 0 < len(group.blockers) < 2:
+                errors.append(
+                    f"{attacker.name} has Menace and requires at least 2 blockers"
+                )
+        return errors
+
     def groups(self) -> List[CombatGroup]:
         return list(self._attackers.values())
 
+    def _has_first_strike_participants(self) -> bool:
+        """Check if any combat participant has first strike or double strike."""
+        for group in self._attackers.values():
+            if group.attacker.has_keyword("FIRST_STRIKE") or group.attacker.has_keyword("DOUBLE_STRIKE"):
+                return True
+            for blocker in group.blockers:
+                if blocker.has_keyword("FIRST_STRIKE") or blocker.has_keyword("DOUBLE_STRIKE"):
+                    return True
+        return False
+
+    def assign_first_strike_damage(self) -> None:
+        """First-strike damage step: only first/double strikers deal damage."""
+        self._assign_damage_step(first_strike_only=True)
+
+    def assign_regular_damage(self) -> None:
+        """Regular damage step: non-first-strikers deal damage, plus double strikers again."""
+        self._assign_damage_step(first_strike_only=False)
+
     def assign_combat_damage(self) -> None:
+        """Full combat damage (both steps combined for when no first/double strike exists)."""
+        if self._has_first_strike_participants():
+            self.assign_first_strike_damage()
+            self.assign_regular_damage()
+        else:
+            self._assign_damage_step(first_strike_only=False)
+
+    def _creature_deals_damage_this_step(self, creature: Card, first_strike_only: bool) -> bool:
+        """Determine if a creature deals damage in the current step."""
+        has_fs = creature.has_keyword("FIRST_STRIKE")
+        has_ds = creature.has_keyword("DOUBLE_STRIKE")
+        if first_strike_only:
+            return has_fs or has_ds
+        else:
+            # Regular step: creatures without first strike, plus double strikers
+            return not has_fs or has_ds
+
+    def _lethal_for_blocker(self, attacker: Card, blocker: Card) -> int:
+        """How much damage the attacker needs to assign to be lethal to blocker."""
+        if attacker.has_keyword("DEATHTOUCH"):
+            already = blocker.damage_marked
+            return 0 if already > 0 else 1
+        toughness = blocker.effective_toughness
+        return max(0, toughness - blocker.damage_marked)
+
+    def _assign_damage_step(self, first_strike_only: bool) -> None:
         for group in self._attackers.values():
             attacker = group.attacker
             if attacker.zone is None or attacker.zone.zone_type != ZoneType.BATTLEFIELD:
                 continue
-            attacker_power = max(attacker.power or 0, 0)
+
+            attacker_power = attacker.effective_power
+            attacker_deals = self._creature_deals_damage_this_step(attacker, first_strike_only)
             was_blocked = len(group.blockers) > 0
             order = self._resolve_blocker_order(group)
-            if not order:
-                if not was_blocked and attacker_power > 0:
-                    group.defender.lose_life(attacker_power)
-                continue
 
-            remaining_damage = attacker_power
-            for blocker in order:
-                if remaining_damage <= 0:
-                    break
+            # Attacker damage to blockers / player
+            if attacker_deals:
+                if not order:
+                    if not was_blocked and attacker_power > 0:
+                        group.defender.lose_life(attacker_power)
+                else:
+                    remaining_damage = attacker_power
+                    for blocker in order:
+                        if remaining_damage <= 0:
+                            break
+                        if blocker.zone is None or blocker.zone.zone_type != ZoneType.BATTLEFIELD:
+                            continue
+                        lethal_needed = self._lethal_for_blocker(attacker, blocker)
+                        if lethal_needed <= 0:
+                            continue
+                        assign = min(remaining_damage, lethal_needed)
+                        blocker.mark_damage(assign)
+                        if attacker.has_keyword("DEATHTOUCH"):
+                            blocker.deathtouch_damage = True
+                        remaining_damage -= assign
+                        if assign < lethal_needed:
+                            break
+
+                    # Trample: excess damage to defending player
+                    if remaining_damage > 0 and attacker.has_keyword("TRAMPLE"):
+                        group.defender.lose_life(remaining_damage)
+
+            # Blocker damage to attacker
+            for blocker in (order if order else []):
                 if blocker.zone is None or blocker.zone.zone_type != ZoneType.BATTLEFIELD:
                     continue
-                toughness = blocker.toughness or 0
-                lethal_needed = max(0, toughness - blocker.damage_marked)
-                if lethal_needed <= 0:
-                    continue
-                assign = min(remaining_damage, lethal_needed)
-                blocker.mark_damage(assign)
-                remaining_damage -= assign
-                if assign < lethal_needed:
-                    break
-
-            total_blocker_power = sum(
-                max(blocker.power or 0, 0)
-                for blocker in order
-                if blocker.zone is not None and blocker.zone.zone_type == ZoneType.BATTLEFIELD
-            )
-            if total_blocker_power > 0:
-                attacker.mark_damage(total_blocker_power)
+                if self._creature_deals_damage_this_step(blocker, first_strike_only):
+                    blocker_power = blocker.effective_power
+                    if blocker_power > 0:
+                        attacker.mark_damage(blocker_power)
+                        if blocker.has_keyword("DEATHTOUCH"):
+                            attacker.deathtouch_damage = True
 
     def _resolve_blocker_order(self, group: CombatGroup) -> List[Card]:
         blockers = [blocker for blocker in group.blockers if blocker.zone and blocker.zone.zone_type == ZoneType.BATTLEFIELD]
