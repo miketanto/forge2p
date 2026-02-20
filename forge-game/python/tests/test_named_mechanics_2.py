@@ -529,3 +529,76 @@ class TestFirebolt:
         actions = game.legal_actions()
         flashback_actions = [a for a in actions if str(bolt.card_id) in a and "flashback" in a]
         assert len(flashback_actions) == 0
+
+
+# ---------------------------------------------------------------------------
+# Phase 3c: Think Twice (flashback instant — draw a card)
+# ---------------------------------------------------------------------------
+
+
+def _make_think_twice(owner_id: int, card_id: int = 9200) -> Card:
+    return Card(
+        card_id=card_id,
+        name="Think Twice",
+        owner_id=owner_id,
+        mana_cost="1U",
+        types=("Instant",),
+        flashback_cost="2U",
+    )
+
+
+class TestThinkTwice:
+    """Think Twice: {1U} Instant, draw a card. Flashback {2U}."""
+
+    def test_cast_from_hand(self):
+        """Cast from hand: draw 1 card, goes to graveyard."""
+        game = build_game()
+        advance_to_phase(game, PhaseType.MAIN_PRECOMBAT)
+        player = game.active_player
+
+        tt = _make_think_twice(player.player_id)
+        tt.controller_id = player.player_id
+        player.zone(ZoneType.HAND).add(tt)
+        player.add_mana("U", 2)
+
+        hand_before = len(player.zone(ZoneType.HAND))  # includes Think Twice
+        game.action.cast_spell(tt, player)
+        game.action.resolve_top_of_stack()
+
+        # Drew 1 card, but Think Twice left hand (-1+1 = net 0)
+        assert len(player.zone(ZoneType.HAND)) == hand_before - 1 + 1
+        assert tt.zone.zone_type == ZoneType.GRAVEYARD
+
+    def test_flashback_from_graveyard(self):
+        """Flashback from graveyard: draw 1, goes to exile."""
+        game = build_game()
+        advance_to_phase(game, PhaseType.MAIN_PRECOMBAT)
+        player = game.active_player
+
+        tt = _make_think_twice(player.player_id)
+        tt.controller_id = player.player_id
+        player.zone(ZoneType.GRAVEYARD).add(tt)
+        player.add_mana("U", 3)
+
+        hand_before = len(player.zone(ZoneType.HAND))
+        game.action.cast_spell_flashback(tt, player)
+        game.action.resolve_top_of_stack()
+
+        assert len(player.zone(ZoneType.HAND)) == hand_before + 1
+        assert tt.zone.zone_type == ZoneType.EXILE
+
+    def test_instant_speed_flashback(self):
+        """Think Twice is an instant, so flashback works outside main phases."""
+        game = build_game()
+        advance_to_phase(game, PhaseType.UPKEEP)
+        player = game.active_player
+
+        tt = _make_think_twice(player.player_id)
+        tt.controller_id = player.player_id
+        player.zone(ZoneType.GRAVEYARD).add(tt)
+        player.add_mana("U", 3)
+
+        # Instant speed: should appear in legal actions even during upkeep
+        actions = game.legal_actions()
+        flashback_actions = [a for a in actions if "flashback" in a]
+        assert len(flashback_actions) > 0

@@ -483,5 +483,12 @@ def _register_default_content() -> None:
 
     register_spell_effect("Firebolt", firebolt)
 
+    # --- Think Twice (W3: Flashback instant — draw a card) ---
+
+    def think_twice(context: SpellContext, target: Optional[object]) -> None:
+        context.game.action.draw_cards(context.controller, 1)
+
+    register_spell_effect("Think Twice", think_twice)
+
 
 _register_default_content()
