@@ -27,7 +27,10 @@ class StateBasedActions:
         for player in self.game.players:
             battlefield = player.zone(ZoneType.BATTLEFIELD)
             for permanent in list(battlefield):
-                if permanent.lethal_damage_received():
+                if permanent.is_creature() and (permanent.toughness or 0) <= 0:
+                    # Zero toughness kills even indestructible creatures
+                    to_graveyard.append(permanent)
+                elif permanent.lethal_damage_received() and not permanent.has_keyword("INDESTRUCTIBLE"):
                     to_graveyard.append(permanent)
         for card in to_graveyard:
             owner = self.game.player(card.owner_id)

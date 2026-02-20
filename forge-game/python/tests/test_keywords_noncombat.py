@@ -405,3 +405,77 @@ class TestWard:
 
         # Own spell should resolve normally - ward doesn't apply
         assert buff.zone.zone_type is ZoneType.GRAVEYARD
+
+
+# ---------------------------------------------------------------------------
+# Indestructible
+# ---------------------------------------------------------------------------
+
+
+class TestIndestructible:
+    def test_indestructible_creature_survives_lethal_damage(self):
+        """Creature with INDESTRUCTIBLE survives lethal damage."""
+        game = build_game()
+        active = game.active_player
+
+        indestructible = Card(
+            card_id=9400,
+            name="Darksteel Colossus",
+            owner_id=active.player_id,
+            types=("Creature",),
+            power=11,
+            toughness=11,
+            keywords={"INDESTRUCTIBLE"},
+        )
+        active.zone(ZoneType.BATTLEFIELD).add(indestructible)
+        indestructible.controller_id = active.player_id
+        indestructible.summoning_sick = False
+
+        indestructible.mark_damage(20)
+        game.state_based_actions.check()
+
+        assert indestructible.zone.zone_type is ZoneType.BATTLEFIELD
+
+    def test_normal_creature_dies_to_lethal_damage(self):
+        """Normal creature without INDESTRUCTIBLE dies to lethal damage."""
+        game = build_game()
+        active = game.active_player
+
+        creature = Card(
+            card_id=9401,
+            name="Grizzly Bears",
+            owner_id=active.player_id,
+            types=("Creature",),
+            power=2,
+            toughness=2,
+        )
+        active.zone(ZoneType.BATTLEFIELD).add(creature)
+        creature.controller_id = active.player_id
+
+        creature.mark_damage(3)
+        game.state_based_actions.check()
+
+        assert creature.zone.zone_type is ZoneType.GRAVEYARD
+
+    def test_indestructible_dies_to_zero_toughness(self):
+        """Indestructible creature dies when toughness reaches 0 (e.g., -X/-X effects)."""
+        game = build_game()
+        active = game.active_player
+
+        indestructible = Card(
+            card_id=9410,
+            name="Indestructible Bear",
+            owner_id=active.player_id,
+            types=("Creature",),
+            power=2,
+            toughness=2,
+            keywords={"INDESTRUCTIBLE"},
+        )
+        active.zone(ZoneType.BATTLEFIELD).add(indestructible)
+        indestructible.controller_id = active.player_id
+
+        # Simulate -X/-X reducing toughness to 0 via counters
+        indestructible.toughness = 0
+        game.state_based_actions.check()
+
+        assert indestructible.zone.zone_type is ZoneType.GRAVEYARD
