@@ -323,3 +323,73 @@ def test_equipment_stays_when_creature_dies():
     assert equipment.zone.zone_type is ZoneType.BATTLEFIELD
     assert equipment.attached_to is None
     assert creature.zone.zone_type is ZoneType.GRAVEYARD
+
+
+# ---------- Phase 5: Artifact Tokens ----------
+
+
+def test_treasure_token_creation():
+    """Create a Treasure token - it appears on the battlefield as an Artifact."""
+    from forge2p.game_action_util import create_treasure_token
+
+    game = build_game()
+    player = game.active_player
+
+    treasure = create_treasure_token(game, player)
+
+    assert treasure.zone.zone_type is ZoneType.BATTLEFIELD
+    assert treasure.is_artifact()
+    assert "Treasure" in treasure.subtypes
+    assert treasure.controller_id == player.player_id
+
+
+def test_treasure_token_sacrifice_adds_mana():
+    """Sacrificing a Treasure should add one mana of any color."""
+    from forge2p.game_action_util import create_treasure_token
+
+    game = build_game()
+    player = game.active_player
+
+    treasure = create_treasure_token(game, player)
+
+    assert player.mana_pool.total_mana() == 0
+
+    # Activate sacrifice ability - adds mana
+    game.action.activate_ability(treasure, "sacrifice_treasure", player)
+
+    assert player.mana_pool.total_mana() == 1
+    assert treasure.zone.zone_type is ZoneType.GRAVEYARD
+
+
+def test_food_token_creation():
+    """Create a Food token - it appears on the battlefield as an Artifact."""
+    from forge2p.game_action_util import create_food_token
+
+    game = build_game()
+    player = game.active_player
+
+    food = create_food_token(game, player)
+
+    assert food.zone.zone_type is ZoneType.BATTLEFIELD
+    assert food.is_artifact()
+    assert "Food" in food.subtypes
+    assert food.controller_id == player.player_id
+
+
+def test_food_token_sacrifice_gains_life():
+    """Pay 2 mana and sacrifice Food to gain 3 life."""
+    from forge2p.game_action_util import create_food_token
+
+    game = build_game()
+    player = game.active_player
+
+    food = create_food_token(game, player)
+    starting_life = player.life
+
+    # Add mana for the {2} cost
+    player.add_mana("W", 2)
+
+    game.action.activate_ability(food, "sacrifice_food", player)
+
+    assert player.life == starting_life + 3
+    assert food.zone.zone_type is ZoneType.GRAVEYARD

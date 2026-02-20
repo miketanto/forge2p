@@ -273,6 +273,47 @@ def can_generate_cost(controller: Player, cost: ManaCost) -> bool:
     return True
 
 
+_next_token_id = 90000
+
+
+def _allocate_token_id() -> int:
+    global _next_token_id
+    _next_token_id += 1
+    return _next_token_id
+
+
+def create_treasure_token(game: "Game", controller: Player) -> Card:
+    """Create a Treasure artifact token on the battlefield."""
+    token = Card(
+        card_id=_allocate_token_id(),
+        name="Treasure",
+        owner_id=controller.player_id,
+        types=("Artifact",),
+        subtypes=("Treasure",),
+    )
+    token.controller_id = controller.player_id
+    token.summoning_sick = False
+    battlefield = controller.zone(ZoneType.BATTLEFIELD)
+    game.action.change_zone(token, battlefield, cause="create-token")
+    return token
+
+
+def create_food_token(game: "Game", controller: Player) -> Card:
+    """Create a Food artifact token on the battlefield."""
+    token = Card(
+        card_id=_allocate_token_id(),
+        name="Food",
+        owner_id=controller.player_id,
+        types=("Artifact",),
+        subtypes=("Food",),
+    )
+    token.controller_id = controller.player_id
+    token.summoning_sick = False
+    battlefield = controller.zone(ZoneType.BATTLEFIELD)
+    game.action.change_zone(token, battlefield, cause="create-token")
+    return token
+
+
 def _register_default_content() -> None:
     """Populate the registries with the minimal self-play card pool."""
 
@@ -299,6 +340,35 @@ def _register_default_content() -> None:
     register_spell_effect("Drill Shot", drill_shot)
     register_spell_effect("Lightning Bolt", lightning_bolt)
     register_spell_effect("Giant Growth", giant_growth)
+
+    # Treasure token: sacrifice to add one mana of any color
+    def sacrifice_treasure(ctx: ActivatedAbilityContext, target: Optional[object]) -> None:
+        controller = ctx.controller
+        controller.add_mana("W", 1)  # Simplified: adds W (any color)
+        owner = ctx.game.player(ctx.source.owner_id)
+        graveyard = owner.zone(ZoneType.GRAVEYARD)
+        ctx.game.action.change_zone(ctx.source, graveyard, cause="sacrifice")
+
+    register_activated_ability("Treasure", ActivatedAbilityTemplate(
+        key="sacrifice_treasure",
+        effect=sacrifice_treasure,
+        description="Sacrifice this artifact: Add one mana of any color.",
+    ))
+
+    # Food token: pay {2}, sacrifice to gain 3 life
+    def sacrifice_food(ctx: ActivatedAbilityContext, target: Optional[object]) -> None:
+        controller = ctx.controller
+        controller.gain_life(3)
+        owner = ctx.game.player(ctx.source.owner_id)
+        graveyard = owner.zone(ZoneType.GRAVEYARD)
+        ctx.game.action.change_zone(ctx.source, graveyard, cause="sacrifice")
+
+    register_activated_ability("Food", ActivatedAbilityTemplate(
+        key="sacrifice_food",
+        effect=sacrifice_food,
+        mana_cost="2",
+        description="{2}, Sacrifice this artifact: You gain 3 life.",
+    ))
 
 
 _register_default_content()
