@@ -404,3 +404,71 @@ class TestProwess:
         assert len(swiftspear.temporary_effects) == 0
         assert swiftspear.power == 1
         assert swiftspear.toughness == 2
+
+
+class TestStormchaserDrake:
+    """Tests for Stormchaser Drake — Prowess + Flying."""
+
+    def test_stormchaser_prowess_on_noncreature(self):
+        """Cast a noncreature spell → Stormchaser Drake gets +1/+1 (becomes 2/4)."""
+        game = build_game()
+        p1 = game.players[0]
+
+        drake = make_creature(860, "Stormchaser Drake", p1.player_id, 1, 3,
+                              mana_cost="1U", keywords=["FLYING"])
+        _place_on_battlefield(game, drake, p1)
+        drake.summoning_sick = False
+
+        # Give mana
+        island = make_land(861, "Island", p1.player_id, "U")
+        island.controller_id = p1.player_id
+        p1.zone(ZoneType.BATTLEFIELD).add(island)
+
+        advance_to_phase(game, PhaseType.MAIN_PRECOMBAT)
+
+        p2 = game.players[1]
+        target = make_creature(862, "Dummy", p2.player_id, 5, 5)
+        _place_on_battlefield(game, target, p2)
+
+        # Cast a noncreature spell (we'll use a generic instant)
+        spell = Card(card_id=863, name="Unsummon", owner_id=p1.player_id,
+                     mana_cost="U", types=("Instant",), target_types=("CREATURE",))
+        p1.zone(ZoneType.HAND).add(spell)
+        game.action.cast_spell(spell, p1, target=target)
+
+        effective_power = drake.power + sum(e.power_mod for e in drake.temporary_effects)
+        effective_toughness = drake.toughness + sum(e.toughness_mod for e in drake.temporary_effects)
+        assert effective_power == 2
+        assert effective_toughness == 4
+
+    def test_stormchaser_bonus_is_temporary(self):
+        """Prowess bonus goes away at cleanup."""
+        game = build_game()
+        p1 = game.players[0]
+
+        drake = make_creature(860, "Stormchaser Drake", p1.player_id, 1, 3,
+                              mana_cost="1U", keywords=["FLYING"])
+        _place_on_battlefield(game, drake, p1)
+        drake.summoning_sick = False
+
+        island = make_land(861, "Island", p1.player_id, "U")
+        island.controller_id = p1.player_id
+        p1.zone(ZoneType.BATTLEFIELD).add(island)
+
+        advance_to_phase(game, PhaseType.MAIN_PRECOMBAT)
+
+        p2 = game.players[1]
+        target = make_creature(862, "Dummy", p2.player_id, 5, 5)
+        _place_on_battlefield(game, target, p2)
+
+        spell = Card(card_id=863, name="Unsummon", owner_id=p1.player_id,
+                     mana_cost="U", types=("Instant",), target_types=("CREATURE",))
+        p1.zone(ZoneType.HAND).add(spell)
+        game.action.cast_spell(spell, p1, target=target)
+
+        assert len(drake.temporary_effects) == 1
+
+        advance_to_phase(game, PhaseType.CLEANUP)
+        assert len(drake.temporary_effects) == 0
+        assert drake.power == 1
+        assert drake.toughness == 3
