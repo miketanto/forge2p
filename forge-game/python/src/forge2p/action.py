@@ -357,7 +357,8 @@ class GameAction:
     # Combat Support
 
     def declare_attackers(self, controller: Player, defender: Player, attackers: Iterable[Card]) -> None:
-        for attacker in attackers:
+        attacker_list = list(attackers)
+        for attacker in attacker_list:
             if attacker.controller_id != controller.player_id:
                 raise ValueError("Cannot attack with a card you do not control")
             if not attacker.can_attack():
@@ -371,6 +372,8 @@ class GameAction:
                 {"card_id": attacker.card_id, "card_name": attacker.name,
                  "controller_id": controller.player_id, "defending_player_id": defender.player_id},
             ))
+        if attacker_list:
+            self._game.set_attacked_this_turn(controller.player_id)
         self._game._register_action(controller.player_id)
 
     def declare_blocker(self, defender: Player, attacker_card: Card, blocker: Card) -> None:
