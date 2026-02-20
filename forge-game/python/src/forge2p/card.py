@@ -45,6 +45,9 @@ class Card:
     attached_to: Optional[int] = None
     attachments: List[int] = field(default_factory=list)
     is_token: bool = False
+    kicker_cost: Optional[str] = None
+    was_kicked: bool = False
+    x_value: int = 0
 
     def has_keyword(self, kw: str) -> bool:
         upper = kw.upper()
