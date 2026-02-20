@@ -66,6 +66,8 @@ class GameAction:
         final_event = self.replacement_handler.apply(event)
         self.trigger_handler.dispatch(final_event)
         if destination.zone_type == ZoneType.BATTLEFIELD:
+            if card.enters_tapped:
+                card.tap()
             controller_id = card.controller_id or card.owner_id
             if controller_id is not None:
                 controller = self._game.player(controller_id)

@@ -30,6 +30,7 @@ class Card:
     damage_marked: int = 0
     target_types: Tuple[str, ...] = ()
     keywords: Set[str] = field(default_factory=set)
+    enters_tapped: bool = False
 
     def has_keyword(self, kw: str) -> bool:
         return kw.upper() in self.keywords

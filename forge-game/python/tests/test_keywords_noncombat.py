@@ -580,3 +580,75 @@ class TestLifelink:
         self._setup_combat(game, attacker)
 
         assert active.life == starting_life
+
+
+# ---------------------------------------------------------------------------
+# Enters-Tapped
+# ---------------------------------------------------------------------------
+
+
+class TestEntersTapped:
+    def test_land_enters_tapped(self):
+        """Land with enters_tapped enters the battlefield tapped."""
+        game = build_game()
+        advance_to_phase(game, PhaseType.MAIN_PRECOMBAT)
+        player = game.active_player
+
+        tapland = Card(
+            card_id=9600,
+            name="Gruul Guildgate",
+            owner_id=player.player_id,
+            types=("Land",),
+            mana_production="RG",
+            enters_tapped=True,
+        )
+        player.zone(ZoneType.HAND).add(tapland)
+
+        game.action.play_land(tapland, player)
+
+        assert tapland.zone.zone_type is ZoneType.BATTLEFIELD
+        assert tapland.tapped is True
+
+    def test_creature_enters_tapped(self):
+        """Creature with enters_tapped enters the battlefield tapped."""
+        game = build_game()
+        player = game.active_player
+
+        creature = Card(
+            card_id=9610,
+            name="Tapped Creature",
+            owner_id=player.player_id,
+            mana_cost="G",
+            types=("Creature",),
+            power=2,
+            toughness=2,
+            enters_tapped=True,
+        )
+        player.zone(ZoneType.HAND).add(creature)
+        player.add_mana("G", 1)
+
+        game.action.cast_spell(creature, player)
+        game.action.resolve_top_of_stack()
+
+        assert creature.zone.zone_type is ZoneType.BATTLEFIELD
+        assert creature.tapped is True
+
+    def test_normal_land_enters_untapped(self):
+        """Normal land enters the battlefield untapped."""
+        game = build_game()
+        advance_to_phase(game, PhaseType.MAIN_PRECOMBAT)
+        player = game.active_player
+
+        land = Card(
+            card_id=9620,
+            name="Forest",
+            owner_id=player.player_id,
+            types=("Land",),
+            mana_production="G",
+        )
+        player.zone(ZoneType.HAND).add(land)
+
+        game.action.play_land(land, player)
+
+        assert land.zone.zone_type is ZoneType.BATTLEFIELD
+        assert land.tapped is False
