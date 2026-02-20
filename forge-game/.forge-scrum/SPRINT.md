@@ -7,10 +7,10 @@
 
 | Worker | Workstream | Branch | Status | Notes |
 |--------|-----------|--------|--------|-------|
-| W1 | Event System + Core Triggers | `w1/sprint-2/event-triggers` | READY | 10 new EventTypes, emit at correct points, Soul Warden/Blood Artist/Firebrand Archer trigger cards |
-| W2 | Landfall + Prowess + Raid | `w2/sprint-2/named-mechanics-1` | READY | attacked-this-turn flag, Landfall/Prowess/Raid mechanics with test cards |
-| W3 | Threshold + Morbid + Flashback | `w3/sprint-2/named-mechanics-2` | READY | Threshold/Morbid conditions, creature-died tracking, Flashback + AlternateCost framework |
-| W4 | Kicker + X Costs + Counters | `w4/sprint-2/kicker-x-costs` | READY | Kicker/X costs in mana system, stun counters, -1/-1 counters |
+| W1 | Event System + Core Triggers | `w1/sprint-2/event-triggers` | MERGED | 10 new EventTypes, emit at correct points, Soul Warden/Blood Artist/Firebrand Archer trigger cards |
+| W2 | Landfall + Prowess + Raid | `w2/sprint-2/named-mechanics-1` | MERGED | attacked-this-turn flag, Landfall/Prowess/Raid mechanics with test cards |
+| W3 | Threshold + Morbid + Flashback | `w3/sprint-2/named-mechanics-2` | MERGED | Threshold/Morbid conditions, creature-died tracking, Flashback + AlternateCost framework |
+| W4 | Kicker + X Costs + Counters | `w4/sprint-2/kicker-x-costs` | MERGED | Kicker/X costs in mana system, stun counters, -1/-1 counters |
 
 ### Dependencies
 ```
@@ -21,11 +21,11 @@ Merge order: W1 → W2 → W3 → W4
 ```
 
 ### Merge Checklist
-- [ ] W1 merged to master (full test suite passes)
-- [ ] W2 merged to master (full test suite passes)
-- [ ] W3 merged to master (full test suite passes)
-- [ ] W4 merged to master (full test suite passes)
-- [ ] Integration tests pass across all merged features
+- [x] W1 merged to master (full test suite passes)
+- [x] W2 merged to master (full test suite passes)
+- [x] W3 merged to master (full test suite passes)
+- [x] W4 merged to master (full test suite passes)
+- [x] Integration tests pass across all merged features (312/312 passing)
 - [ ] Sprint 3 branches created from updated master
 
 ---
