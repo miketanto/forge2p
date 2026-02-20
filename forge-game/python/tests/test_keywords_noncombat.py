@@ -100,3 +100,128 @@ class TestHaste:
         )
         assert card.has_keyword("HASTE") is True
         assert card.has_keyword("FLYING") is False
+
+
+# ---------------------------------------------------------------------------
+# Flash
+# ---------------------------------------------------------------------------
+
+
+class TestFlash:
+    def test_flash_creature_castable_during_opponents_turn(self):
+        """Creature with FLASH can be cast during the opponent's turn."""
+        game = build_game()
+        active = game.active_player
+        opponent = game.opponents(active.player_id)[0]
+
+        # Advance to opponent's turn by going through all phases
+        advance_to_phase(game, PhaseType.CLEANUP)
+        game.advance_phase()  # Move to opponent's untap
+
+        # Now advance to opponent's main phase
+        advance_to_phase(game, PhaseType.MAIN_PRECOMBAT)
+        assert game.active_player.player_id == opponent.player_id
+
+        flash_creature = Card(
+            card_id=9100,
+            name="Aven Interrupter",
+            owner_id=active.player_id,
+            mana_cost="W",
+            types=("Creature",),
+            power=2,
+            toughness=2,
+            keywords={"FLASH"},
+        )
+        active.zone(ZoneType.HAND).add(flash_creature)
+        active.add_mana("W", 1)
+
+        # Give priority to the non-active player (original active)
+        game._set_priority(active.player_id)
+
+        # Flash creature should be castable even though it's not our turn
+        can_cast = game._can_cast_card(flash_creature, active, PhaseType.MAIN_PRECOMBAT)
+        assert can_cast is True
+
+    def test_flash_creature_castable_during_combat(self):
+        """Creature with FLASH can be cast during combat phases."""
+        game = build_game()
+        player = game.active_player
+
+        flash_creature = Card(
+            card_id=9101,
+            name="Ambush Viper",
+            owner_id=player.player_id,
+            mana_cost="G",
+            types=("Creature",),
+            power=2,
+            toughness=1,
+            keywords={"FLASH"},
+        )
+        player.zone(ZoneType.HAND).add(flash_creature)
+        player.add_mana("G", 1)
+
+        # Flash creature should be castable during declare blockers
+        can_cast = game._can_cast_card(flash_creature, player, PhaseType.DECLARE_BLOCKERS)
+        assert can_cast is True
+
+    def test_creature_without_flash_only_at_sorcery_speed(self):
+        """Creature without FLASH cannot be cast outside main phases."""
+        game = build_game()
+        player = game.active_player
+
+        creature = Card(
+            card_id=9102,
+            name="Grizzly Bears",
+            owner_id=player.player_id,
+            mana_cost="1G",
+            types=("Creature",),
+            power=2,
+            toughness=2,
+        )
+        player.zone(ZoneType.HAND).add(creature)
+        player.add_mana("G", 2)
+
+        # Normal creature cannot be cast during combat
+        can_cast = game._can_cast_card(creature, player, PhaseType.DECLARE_BLOCKERS)
+        assert can_cast is False
+
+    def test_flash_appears_in_legal_actions(self):
+        """Flash creature shows up in legal_actions during opponent's main phase."""
+        game = build_game()
+        active = game.active_player
+        opponent = game.opponents(active.player_id)[0]
+
+        flash_creature = Card(
+            card_id=9103,
+            name="Flash Bear",
+            owner_id=active.player_id,
+            mana_cost="G",
+            types=("Creature",),
+            power=2,
+            toughness=2,
+            keywords={"FLASH"},
+        )
+        active.zone(ZoneType.HAND).add(flash_creature)
+
+        # Put a land on their battlefield for mana generation
+        land = Card(
+            card_id=9104,
+            name="Forest",
+            owner_id=active.player_id,
+            types=("Land",),
+            mana_production="G",
+        )
+        active.zone(ZoneType.BATTLEFIELD).add(land)
+        land.controller_id = active.player_id
+        land.summoning_sick = False
+
+        # Advance to opponent's main phase
+        advance_to_phase(game, PhaseType.CLEANUP)
+        game.advance_phase()
+        advance_to_phase(game, PhaseType.MAIN_PRECOMBAT)
+
+        # Pass to give non-active player priority
+        game.pass_priority()
+
+        actions = game.legal_actions()
+        assert any(a.startswith(f"cast:{flash_creature.card_id}") for a in actions)

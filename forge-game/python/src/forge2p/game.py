@@ -490,7 +490,7 @@ class Game:
         if not pool.can_pay(cost):
             if not can_generate_cost(player, cost):
                 return False
-        if card.is_type("Instant"):
+        if card.is_type("Instant") or card.has_keyword("FLASH"):
             return True
 
         if player.player_id != self._active_player_id:
