@@ -45,6 +45,7 @@ class Card:
     attached_to: Optional[int] = None
     attachments: List[int] = field(default_factory=list)
     is_token: bool = False
+    flashback_cost: Optional[str] = None
 
     def has_keyword(self, kw: str) -> bool:
         upper = kw.upper()
