@@ -69,10 +69,33 @@ class GameAction:
         )
         final_event = self.replacement_handler.apply(event)
         self.trigger_handler.dispatch(final_event)
+
+        # Sprint 2 — W1: Fine-grained events after CARD_MOVED
+        if previous_zone is not None and previous_zone.zone_type == ZoneType.BATTLEFIELD:
+            controller_id = card.controller_id or card.owner_id
+            # CREATURE_DIES: battlefield → graveyard for creatures
+            if destination.zone_type == ZoneType.GRAVEYARD and card.is_creature():
+                self.trigger_handler.dispatch(Event(
+                    EventType.CREATURE_DIES,
+                    {"card_id": card.card_id, "card_name": card.name, "controller_id": controller_id},
+                ))
+            # PERMANENT_LEAVES: any permanent leaving battlefield
+            self.trigger_handler.dispatch(Event(
+                EventType.PERMANENT_LEAVES,
+                {"card_id": card.card_id, "card_name": card.name, "controller_id": controller_id,
+                 "destination": destination.zone_type.name},
+            ))
+
         if destination.zone_type == ZoneType.BATTLEFIELD:
             if card.enters_tapped:
                 card.tap()
             controller_id = card.controller_id or card.owner_id
+            # CREATURE_ENTERS: creature entering battlefield
+            if card.is_creature() and controller_id is not None:
+                self.trigger_handler.dispatch(Event(
+                    EventType.CREATURE_ENTERS,
+                    {"card_id": card.card_id, "card_name": card.name, "controller_id": controller_id},
+                ))
             if controller_id is not None:
                 controller = self._game.player(controller_id)
                 context = PermanentContext(game=self._game, permanent=card, controller=controller)

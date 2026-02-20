@@ -1,8 +1,35 @@
 """Tests for Sprint 2 W1: expanded events and trigger cards."""
 
 import pytest
-from forge2p.events import EventType
+from forge2p.card import Card
+from forge2p.events import Event, EventType
+from forge2p.trigger import Trigger
+from forge2p.zone import ZoneType
 
+from .helpers import build_game, advance_to_phase
+from forge2p.phase import PhaseType
+
+
+# ---------------------------------------------------------------------------
+# Helper: capture events of a given type via a trigger
+# ---------------------------------------------------------------------------
+
+def capture_events(game, event_type):
+    """Register a trigger that records dispatched events. Returns the list."""
+    captured = []
+    trigger = Trigger(
+        event_type=event_type,
+        condition=lambda e: True,
+        effect=lambda e: captured.append(e),
+        description=f"capture-{event_type.name}",
+    )
+    game.trigger_handler.register(trigger)
+    return captured
+
+
+# ---------------------------------------------------------------------------
+# Phase 1: Expanded EventType enum
+# ---------------------------------------------------------------------------
 
 class TestExpandedEventTypes:
     """Verify the 10 new EventTypes exist."""
@@ -34,3 +61,136 @@ class TestExpandedEventTypes:
     def test_total_event_type_count(self):
         """Should have 16 total EventTypes (6 original + 10 new)."""
         assert len(EventType) == 16
+
+
+# ---------------------------------------------------------------------------
+# Phase 2: Event emission tests
+# ---------------------------------------------------------------------------
+
+class TestCreatureEntersEvent:
+    """CREATURE_ENTERS fires when a creature enters the battlefield."""
+
+    def test_creature_enters_fires(self):
+        game = build_game()
+        captured = capture_events(game, EventType.CREATURE_ENTERS)
+        p1 = game.players[0]
+        creature = Card(card_id=9001, name="Test Bear", owner_id=p1.player_id,
+                        types=["CREATURE"], power=2, toughness=2)
+        bf = p1.zone(ZoneType.BATTLEFIELD)
+        hand = p1.zone(ZoneType.HAND)
+        hand.add(creature)
+        game.action.change_zone(creature, bf, cause="test")
+        assert len(captured) == 1
+        assert captured[0].payload["card_id"] == 9001
+        assert captured[0].payload["card_name"] == "Test Bear"
+        assert captured[0].payload["controller_id"] == p1.player_id
+
+    def test_creature_enters_not_for_noncreature(self):
+        game = build_game()
+        captured = capture_events(game, EventType.CREATURE_ENTERS)
+        p1 = game.players[0]
+        enchantment = Card(card_id=9002, name="Test Enchantment", owner_id=p1.player_id,
+                           types=["ENCHANTMENT"])
+        bf = p1.zone(ZoneType.BATTLEFIELD)
+        hand = p1.zone(ZoneType.HAND)
+        hand.add(enchantment)
+        game.action.change_zone(enchantment, bf, cause="test")
+        assert len(captured) == 0
+
+
+class TestPermanentLeavesEvent:
+    """PERMANENT_LEAVES fires when any permanent leaves the battlefield."""
+
+    def test_permanent_leaves_fires(self):
+        game = build_game()
+        captured = capture_events(game, EventType.PERMANENT_LEAVES)
+        p1 = game.players[0]
+        creature = Card(card_id=9003, name="Test Creature", owner_id=p1.player_id,
+                        types=["CREATURE"], power=1, toughness=1)
+        creature.controller_id = p1.player_id
+        bf = p1.zone(ZoneType.BATTLEFIELD)
+        bf.add(creature)
+        creature.zone = bf
+        gy = p1.zone(ZoneType.GRAVEYARD)
+        game.action.change_zone(creature, gy, cause="test")
+        assert len(captured) == 1
+        assert captured[0].payload["card_id"] == 9003
+        assert captured[0].payload["destination"] == "GRAVEYARD"
+
+    def test_permanent_leaves_fires_for_exile(self):
+        game = build_game()
+        captured = capture_events(game, EventType.PERMANENT_LEAVES)
+        p1 = game.players[0]
+        creature = Card(card_id=9004, name="Test Creature", owner_id=p1.player_id,
+                        types=["CREATURE"], power=2, toughness=2)
+        creature.controller_id = p1.player_id
+        bf = p1.zone(ZoneType.BATTLEFIELD)
+        bf.add(creature)
+        creature.zone = bf
+        exile = p1.zone(ZoneType.EXILE)
+        game.action.change_zone(creature, exile, cause="test")
+        assert len(captured) == 1
+        assert captured[0].payload["destination"] == "EXILE"
+
+    def test_permanent_leaves_not_from_hand(self):
+        """Moving from hand to graveyard should NOT emit PERMANENT_LEAVES."""
+        game = build_game()
+        captured = capture_events(game, EventType.PERMANENT_LEAVES)
+        p1 = game.players[0]
+        creature = Card(card_id=9005, name="Test Card", owner_id=p1.player_id,
+                        types=["CREATURE"], power=1, toughness=1)
+        hand = p1.zone(ZoneType.HAND)
+        hand.add(creature)
+        gy = p1.zone(ZoneType.GRAVEYARD)
+        game.action.change_zone(creature, gy, cause="discard")
+        assert len(captured) == 0
+
+
+class TestCreatureDiesEvent:
+    """CREATURE_DIES fires when a creature goes from battlefield to graveyard."""
+
+    def test_creature_dies_fires(self):
+        game = build_game()
+        captured = capture_events(game, EventType.CREATURE_DIES)
+        p1 = game.players[0]
+        creature = Card(card_id=9010, name="Doomed Bear", owner_id=p1.player_id,
+                        types=["CREATURE"], power=2, toughness=2)
+        creature.controller_id = p1.player_id
+        bf = p1.zone(ZoneType.BATTLEFIELD)
+        bf.add(creature)
+        creature.zone = bf
+        gy = p1.zone(ZoneType.GRAVEYARD)
+        game.action.change_zone(creature, gy, cause="lethal")
+        assert len(captured) == 1
+        assert captured[0].payload["card_id"] == 9010
+        assert captured[0].payload["card_name"] == "Doomed Bear"
+
+    def test_creature_dies_not_for_exile(self):
+        """Creature exiled from battlefield should NOT fire CREATURE_DIES."""
+        game = build_game()
+        captured = capture_events(game, EventType.CREATURE_DIES)
+        p1 = game.players[0]
+        creature = Card(card_id=9011, name="Exiled Creature", owner_id=p1.player_id,
+                        types=["CREATURE"], power=1, toughness=1)
+        creature.controller_id = p1.player_id
+        bf = p1.zone(ZoneType.BATTLEFIELD)
+        bf.add(creature)
+        creature.zone = bf
+        exile = p1.zone(ZoneType.EXILE)
+        game.action.change_zone(creature, exile, cause="exile")
+        assert len(captured) == 0
+
+    def test_creature_dies_not_for_noncreature(self):
+        """Non-creature going to graveyard from battlefield should NOT fire CREATURE_DIES."""
+        game = build_game()
+        captured = capture_events(game, EventType.CREATURE_DIES)
+        p1 = game.players[0]
+        enchantment = Card(card_id=9012, name="Dying Enchantment", owner_id=p1.player_id,
+                           types=["ENCHANTMENT"])
+        enchantment.controller_id = p1.player_id
+        bf = p1.zone(ZoneType.BATTLEFIELD)
+        bf.add(enchantment)
+        enchantment.zone = bf
+        gy = p1.zone(ZoneType.GRAVEYARD)
+        game.action.change_zone(enchantment, gy, cause="destroy")
+        assert len(captured) == 0
