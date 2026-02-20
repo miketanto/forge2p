@@ -228,6 +228,7 @@ class TestLandPlayedEvent:
         p1.add_mana("G", 1)
         p1.add_mana("W", 1)  # for generic
         game.action.cast_spell(creature, p1)
+        # Should not fire for creature casts
         assert len(captured) == 0
 
 
@@ -280,3 +281,32 @@ class TestNoncreatureCastEvent:
         p1.add_mana("W", 1)
         game.action.cast_spell(creature, p1)
         assert len(captured) == 0
+
+
+class TestLifeGainedEvent:
+    """LIFE_GAINED fires when a player gains life."""
+
+    def test_life_gained_fires(self):
+        game = build_game()
+        captured = capture_events(game, EventType.LIFE_GAINED)
+        p1 = game.players[0]
+        p1.gain_life(3)
+        assert len(captured) == 1
+        assert captured[0].payload["player_id"] == p1.player_id
+        assert captured[0].payload["amount"] == 3
+        assert captured[0].payload["new_total"] == p1.life
+
+
+class TestLifeLostEvent:
+    """LIFE_LOST fires when a player loses life."""
+
+    def test_life_lost_fires(self):
+        game = build_game()
+        captured = capture_events(game, EventType.LIFE_LOST)
+        p1 = game.players[0]
+        old_life = p1.life
+        p1.lose_life(5)
+        assert len(captured) == 1
+        assert captured[0].payload["player_id"] == p1.player_id
+        assert captured[0].payload["amount"] == 5
+        assert captured[0].payload["new_total"] == old_life - 5

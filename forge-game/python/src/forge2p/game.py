@@ -52,6 +52,22 @@ class Game:
         self.static_effects = StaticEffects()
         self.trigger_handler = TriggerHandler()
         self.replacement_handler = ReplacementHandler()
+
+        # Sprint 2 — W1: wire life events to trigger handler
+        def _life_event_cb(player: Player, kind: str, amount: int) -> None:
+            from .events import Event, EventType
+            if kind == "gain":
+                self.trigger_handler.dispatch(Event(
+                    EventType.LIFE_GAINED,
+                    {"player_id": player.player_id, "amount": amount, "new_total": player.life},
+                ))
+            else:
+                self.trigger_handler.dispatch(Event(
+                    EventType.LIFE_LOST,
+                    {"player_id": player.player_id, "amount": amount, "new_total": player.life},
+                ))
+        for player in self.players:
+            player._life_event_callback = _life_event_cb
         self.stack = MagicStack()
         self.stack_zone = self.stack
         self.cost_payment_stack = CostPaymentStack()
