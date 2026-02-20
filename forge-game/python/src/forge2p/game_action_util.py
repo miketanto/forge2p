@@ -556,5 +556,39 @@ def _register_default_content() -> None:
     # Stormchaser Drake: Prowess
     register_prowess_ability("Stormchaser Drake")
 
+    # --- Raid Cards ---
+    from .token import create_token
+
+    # Mardu Hordechief: Raid — create 1/1 white Warrior token
+    def _mardu_hordechief_etb(ctx: PermanentContext) -> None:
+        if check_raid(ctx.game, ctx.controller):
+            create_token(
+                game=ctx.game,
+                name="Warrior",
+                types=("Creature",),
+                subtypes=("Warrior",),
+                power=1,
+                toughness=1,
+                controller=ctx.controller,
+            )
+
+    register_enter_the_battlefield_effect("Mardu Hordechief", _mardu_hordechief_etb)
+
+    # Wingmate Roc: Raid — create 3/4 white Bird creature token with flying
+    def _wingmate_roc_etb(ctx: PermanentContext) -> None:
+        if check_raid(ctx.game, ctx.controller):
+            token = create_token(
+                game=ctx.game,
+                name="Bird",
+                types=("Creature",),
+                subtypes=("Bird",),
+                power=3,
+                toughness=4,
+                controller=ctx.controller,
+            )
+            token.keywords.add("FLYING")
+
+    register_enter_the_battlefield_effect("Wingmate Roc", _wingmate_roc_etb)
+
 
 _register_default_content()

@@ -472,3 +472,144 @@ class TestStormchaserDrake:
         assert len(drake.temporary_effects) == 0
         assert drake.power == 1
         assert drake.toughness == 3
+
+
+# ===========================================================================
+# Phase 4: Raid
+# ===========================================================================
+
+class TestRaidMarduHordechief:
+    """Tests for Mardu Hordechief — Raid creates 1/1 Warrior token."""
+
+    def _setup_raid_game(self):
+        """Set up a game with an attacker on P1's battlefield."""
+        game = build_game()
+        p1 = game.players[0]
+
+        # Put a creature that can attack
+        attacker = make_creature(870, "Attacker", p1.player_id, 2, 2)
+        attacker.controller_id = p1.player_id
+        p1.zone(ZoneType.BATTLEFIELD).add(attacker)
+        attacker.summoning_sick = False
+
+        # Give P1 white mana for casting
+        plains1 = make_land(871, "Plains", p1.player_id, "W")
+        plains1.controller_id = p1.player_id
+        p1.zone(ZoneType.BATTLEFIELD).add(plains1)
+        plains2 = make_land(872, "Plains", p1.player_id, "W")
+        plains2.controller_id = p1.player_id
+        p1.zone(ZoneType.BATTLEFIELD).add(plains2)
+        plains3 = make_land(873, "Plains", p1.player_id, "W")
+        plains3.controller_id = p1.player_id
+        p1.zone(ZoneType.BATTLEFIELD).add(plains3)
+
+        return game, p1
+
+    def test_raid_creates_token_after_attacking(self):
+        """Play Mardu Hordechief after attacking → creates a 1/1 Warrior token."""
+        game, p1 = self._setup_raid_game()
+
+        # Attack first
+        advance_to_phase(game, PhaseType.DECLARE_ATTACKERS)
+        game.declare_attackers([870])  # attacker card_id
+        assert game.player_attacked_this_turn(p1.player_id) is True
+
+        # Advance to second main phase to cast the creature
+        advance_to_phase(game, PhaseType.MAIN_POSTCOMBAT)
+
+        hordechief = make_creature(880, "Mardu Hordechief", p1.player_id, 2, 3, mana_cost="2W")
+        p1.zone(ZoneType.HAND).add(hordechief)
+        game.action.cast_spell(hordechief, p1)
+
+        # Resolve the spell (move from stack to battlefield)
+        game.pass_priority()  # P1 passes
+        game.pass_priority()  # P2 passes → resolves
+
+        # Check battlefield for the Warrior token
+        battlefield = p1.zone(ZoneType.BATTLEFIELD)
+        warriors = [c for c in battlefield if c.name == "Warrior" and c.is_token]
+        assert len(warriors) == 1
+        assert warriors[0].power == 1
+        assert warriors[0].toughness == 1
+
+    def test_raid_no_token_without_attacking(self):
+        """Play Mardu Hordechief without attacking → no token created."""
+        game, p1 = self._setup_raid_game()
+
+        # Skip combat, go straight to main phase
+        advance_to_phase(game, PhaseType.MAIN_POSTCOMBAT)
+
+        hordechief = make_creature(880, "Mardu Hordechief", p1.player_id, 2, 3, mana_cost="2W")
+        p1.zone(ZoneType.HAND).add(hordechief)
+        game.action.cast_spell(hordechief, p1)
+
+        game.pass_priority()
+        game.pass_priority()
+
+        battlefield = p1.zone(ZoneType.BATTLEFIELD)
+        warriors = [c for c in battlefield if c.name == "Warrior" and c.is_token]
+        assert len(warriors) == 0
+
+
+class TestRaidWingmateRoc:
+    """Tests for Wingmate Roc — Raid creates 3/4 flying Bird token."""
+
+    def test_raid_creates_flying_token_after_attacking(self):
+        """Play Wingmate Roc after attacking → creates a 3/4 Bird token with flying."""
+        game = build_game()
+        p1 = game.players[0]
+
+        attacker = make_creature(870, "Attacker", p1.player_id, 2, 2)
+        attacker.controller_id = p1.player_id
+        p1.zone(ZoneType.BATTLEFIELD).add(attacker)
+        attacker.summoning_sick = False
+
+        # 5 mana (3WW)
+        for i in range(5):
+            plains = make_land(871 + i, "Plains", p1.player_id, "W")
+            plains.controller_id = p1.player_id
+            p1.zone(ZoneType.BATTLEFIELD).add(plains)
+
+        advance_to_phase(game, PhaseType.DECLARE_ATTACKERS)
+        game.declare_attackers([870])
+
+        advance_to_phase(game, PhaseType.MAIN_POSTCOMBAT)
+
+        roc = make_creature(890, "Wingmate Roc", p1.player_id, 3, 4, mana_cost="3WW",
+                            keywords=["FLYING"])
+        p1.zone(ZoneType.HAND).add(roc)
+        game.action.cast_spell(roc, p1)
+
+        game.pass_priority()
+        game.pass_priority()
+
+        battlefield = p1.zone(ZoneType.BATTLEFIELD)
+        birds = [c for c in battlefield if c.name == "Bird" and c.is_token]
+        assert len(birds) == 1
+        assert birds[0].power == 3
+        assert birds[0].toughness == 4
+        assert birds[0].has_keyword("FLYING")
+
+    def test_raid_no_token_without_attacking(self):
+        """Play Wingmate Roc without attacking → no token."""
+        game = build_game()
+        p1 = game.players[0]
+
+        for i in range(5):
+            plains = make_land(871 + i, "Plains", p1.player_id, "W")
+            plains.controller_id = p1.player_id
+            p1.zone(ZoneType.BATTLEFIELD).add(plains)
+
+        advance_to_phase(game, PhaseType.MAIN_POSTCOMBAT)
+
+        roc = make_creature(890, "Wingmate Roc", p1.player_id, 3, 4, mana_cost="3WW",
+                            keywords=["FLYING"])
+        p1.zone(ZoneType.HAND).add(roc)
+        game.action.cast_spell(roc, p1)
+
+        game.pass_priority()
+        game.pass_priority()
+
+        battlefield = p1.zone(ZoneType.BATTLEFIELD)
+        birds = [c for c in battlefield if c.name == "Bird" and c.is_token]
+        assert len(birds) == 0
