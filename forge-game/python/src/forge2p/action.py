@@ -69,6 +69,12 @@ class GameAction:
         )
         final_event = self.replacement_handler.apply(event)
         self.trigger_handler.dispatch(final_event)
+        # Track creature deaths: battlefield → graveyard
+        if (previous_zone is not None
+                and previous_zone.zone_type == ZoneType.BATTLEFIELD
+                and destination.zone_type == ZoneType.GRAVEYARD
+                and card.is_creature()):
+            self._game.creature_died_this_turn = True
         if destination.zone_type == ZoneType.BATTLEFIELD:
             if card.enters_tapped:
                 card.tap()

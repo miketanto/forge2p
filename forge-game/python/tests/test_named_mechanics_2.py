@@ -128,3 +128,97 @@ class TestWerebear:
         game.static_effects.apply_all()
         assert bear.power == 1
         assert bear.toughness == 1
+
+
+# ---------------------------------------------------------------------------
+# Phase 2: Creature-Died-This-Turn Tracking
+# ---------------------------------------------------------------------------
+
+
+def _make_creature(owner_id: int, card_id: int, name: str = "Bear",
+                   power: int = 2, toughness: int = 2) -> Card:
+    return Card(
+        card_id=card_id,
+        name=name,
+        owner_id=owner_id,
+        types=("Creature",),
+        power=power,
+        toughness=toughness,
+    )
+
+
+class TestCreatureDiedThisTurn:
+    """Game.creature_died_this_turn tracks whether a creature died."""
+
+    def test_initially_false(self):
+        game = build_game()
+        assert game.creature_died_this_turn is False
+
+    def test_creature_dies_sets_flag(self):
+        game = build_game()
+        advance_to_phase(game, PhaseType.MAIN_PRECOMBAT)
+        player = game.active_player
+
+        creature = _make_creature(player.player_id, 8000)
+        creature.controller_id = player.player_id
+        bf = player.zone(ZoneType.BATTLEFIELD)
+        bf.add(creature)
+
+        # Move creature to graveyard (death)
+        gy = player.zone(ZoneType.GRAVEYARD)
+        game.action.change_zone(creature, gy, cause="destroy")
+
+        assert game.creature_died_this_turn is True
+
+    def test_flag_persists_until_end_of_turn(self):
+        game = build_game()
+        advance_to_phase(game, PhaseType.MAIN_PRECOMBAT)
+        player = game.active_player
+
+        creature = _make_creature(player.player_id, 8001)
+        creature.controller_id = player.player_id
+        bf = player.zone(ZoneType.BATTLEFIELD)
+        bf.add(creature)
+
+        gy = player.zone(ZoneType.GRAVEYARD)
+        game.action.change_zone(creature, gy, cause="destroy")
+
+        # Advance through phases but NOT past cleanup
+        advance_to_phase(game, PhaseType.MAIN_POSTCOMBAT)
+        assert game.creature_died_this_turn is True
+
+    def test_flag_resets_at_cleanup(self):
+        game = build_game()
+        advance_to_phase(game, PhaseType.MAIN_PRECOMBAT)
+        player = game.active_player
+
+        creature = _make_creature(player.player_id, 8002)
+        creature.controller_id = player.player_id
+        bf = player.zone(ZoneType.BATTLEFIELD)
+        bf.add(creature)
+
+        gy = player.zone(ZoneType.GRAVEYARD)
+        game.action.change_zone(creature, gy, cause="destroy")
+        assert game.creature_died_this_turn is True
+
+        # Advance to next turn's untap (past cleanup)
+        advance_to_phase(game, PhaseType.UNTAP)
+        assert game.creature_died_this_turn is False
+
+    def test_noncreature_to_graveyard_does_not_set_flag(self):
+        game = build_game()
+        advance_to_phase(game, PhaseType.MAIN_PRECOMBAT)
+        player = game.active_player
+
+        enchantment = Card(
+            card_id=8010, name="Enchant", owner_id=player.player_id,
+            types=("Enchantment",),
+        )
+        enchantment.controller_id = player.player_id
+        bf = player.zone(ZoneType.BATTLEFIELD)
+        bf.add(enchantment)
+
+        gy = player.zone(ZoneType.GRAVEYARD)
+        game.action.change_zone(enchantment, gy, cause="destroy")
+
+        assert game.creature_died_this_turn is False

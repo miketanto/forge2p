@@ -72,6 +72,7 @@ class Game:
         self._priority_player_id = starting_player_id
         self._untap_completed = False
         self._set_priority(starting_player_id)
+        self.creature_died_this_turn: bool = False
 
     @property
     def active_player(self) -> Player:
@@ -235,6 +236,7 @@ class Game:
                 self._defending_player_id = None
                 self._cleanup_temporary_effects()
                 self._reset_damage_on_all_permanents()
+                self.creature_died_this_turn = False
 
     def _cleanup_temporary_effects(self) -> None:
         for player in self.players:
