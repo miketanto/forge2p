@@ -71,7 +71,14 @@ class Game:
         self._priority_passes = 0
         self._priority_player_id = starting_player_id
         self._untap_completed = False
+        self._attacked_this_turn: Dict[int, bool] = {p.player_id: False for p in self.players}
         self._set_priority(starting_player_id)
+
+    def player_attacked_this_turn(self, player_id: int) -> bool:
+        return self._attacked_this_turn.get(player_id, False)
+
+    def set_attacked_this_turn(self, player_id: int) -> None:
+        self._attacked_this_turn[player_id] = True
 
     @property
     def active_player(self) -> Player:
@@ -235,6 +242,11 @@ class Game:
                 self._defending_player_id = None
                 self._cleanup_temporary_effects()
                 self._reset_damage_on_all_permanents()
+                self._reset_attacked_this_turn()
+
+    def _reset_attacked_this_turn(self) -> None:
+        for pid in self._attacked_this_turn:
+            self._attacked_this_turn[pid] = False
 
     def _cleanup_temporary_effects(self) -> None:
         for player in self.players:
