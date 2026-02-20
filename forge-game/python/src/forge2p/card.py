@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Dict, Optional, Tuple, TYPE_CHECKING
+from typing import Dict, List, Optional, Tuple, TYPE_CHECKING
 
 if TYPE_CHECKING:  # pragma: no cover - typing helper
     from .zone import Zone
@@ -29,6 +29,11 @@ class Card:
     summoning_sick: bool = True
     damage_marked: int = 0
     target_types: Tuple[str, ...] = ()
+    attached_to: Optional[int] = None
+    attachments: List[int] = field(default_factory=list)
+
+    def is_aura(self) -> bool:
+        return self.is_enchantment() and "AURA" in (s.upper() for s in self.subtypes)
 
     def export_public_view(self) -> dict[str, object]:
         """Serialize public card information for observations."""

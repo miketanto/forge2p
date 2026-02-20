@@ -56,6 +56,7 @@ class GameAction:
         if previous_zone is not None and previous_zone.zone_type == ZoneType.BATTLEFIELD:
             self._unregister_permanent_triggers(card.card_id)
             self._unregister_permanent_static_effect(card.card_id)
+            self._detach_auras(card)
         card.move_to(destination)
         event = Event(
             EventType.CARD_MOVED,
@@ -191,6 +192,12 @@ class GameAction:
         elif card.is_enchantment() or card.is_artifact():
             destination = controller.zone(ZoneType.BATTLEFIELD)
             card.summoning_sick = False
+            # Handle Aura attachment
+            if card.is_aura():
+                target = self._pending_targets.pop(card.card_id, None)
+                if target is not None and isinstance(target, Card):
+                    card.attached_to = target.card_id
+                    target.attachments.append(card.card_id)
             self.change_zone(card, destination, cause="resolve-permanent")
         else:
             target = self._pending_targets.pop(card.card_id, None)
@@ -267,6 +274,24 @@ class GameAction:
                 self._game.static_effects.remove(effect)
             except ValueError:
                 pass
+
+    def _detach_auras(self, card: Card) -> None:
+        """When a permanent leaves the battlefield, detach and destroy its auras."""
+        for attachment_id in list(card.attachments):
+            attachment = self._game.find_card(attachment_id)
+            if attachment is not None and attachment.is_aura():
+                attachment.attached_to = None
+                owner = self._game.player(attachment.owner_id)
+                graveyard = owner.zone(ZoneType.GRAVEYARD)
+                if attachment.zone is not None and attachment.zone.zone_type == ZoneType.BATTLEFIELD:
+                    self.change_zone(attachment, graveyard, cause="aura-detach")
+        card.attachments.clear()
+        # If this card itself is an aura, clean up attachment refs
+        if card.attached_to is not None:
+            host = self._game.find_card(card.attached_to)
+            if host is not None and card.card_id in host.attachments:
+                host.attachments.remove(card.card_id)
+            card.attached_to = None
 
     # ------------------------------------------------------------------
     # Combat Support

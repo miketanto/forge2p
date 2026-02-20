@@ -259,3 +259,196 @@ def test_enchantment_effect_stops_when_removed():
     # The effect should no longer apply
     assert creature.power == 2
     assert creature.toughness == 2
+
+
+# ---------- Phase 2: Aura subtype ----------
+
+
+def test_aura_requires_target_on_cast():
+    """Casting an Aura requires choosing a valid target creature."""
+    game = build_game()
+    advance_to_phase(game, PhaseType.MAIN_PRECOMBAT)
+    player = game.active_player
+    opponent = game.opponents(player.player_id)[0]
+
+    creature = Card(
+        card_id=5200,
+        name="Grizzly Bears",
+        owner_id=opponent.player_id,
+        types=("Creature",),
+        power=2,
+        toughness=2,
+    )
+    creature.controller_id = opponent.player_id
+    opponent.zone(ZoneType.BATTLEFIELD).add(creature)
+
+    aura = Card(
+        card_id=5201,
+        name="Pacifism",
+        owner_id=player.player_id,
+        mana_cost="1W",
+        types=("Enchantment",),
+        subtypes=("Aura",),
+        target_types=("Creature",),
+    )
+    player.zone(ZoneType.HAND).add(aura)
+    player.add_mana("W", 2)
+
+    # Aura should show up in legal actions with target
+    actions = game.legal_actions()
+    assert any(a.startswith(f"cast:{aura.card_id}->") for a in actions)
+
+
+def test_aura_cant_cast_without_valid_target():
+    """Can't cast an Aura if there are no valid targets on the battlefield."""
+    game = build_game()
+    advance_to_phase(game, PhaseType.MAIN_PRECOMBAT)
+    player = game.active_player
+
+    aura = Card(
+        card_id=5210,
+        name="Pacifism",
+        owner_id=player.player_id,
+        mana_cost="1W",
+        types=("Enchantment",),
+        subtypes=("Aura",),
+        target_types=("Creature",),
+    )
+    player.zone(ZoneType.HAND).add(aura)
+    player.add_mana("W", 2)
+
+    # No creatures on battlefield = no valid targets = can't cast
+    actions = game.legal_actions()
+    assert not any(a.startswith(f"cast:{aura.card_id}") for a in actions)
+
+
+def test_aura_resolves_attached_to_target():
+    """When an Aura resolves, it should attach to its target creature."""
+    game = build_game()
+    advance_to_phase(game, PhaseType.MAIN_PRECOMBAT)
+    player = game.active_player
+    opponent = game.opponents(player.player_id)[0]
+
+    creature = Card(
+        card_id=5220,
+        name="Grizzly Bears",
+        owner_id=opponent.player_id,
+        types=("Creature",),
+        power=2,
+        toughness=2,
+    )
+    creature.controller_id = opponent.player_id
+    opponent.zone(ZoneType.BATTLEFIELD).add(creature)
+
+    aura = Card(
+        card_id=5221,
+        name="Pacifism",
+        owner_id=player.player_id,
+        mana_cost="1W",
+        types=("Enchantment",),
+        subtypes=("Aura",),
+        target_types=("Creature",),
+    )
+    player.zone(ZoneType.HAND).add(aura)
+    player.add_mana("W", 2)
+
+    game.action.cast_spell(aura, player, target=creature)
+    game.action.resolve_top_of_stack()
+
+    assert aura.zone.zone_type is ZoneType.BATTLEFIELD
+    assert aura.attached_to == creature.card_id
+    assert creature.card_id in [a for a in [aura.attached_to]]
+
+
+def test_aura_detaches_when_creature_dies():
+    """When the enchanted creature leaves the battlefield, the Aura goes to graveyard."""
+    game = build_game()
+    player = game.active_player
+    opponent = game.opponents(player.player_id)[0]
+
+    creature = Card(
+        card_id=5230,
+        name="Grizzly Bears",
+        owner_id=opponent.player_id,
+        types=("Creature",),
+        power=2,
+        toughness=2,
+    )
+    creature.controller_id = opponent.player_id
+    opponent.zone(ZoneType.BATTLEFIELD).add(creature)
+
+    aura = Card(
+        card_id=5231,
+        name="Pacifism",
+        owner_id=player.player_id,
+        mana_cost="1W",
+        types=("Enchantment",),
+        subtypes=("Aura",),
+        target_types=("Creature",),
+    )
+    player.zone(ZoneType.HAND).add(aura)
+    player.add_mana("W", 2)
+
+    game.action.cast_spell(aura, player, target=creature)
+    game.action.resolve_top_of_stack()
+
+    assert aura.zone.zone_type is ZoneType.BATTLEFIELD
+    assert aura.attached_to == creature.card_id
+
+    # Kill the creature
+    graveyard = opponent.zone(ZoneType.GRAVEYARD)
+    game.action.change_zone(creature, graveyard, cause="destroy")
+
+    # Aura should also go to graveyard
+    assert aura.zone.zone_type is ZoneType.GRAVEYARD
+    assert aura.attached_to is None
+
+
+def test_aura_stat_boost_applies():
+    """A stat-boosting Aura should increase the creature's power/toughness."""
+    from forge2p.game_action_util import register_enchantment_effect
+
+    def unholy_strength_effect(game, enchantment, controller):
+        """Enchanted creature gets +2/+1."""
+        if enchantment.attached_to is not None:
+            target = game.find_card(enchantment.attached_to)
+            if target is not None and target.is_creature():
+                target.power = (target.power or 0) + 2
+                target.toughness = (target.toughness or 0) + 1
+
+    register_enchantment_effect("Unholy Strength", unholy_strength_effect)
+
+    game = build_game()
+    advance_to_phase(game, PhaseType.MAIN_PRECOMBAT)
+    player = game.active_player
+
+    creature = Card(
+        card_id=5240,
+        name="Grizzly Bears",
+        owner_id=player.player_id,
+        types=("Creature",),
+        power=2,
+        toughness=2,
+    )
+    creature.controller_id = player.player_id
+    player.zone(ZoneType.BATTLEFIELD).add(creature)
+
+    aura = Card(
+        card_id=5241,
+        name="Unholy Strength",
+        owner_id=player.player_id,
+        mana_cost="B",
+        types=("Enchantment",),
+        subtypes=("Aura",),
+        target_types=("Creature",),
+    )
+    player.zone(ZoneType.HAND).add(aura)
+    player.add_mana("B", 1)
+
+    game.action.cast_spell(aura, player, target=creature)
+    game.action.resolve_top_of_stack()
+
+    game.static_effects.apply_all()
+
+    assert creature.power == 4  # 2 + 2
+    assert creature.toughness == 3  # 2 + 1
