@@ -79,3 +79,85 @@ def bite(game: "Game", source: Card, target: Card) -> None:
     """One-sided fight: source deals damage equal to its power to target."""
     power = source.power or 0
     target.mark_damage(power)
+
+
+# ---------------------------------------------------------------------------
+# Card advantage effects
+# ---------------------------------------------------------------------------
+
+def draw_cards(game: "Game", player: Player, count: int) -> None:
+    """Have a player draw N cards."""
+    game.action.draw_cards(player, count)
+
+
+def scry(game: "Game", player: Player, count: int, *, keep_on_top: bool = True) -> None:
+    """Scry N (simplified: scry 1 = keep on top or put on bottom)."""
+    library = player.zone(ZoneType.LIBRARY)
+    if len(library) == 0:
+        return
+    for _ in range(min(count, len(library))):
+        top_card = library.cards[-1]
+        if not keep_on_top:
+            library.cards.remove(top_card)
+            library.cards.insert(0, top_card)
+
+
+def force_discard(game: "Game", player: Player, card: Card) -> None:
+    """Force a player to discard a specific card from hand."""
+    game.action.discard_card(card, player)
+
+
+def discard_random(game: "Game", player: Player) -> None:
+    """Force a player to discard a random card from hand."""
+    import random
+    hand = player.zone(ZoneType.HAND)
+    if len(hand) == 0:
+        return
+    card = random.choice(hand.cards)
+    game.action.discard_card(card, player)
+
+
+def mill(game: "Game", player: Player, count: int) -> None:
+    """Mill N: move top N cards from library to graveyard."""
+    library = player.zone(ZoneType.LIBRARY)
+    graveyard = player.zone(ZoneType.GRAVEYARD)
+    for _ in range(min(count, len(library))):
+        top = library.cards[-1]
+        library.remove(top)
+        graveyard.add(top)
+
+
+# ---------------------------------------------------------------------------
+# Pump effects
+# ---------------------------------------------------------------------------
+
+def pump_creature(game: "Game", target: Card, power_bonus: int, toughness_bonus: int) -> None:
+    """Temporarily pump a creature's power and toughness.
+
+    Note: This modifies base stats directly. For true end-of-turn cleanup,
+    a temporary effects system is needed (W2's responsibility).
+    """
+    if target.power is not None:
+        target.power += power_bonus
+    if target.toughness is not None:
+        target.toughness += toughness_bonus
+
+
+# ---------------------------------------------------------------------------
+# Life effects
+# ---------------------------------------------------------------------------
+
+def gain_life(game: "Game", player: Player, amount: int) -> None:
+    """Player gains life."""
+    player.gain_life(amount)
+
+
+def lose_life(game: "Game", player: Player, amount: int) -> None:
+    """Player loses life."""
+    player.lose_life(amount)
+
+
+def drain(game: "Game", source_player: Player, target_player: Player, amount: int) -> None:
+    """Drain: target loses life, source gains life."""
+    target_player.lose_life(amount)
+    source_player.gain_life(amount)

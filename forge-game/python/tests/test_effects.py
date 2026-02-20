@@ -252,3 +252,198 @@ class TestBiteEffect:
         bite(game, big, small)
         assert small.damage_marked == 4  # big's power
         assert big.damage_marked == 0    # no damage back
+
+
+# ---------------------------------------------------------------------------
+# Phase 3: Card Advantage Effects - Draw
+# ---------------------------------------------------------------------------
+
+
+class TestDrawEffects:
+    """Draw card effects."""
+
+    def test_draw_cards_adds_to_hand(self):
+        """Drawing cards should move them from library to hand."""
+        from forge2p.effects import draw_cards
+
+        game = _make_game()
+        p1 = game.players[0]
+        hand_before = len(p1.zone(ZoneType.HAND))
+        draw_cards(game, p1, 2)
+        assert len(p1.zone(ZoneType.HAND)) == hand_before + 2
+
+    def test_draw_from_empty_library(self):
+        """Drawing from empty library should not crash."""
+        from forge2p.effects import draw_cards
+
+        game = _make_game()
+        p1 = game.players[0]
+        p1.zone(ZoneType.LIBRARY).cards.clear()
+        # Should not raise - game handles deck-out via SBA/finish
+        draw_cards(game, p1, 1)
+
+
+# ---------------------------------------------------------------------------
+# Phase 3: Card Advantage Effects - Scry
+# ---------------------------------------------------------------------------
+
+
+class TestScryEffect:
+    """Scry mechanic."""
+
+    def test_scry_keep_on_top(self):
+        """Scry 1 - choosing to keep card on top."""
+        from forge2p.effects import scry
+
+        game = _make_game()
+        p1 = game.players[0]
+        library = p1.zone(ZoneType.LIBRARY)
+        top_card = library.cards[-1]
+        scry(game, p1, 1, keep_on_top=True)
+        assert library.cards[-1] is top_card
+
+    def test_scry_put_on_bottom(self):
+        """Scry 1 - choosing to put card on bottom."""
+        from forge2p.effects import scry
+
+        game = _make_game()
+        p1 = game.players[0]
+        library = p1.zone(ZoneType.LIBRARY)
+        top_card = library.cards[-1]
+        scry(game, p1, 1, keep_on_top=False)
+        assert library.cards[0] is top_card
+        assert library.cards[-1] is not top_card
+
+
+# ---------------------------------------------------------------------------
+# Phase 3: Card Advantage Effects - Discard
+# ---------------------------------------------------------------------------
+
+
+class TestDiscardEffects:
+    """Discard effects."""
+
+    def test_discard_moves_card_to_graveyard(self):
+        """Discarding should move a card from hand to graveyard."""
+        from forge2p.effects import force_discard
+
+        game = _make_game()
+        p1 = game.players[0]
+        hand = p1.zone(ZoneType.HAND)
+        card = hand.cards[0]
+        force_discard(game, p1, card)
+        assert card not in hand.cards
+        assert card in p1.zone(ZoneType.GRAVEYARD).cards
+
+    def test_discard_random(self):
+        """Random discard should remove a card from hand."""
+        from forge2p.effects import discard_random
+
+        game = _make_game()
+        p1 = game.players[0]
+        hand_before = len(p1.zone(ZoneType.HAND))
+        discard_random(game, p1)
+        assert len(p1.zone(ZoneType.HAND)) == hand_before - 1
+
+
+# ---------------------------------------------------------------------------
+# Phase 3: Card Advantage Effects - Mill
+# ---------------------------------------------------------------------------
+
+
+class TestMillEffect:
+    """Mill mechanic."""
+
+    def test_mill_moves_cards_to_graveyard(self):
+        """Mill should move top N cards from library to graveyard."""
+        from forge2p.effects import mill
+
+        game = _make_game()
+        p1 = game.players[0]
+        lib_before = len(p1.zone(ZoneType.LIBRARY))
+        gy_before = len(p1.zone(ZoneType.GRAVEYARD))
+        mill(game, p1, 3)
+        assert len(p1.zone(ZoneType.LIBRARY)) == lib_before - 3
+        assert len(p1.zone(ZoneType.GRAVEYARD)) == gy_before + 3
+
+    def test_mill_entire_library(self):
+        """Milling more than library size should not crash."""
+        from forge2p.effects import mill
+
+        game = _make_game()
+        p1 = game.players[0]
+        lib_size = len(p1.zone(ZoneType.LIBRARY))
+        mill(game, p1, lib_size + 5)
+        assert len(p1.zone(ZoneType.LIBRARY)) == 0
+
+
+# ---------------------------------------------------------------------------
+# Phase 4: Pump Effects
+# ---------------------------------------------------------------------------
+
+
+class TestPumpEffects:
+    """Temporary pump (+X/+X until end of turn)."""
+
+    def test_pump_increases_power_and_toughness(self):
+        """Pump effect should increase P/T."""
+        from forge2p.effects import pump_creature
+
+        game = _make_game()
+        p1 = game.players[0]
+        creature = _place_creature(game, p1, "Bear", 2, 2, card_id=960)
+        pump_creature(game, creature, 3, 3)
+        assert creature.power == 5
+        assert creature.toughness == 5
+
+    def test_pump_asymmetric(self):
+        """Pump can give different power and toughness bonuses."""
+        from forge2p.effects import pump_creature
+
+        game = _make_game()
+        p1 = game.players[0]
+        creature = _place_creature(game, p1, "Bear", 2, 2, card_id=961)
+        pump_creature(game, creature, 3, 0)
+        assert creature.power == 5
+        assert creature.toughness == 2
+
+
+# ---------------------------------------------------------------------------
+# Phase 4: Life Gain/Loss Effects
+# ---------------------------------------------------------------------------
+
+
+class TestLifeEffects:
+    """Direct life gain and loss."""
+
+    def test_life_gain(self):
+        """Player gains life."""
+        from forge2p.effects import gain_life
+
+        game = _make_game()
+        p1 = game.players[0]
+        life_before = p1.life
+        gain_life(game, p1, 5)
+        assert p1.life == life_before + 5
+
+    def test_life_loss(self):
+        """Player loses life."""
+        from forge2p.effects import lose_life
+
+        game = _make_game()
+        p1 = game.players[0]
+        life_before = p1.life
+        lose_life(game, p1, 3)
+        assert p1.life == life_before - 3
+
+    def test_drain(self):
+        """Drain: opponent loses life, you gain life."""
+        from forge2p.effects import drain
+
+        game = _make_game()
+        p1, p2 = game.players[0], game.players[1]
+        p1_life = p1.life
+        p2_life = p2.life
+        drain(game, source_player=p1, target_player=p2, amount=3)
+        assert p2.life == p2_life - 3
+        assert p1.life == p1_life + 3
