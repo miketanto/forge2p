@@ -200,3 +200,47 @@ class TestLandfall:
         # Leopard should still be 1/1 — no landfall trigger
         effective_power = leopard.power + sum(e.power_mod for e in leopard.temporary_effects)
         assert effective_power == 1
+
+
+class TestTerritorialScythecat:
+    """Tests for Territorial Scythecat — Landfall +1/+1."""
+
+    def test_scythecat_gets_buff_on_land_play(self):
+        """Play a land → Territorial Scythecat gets +1/+1 (becomes 3/3)."""
+        game = build_game()
+        p1 = game.players[0]
+
+        cat = make_creature(810, "Territorial Scythecat", p1.player_id, 2, 2, mana_cost="1G")
+        _place_on_battlefield(game, cat, p1)
+        cat.summoning_sick = False
+
+        advance_to_phase(game, PhaseType.MAIN_PRECOMBAT)
+        forest = make_land(811, "Forest", p1.player_id, "G")
+        p1.zone(ZoneType.HAND).add(forest)
+        game.action.play_land(forest, p1)
+
+        effective_power = cat.power + sum(e.power_mod for e in cat.temporary_effects)
+        effective_toughness = cat.toughness + sum(e.toughness_mod for e in cat.temporary_effects)
+        assert effective_power == 3
+        assert effective_toughness == 3
+
+    def test_scythecat_bonus_is_temporary(self):
+        """Landfall bonus goes away at end of turn."""
+        game = build_game()
+        p1 = game.players[0]
+
+        cat = make_creature(810, "Territorial Scythecat", p1.player_id, 2, 2, mana_cost="1G")
+        _place_on_battlefield(game, cat, p1)
+        cat.summoning_sick = False
+
+        advance_to_phase(game, PhaseType.MAIN_PRECOMBAT)
+        forest = make_land(811, "Forest", p1.player_id, "G")
+        p1.zone(ZoneType.HAND).add(forest)
+        game.action.play_land(forest, p1)
+
+        assert len(cat.temporary_effects) == 1
+
+        advance_to_phase(game, PhaseType.CLEANUP)
+        assert len(cat.temporary_effects) == 0
+        assert cat.power == 2
+        assert cat.toughness == 2
