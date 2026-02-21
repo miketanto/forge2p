@@ -645,3 +645,104 @@ class TestChooseTypeHandler:
         engine.execute(params, game, p1, automaton)
 
         assert automaton.chosen_type == "Goblin"
+
+
+# ---------------------------------------------------------------------------
+# Phase 5: ChooseColor + ChooseCard + ChoosePlayer APIs
+# ---------------------------------------------------------------------------
+
+
+class TestChooseColorApi:
+    """Test ChooseColor ApiType and handler."""
+
+    def test_choose_color_enum_exists(self):
+        assert hasattr(ApiType, "ChooseColor")
+        assert ApiType.ChooseColor.value == "ChooseColor"
+
+    def test_choose_color_registered(self):
+        engine = build_default_engine()
+        assert ApiType.ChooseColor in engine._handlers
+
+    def test_choose_color_sets_chosen_color(self):
+        """ChooseColor sets card.chosen_color."""
+        game = build_game()
+        p1 = game.players[0]
+        card = Card(card_id=1100, name="Diamond Mare", owner_id=p1.player_id,
+                    types=("Artifact", "Creature"), power=1, toughness=3,
+                    controller_id=p1.player_id)
+
+        engine = build_default_engine()
+        params = {"api_type": "ChooseColor"}
+        engine.execute(params, game, p1, card)
+
+        assert card.chosen_color is not None
+        assert card.chosen_color in "WUBRG"
+
+    def test_choose_color_picks_most_common_mana(self):
+        """Auto-pick should choose the most common mana color on battlefield."""
+        game = build_game()
+        p1 = game.players[0]
+
+        # Add 3 Mountains and 1 Forest
+        bf = p1.zone(ZoneType.BATTLEFIELD)
+        for i in range(3):
+            bf.add(Card(card_id=1110 + i, name="Mountain", owner_id=p1.player_id,
+                        types=("Land",), mana_production="R", controller_id=p1.player_id))
+        bf.add(Card(card_id=1115, name="Forest", owner_id=p1.player_id,
+                    types=("Land",), mana_production="G", controller_id=p1.player_id))
+
+        card = Card(card_id=1120, name="Haven", owner_id=p1.player_id,
+                    types=("Land",), controller_id=p1.player_id)
+
+        engine = build_default_engine()
+        params = {"api_type": "ChooseColor"}
+        engine.execute(params, game, p1, card)
+
+        assert card.chosen_color == "R"
+
+
+class TestChooseCardApi:
+    """Test ChooseCard ApiType and handler."""
+
+    def test_choose_card_enum_exists(self):
+        assert hasattr(ApiType, "ChooseCard")
+        assert ApiType.ChooseCard.value == "ChooseCard"
+
+    def test_choose_card_registered(self):
+        engine = build_default_engine()
+        assert ApiType.ChooseCard in engine._handlers
+
+    def test_choose_card_executes_without_error(self):
+        """ChooseCard handler should not raise (stub for now)."""
+        game = build_game()
+        p1 = game.players[0]
+        card = Card(card_id=1200, name="Raider", owner_id=p1.player_id)
+
+        engine = build_default_engine()
+        params = {"api_type": "ChooseCard"}
+        engine.execute(params, game, p1, card)  # should not raise
+
+
+class TestChoosePlayerApi:
+    """Test ChoosePlayer ApiType and handler."""
+
+    def test_choose_player_enum_exists(self):
+        assert hasattr(ApiType, "ChoosePlayer")
+        assert ApiType.ChoosePlayer.value == "ChoosePlayer"
+
+    def test_choose_player_registered(self):
+        engine = build_default_engine()
+        assert ApiType.ChoosePlayer in engine._handlers
+
+    def test_choose_player_picks_opponent(self):
+        """Auto-pick should choose the opponent."""
+        game = build_game()
+        p1 = game.players[0]
+        p2 = game.players[1]
+        card = Card(card_id=1300, name="Spyglass", owner_id=p1.player_id)
+
+        engine = build_default_engine()
+        params = {"api_type": "ChoosePlayer"}
+        engine.execute(params, game, p1, card)
+
+        assert params.get("_chosen_player") == p2

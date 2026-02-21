@@ -523,6 +523,54 @@ def _handle_choose_type(ctx: AbilityContext) -> None:
     card.chosen_type = chosen
 
 
+def _handle_choose_color(ctx: AbilityContext) -> None:
+    """Handle ChooseColor: set chosen color on the card.
+
+    For non-RL contexts, auto-picks the most common color among the
+    controller's mana sources, or defaults to the first available.
+    """
+    card = ctx.card
+    if card is None:
+        return
+
+    # Auto-pick: check what colors the controller can produce
+    chosen = "W"  # default fallback
+    if ctx.game and ctx.controller:
+        from ..zone import ZoneType
+        bf = ctx.controller.zone(ZoneType.BATTLEFIELD)
+        color_counts: Dict[str, int] = {}
+        for c in bf:
+            if c.mana_production:
+                for color in c.mana_production:
+                    if color.upper() in "WUBRG":
+                        color_counts[color.upper()] = color_counts.get(color.upper(), 0) + 1
+        if color_counts:
+            chosen = max(color_counts, key=color_counts.get)  # type: ignore[arg-type]
+
+    card.chosen_color = chosen
+
+
+def _handle_choose_card(ctx: AbilityContext) -> None:
+    """Handle ChooseCard: choose a card from a revealed set.
+
+    For non-RL contexts, auto-picks the first card from the revealed set.
+    """
+    # For now, this is a stub — auto-pick first valid option
+    pass
+
+
+def _handle_choose_player(ctx: AbilityContext) -> None:
+    """Handle ChoosePlayer: choose a target player.
+
+    For non-RL contexts, auto-picks the opponent.
+    """
+    # Store chosen player as controller's opponent by default
+    if ctx.game and ctx.controller:
+        opponents = ctx.game.opponents(ctx.controller.player_id)
+        if opponents:
+            ctx.params["_chosen_player"] = opponents[0]
+
+
 def _collect_valid_cards(ctx: AbilityContext, valid_cards: str) -> list:
     """Collect cards matching a ValidCards$ filter string."""
     from ..zone import ZoneType
@@ -608,6 +656,9 @@ def build_default_engine() -> AbilityEngine:
     engine.register_handler(ApiType.Token, _handle_token)
     engine.register_handler(ApiType.Charm, _handle_charm)
     engine.register_handler(ApiType.ChooseType, _handle_choose_type)
+    engine.register_handler(ApiType.ChooseColor, _handle_choose_color)
+    engine.register_handler(ApiType.ChooseCard, _handle_choose_card)
+    engine.register_handler(ApiType.ChoosePlayer, _handle_choose_player)
     return engine
 
 

@@ -54,3 +54,6 @@ class ApiType(Enum):
 
     # Choice APIs
     ChooseType = "ChooseType"
+    ChooseColor = "ChooseColor"
+    ChooseCard = "ChooseCard"
+    ChoosePlayer = "ChoosePlayer"
