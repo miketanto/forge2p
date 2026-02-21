@@ -14,12 +14,12 @@ echo ""
 
 cd "$REPO_DIR"
 
-# Create branches for Sprint 1
-echo "Creating Sprint 1 branches..."
-git branch w1/sprint-1/combat-keywords 2>/dev/null || echo "Branch w1/sprint-1/combat-keywords already exists"
-git branch w2/sprint-1/noncombat-keywords 2>/dev/null || echo "Branch w2/sprint-1/noncombat-keywords already exists"
-git branch w3/sprint-1/enchantments-artifacts 2>/dev/null || echo "Branch w3/sprint-1/enchantments-artifacts already exists"
-git branch w4/sprint-1/effects-tokens 2>/dev/null || echo "Branch w4/sprint-1/effects-tokens already exists"
+# Create branches for Sprint 3
+echo "Creating Sprint 3 branches..."
+git branch w1/sprint-3/card-script-parser 2>/dev/null || echo "Branch w1/sprint-3/card-script-parser already exists"
+git branch w2/sprint-3/ability-engine 2>/dev/null || echo "Branch w2/sprint-3/ability-engine already exists"
+git branch w3/sprint-3/trigger-static-parser 2>/dev/null || echo "Branch w3/sprint-3/trigger-static-parser already exists"
+git branch w4/sprint-3/card-library 2>/dev/null || echo "Branch w4/sprint-3/card-library already exists"
 
 # Create worktrees
 echo ""
@@ -28,10 +28,10 @@ echo "Creating worktrees..."
 for i in 1 2 3 4; do
     WT_DIR="$PARENT_DIR/forge-game-w${i}"
     case $i in
-        1) BRANCH="w1/sprint-1/combat-keywords" ;;
-        2) BRANCH="w2/sprint-1/noncombat-keywords" ;;
-        3) BRANCH="w3/sprint-1/enchantments-artifacts" ;;
-        4) BRANCH="w4/sprint-1/effects-tokens" ;;
+        1) BRANCH="w1/sprint-3/card-script-parser" ;;
+        2) BRANCH="w2/sprint-3/ability-engine" ;;
+        3) BRANCH="w3/sprint-3/trigger-static-parser" ;;
+        4) BRANCH="w4/sprint-3/card-library" ;;
     esac
 
     if [ -d "$WT_DIR" ]; then

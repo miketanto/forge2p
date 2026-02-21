@@ -1,9 +1,9 @@
-# Worker 1 (W1) - Sprint 2: Event System + Core Triggers
+# Worker 1 (W1) - Sprint 3: Card Script Parser + Card Database
 
-**Branch:** `w1/sprint-2/event-triggers`
+**Branch:** `w1/sprint-3/card-script-parser`
 **Worktree:** `~/forge/forge-game-w1/`
-**Primary Files:** `events.py`, `trigger.py`, `action.py`, `player.py`, `game.py`
-**Test Files:** `tests/test_triggers.py`
+**Primary Files:** `forge2p/card_script/parser.py`, `forge2p/card_script/card_database.py`, `forge2p/card_script/__init__.py`
+**Test Files:** `tests/test_card_script_parser.py`
 
 ## Onboarding
 
@@ -11,207 +11,181 @@ When user says "you are W1":
 1. Read this file to know your tasks
 2. Read `CLAUDE.md` for project context
 3. Read `.forge-scrum/WORKFLOW.md` for git conventions
-4. Check your branch: should be on `w1/sprint-2/event-triggers`
+4. Check your branch: should be on `w1/sprint-3/card-script-parser`
 5. Start working on the next unchecked task below
 6. Use TDD: write test first, then implement, then verify
 7. Commit with prefix `[W1]` after each completed task
 8. Run `cd python && python -m pytest tests/ -v` before each commit
-9. **Run `/compact` after each commit** to clear context before starting next task (see WORKFLOW.md "Context Management")
+9. **Run `/compact` after each commit** to clear context before starting next task
 
-**IMPORTANT:** You are the FIRST to merge in Sprint 2. W2 and W3 depend on the expanded events you add here. Keep event payloads consistent and well-documented.
+**IMPORTANT:** You are the FIRST to merge in Sprint 3. W2 and W3 depend on your parser output data structures (`CardScript`, `ParsedAbility`, `ParsedTrigger`, etc.). Keep the interface stable and well-documented.
 
 ---
 
 ## Context
 
-The current event system has 6 EventTypes: `CARD_MOVED`, `CARD_CAST`, `PHASE_CHANGED`, `TURN_CHANGED`, `GAME_STARTED`, `GAME_FINISHED`. Events are dispatched through `TriggerHandler.dispatch(event)`. The `Event` dataclass is frozen with `type: EventType` and `payload: dict[str, Any]`.
+We are adopting Forge's exact card scripting format (`.txt` files) so we can download and use their 18,000+ card scripts directly. The format uses key-value lines:
 
-The trigger system uses `TriggeredAbilityTemplate` with `condition_factory` and `effect_factory` callables. Triggers are registered when a permanent enters the battlefield and unregistered when it leaves.
+```
+Name:Lightning Bolt
+ManaCost:R
+Types:Instant
+A:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 3 | SpellDescription$ CARDNAME deals 3 damage to any target.
+Oracle:Lightning Bolt deals 3 damage to any target.
+```
 
-Your job: expand EventType with fine-grained events (creature enters, creature dies, damage dealt, etc.) and emit them at the correct points in `action.py`, `player.py`, and `game.py`. Then write test cards that exercise each trigger type.
+Line prefixes: `A:` (abilities), `T:` (triggers), `S:` (statics), `R:` (replacements), `K:` (keywords), `SVar:` (string variables). Abilities use pipe-delimited params with `$` separators: `Key$ Value | Key2$ Value2`.
+
+Your job: build the parser that reads these `.txt` files and produces structured Python objects. Also build the `CardDatabase` that manages a collection of parsed card scripts and creates `Card` instances for game use.
 
 ---
 
 ## Tasks
 
-### Phase 1: Expand EventType Enum
+### Phase 1: CardScript Data Structures
 
-- [x] **Add new EventTypes to `events.py`**
-  - Add the following to the `EventType` enum:
-    - `CREATURE_ENTERS` — A creature entered the battlefield
-    - `CREATURE_DIES` — A creature moved from battlefield to graveyard
-    - `PERMANENT_LEAVES` — Any permanent left the battlefield
-    - `DAMAGE_DEALT` — Damage was dealt to a creature or player
-    - `LIFE_GAINED` — A player gained life
-    - `LIFE_LOST` — A player lost life
-    - `LAND_PLAYED` — A land was played (not cast — lands are played, not cast)
-    - `NONCREATURE_CAST` — A noncreature spell was cast (for Prowess support)
-    - `ATTACK_DECLARED` — An attacker was declared
-    - `COMBAT_DAMAGE_DEALT` — Combat damage was dealt to a player
-  - Do NOT remove existing EventTypes — these are additive
-  - Write a simple test that imports the new EventTypes and verifies they exist
-  - Commit: `[W1] Expand EventType enum with 10 new event types`
+- [x] **Create `python/src/forge2p/card_script/__init__.py`**
+  - Empty init file to create the package
 
-### Phase 2: Emit Events at Correct Points
+- [x] **Create `CardScript` and related dataclasses in `parser.py`**
+  - `CardScript` — top-level parsed card: name, mana_cost, types, subtypes, pt, keywords, keyword_params, abilities, triggers, statics, replacements, svars, oracle, deck_has, loyalty
+  - `ParsedAbility` — parsed A: line: record_type (SP/AB), api_type (DealDamage/Pump/etc), params dict
+  - `ParsedTrigger` — parsed T: line: mode, params dict, execute (SVar name), description
+  - `ParsedStatic` — parsed S: line: mode, params dict, description
+  - `ParsedReplacement` — parsed R: line: event, params dict, description
+  - All should be frozen dataclasses (immutable templates)
+  - Write tests that construct each dataclass
 
-- [x] **Emit CREATURE_ENTERS and PERMANENT_LEAVES in `action.py`**
-  - In `change_zone()`: when destination is BATTLEFIELD and card is a creature, emit `CREATURE_ENTERS` event
-    - Payload: `{"card_id": card.id, "card_name": card.name, "controller_id": controller.id}`
-  - In `change_zone()`: when source is BATTLEFIELD (card leaving), emit `PERMANENT_LEAVES` event
-    - Payload: `{"card_id": card.id, "card_name": card.name, "controller_id": controller.id, "destination": destination.name}`
-  - These fire IN ADDITION to the existing `CARD_MOVED` event (don't replace it)
-  - Emit new events AFTER the existing CARD_MOVED event
-  - Test: verify CREATURE_ENTERS fires when a creature enters the battlefield
-  - Test: verify PERMANENT_LEAVES fires when a permanent leaves the battlefield
-  - Test: verify CREATURE_ENTERS does NOT fire for non-creature permanents (e.g., enchantments)
-  - Commit: `[W1] Emit CREATURE_ENTERS and PERMANENT_LEAVES events`
+> **After Phase 1:** Commit with `[W1]` prefix, run tests, then run `/compact` before continuing.
 
-- [x] **Emit CREATURE_DIES in `action.py`**
-  - In `change_zone()`: when source is BATTLEFIELD, destination is GRAVEYARD, and card is a creature, emit `CREATURE_DIES`
-    - Payload: `{"card_id": card.id, "card_name": card.name, "controller_id": controller.id}`
-  - This is a more specific event than PERMANENT_LEAVES — both should fire
-  - Order: CARD_MOVED → CREATURE_DIES → PERMANENT_LEAVES
-  - Test: verify CREATURE_DIES fires when a creature goes from battlefield to graveyard
-  - Test: verify CREATURE_DIES does NOT fire when creature is exiled (battlefield → exile)
-  - Test: verify CREATURE_DIES does NOT fire when a non-creature goes to graveyard
-  - Commit: `[W1] Emit CREATURE_DIES event on creature death`
+### Phase 2: Base Field Parser
 
-- [x] **Emit LAND_PLAYED in `action.py`**
-  - In `play_land()`: after successfully playing a land, emit `LAND_PLAYED`
-    - Payload: `{"card_id": card.id, "card_name": card.name, "controller_id": controller.id}`
-  - This is separate from CARD_MOVED — LAND_PLAYED is a game action, not just a zone change
-  - Test: verify LAND_PLAYED fires when a land is played
-  - Test: verify LAND_PLAYED does NOT fire for creatures or other spells
-  - Commit: `[W1] Emit LAND_PLAYED event`
+- [x] **Parse header fields from `.txt` content**
+  - `Name:` → `name: str`
+  - `ManaCost:` → `mana_cost: Optional[str]` (space-separated shards like `3 W W`, or `no cost`)
+  - `Types:` → split into `types: tuple[str, ...]` and `subtypes: tuple[str, ...]`
+    - Type line format: `Types:Creature Human Wizard` → types=("Creature",), subtypes=("Human", "Wizard")
+    - Known card types: Creature, Instant, Sorcery, Enchantment, Artifact, Land, Planeswalker
+    - Known supertypes: Basic, Legendary, Snow
+    - Everything after the card type(s) = subtypes
+  - `PT:` → `pt: Optional[tuple[int, int]]` (parse "4/4" → (4, 4))
+  - `Oracle:` → `oracle: str`
+  - `Loyalty:` → `loyalty: Optional[int]`
+  - `DeckHas:` → `deck_has: Optional[str]`
+  - `DeckHints:` → `deck_hints: Optional[str]`
+  - `Text:` → `text: Optional[str]`
+  - Write tests parsing real Forge card scripts (Grizzly Bears, Serra Angel, Lightning Bolt)
 
-- [x] **Emit NONCREATURE_CAST in `action.py`**
-  - In `cast_spell()`: after successfully casting a spell, if the card is NOT a creature, emit `NONCREATURE_CAST`
-    - Payload: `{"card_id": card.id, "card_name": card.name, "controller_id": controller.id, "card_types": card.types}`
-  - This fires in addition to the existing `CARD_CAST` event
-  - Test: verify NONCREATURE_CAST fires for instant/sorcery spells
-  - Test: verify NONCREATURE_CAST fires for enchantment and artifact spells
-  - Test: verify NONCREATURE_CAST does NOT fire for creature spells
-  - Commit: `[W1] Emit NONCREATURE_CAST event`
+> **After Phase 2:** Commit with `[W1]` prefix, run tests, then run `/compact` before continuing.
 
-- [x] **Emit LIFE_GAINED and LIFE_LOST in `player.py`**
-  - In `gain_life()`: emit `LIFE_GAINED` event
-    - Payload: `{"player_id": player.id, "amount": amount, "new_total": player.life}`
-    - Need to pass the game's event system to Player, OR have gain_life return the event for Game to dispatch
-    - Preferred approach: add an optional `event_callback` or have Game wrap the calls. Choose the simplest approach that doesn't over-engineer.
-  - In `lose_life()`: emit `LIFE_LOST` event
-    - Payload: `{"player_id": player.id, "amount": amount, "new_total": player.life}`
-  - Test: verify LIFE_GAINED fires when player gains life
-  - Test: verify LIFE_LOST fires when player loses life
-  - Commit: `[W1] Emit LIFE_GAINED and LIFE_LOST events`
+### Phase 3: Keyword Line Parser
 
-- [x] **Emit DAMAGE_DEALT in `action.py` / combat damage**
-  - When damage is dealt to a creature or player (via `deal_damage` helper or combat), emit `DAMAGE_DEALT`
-    - Payload: `{"source_id": source_card_id, "target_id": target_id, "target_type": "creature"|"player", "amount": amount, "is_combat": bool}`
-  - Find the `deal_damage` function in `game_action_util.py` and the combat damage code in `action.py`
-  - Hook into both combat damage and non-combat damage (e.g., Lightning Bolt)
-  - Test: verify DAMAGE_DEALT fires for combat damage
-  - Test: verify DAMAGE_DEALT fires for spell damage (Lightning Bolt)
-  - Commit: `[W1] Emit DAMAGE_DEALT event`
+- [x] **Parse K: lines**
+  - Simple keywords: `K:Flying` → add "Flying" to keywords set
+  - Parameterized keywords: `K:Kicker:R` → add "Kicker" to keywords, store `{"Kicker": "R"}` in keyword_params
+  - Other parameterized: `K:Equip:1`, `K:Cycling:2`, `K:Enchant:Creature`, `K:Flashback:3 R R`
+  - `K:Prowess` → add "Prowess" (our engine already handles this keyword)
+  - Multiple K: lines per card (one keyword per line)
+  - Write tests for Serra Angel (Flying + Vigilance), Monastery Swiftspear (Haste + Prowess), Goblin Bushwhacker (Kicker:R)
 
-- [x] **Emit ATTACK_DECLARED and COMBAT_DAMAGE_DEALT in `action.py`**
-  - In `declare_attackers()`: for each declared attacker, emit `ATTACK_DECLARED`
-    - Payload: `{"card_id": attacker.id, "card_name": attacker.name, "controller_id": controller.id, "defending_player_id": defender.id}`
-  - In combat damage resolution: when combat damage is dealt to a player, emit `COMBAT_DAMAGE_DEALT`
-    - Payload: `{"source_id": attacker.id, "source_name": attacker.name, "player_id": defending_player.id, "amount": amount}`
-  - Test: verify ATTACK_DECLARED fires for each attacker
-  - Test: verify COMBAT_DAMAGE_DEALT fires when combat damage hits a player
-  - Commit: `[W1] Emit ATTACK_DECLARED and COMBAT_DAMAGE_DEALT events`
+> **After Phase 3:** Commit with `[W1]` prefix, run tests, then run `/compact` before continuing.
 
-### Phase 3: Trigger Test Cards
+### Phase 4: Ability Line Parser (A: lines)
 
-- [x] **Soul Warden — ETB creature trigger**
-  - Register triggered ability: "Whenever a creature enters the battlefield, you gain 1 life"
-  - Card: Soul Warden ({W}, 1/1 Creature — Human Cleric)
-  - Listens to: `CREATURE_ENTERS` event
-  - Condition: event is a creature entering (any controller's creature, not just own)
-  - Effect: Soul Warden's controller gains 1 life
-  - Test: play Soul Warden, then play another creature → gain 1 life
-  - Test: opponent plays a creature → Soul Warden's controller gains 1 life
-  - Test: Soul Warden entering does NOT trigger itself (it must already be on battlefield)
-  - Commit: `[W1] Add Soul Warden (creature ETB → gain life trigger)`
+- [x] **Parse A: lines into `ParsedAbility` objects**
+  - Format: `A:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 3 | SpellDescription$ ...`
+  - Split on `|`, then split each part on `$` to get key-value pairs
+  - First token determines record_type + api_type: `SP$ DealDamage` → record_type="SP", api_type="DealDamage"
+  - Also handle `AB$ Mana` → record_type="AB", api_type="Mana"
+  - Store all params in a dict: `{"ValidTgts": "Any", "NumDmg": "3", "SpellDescription": "..."}`
+  - Multiple A: lines per card (multiple abilities)
+  - Write tests for Lightning Bolt (SP$ DealDamage), Giant Growth (SP$ Pump), Llanowar Elves (AB$ Mana), Wrath of God (SP$ DestroyAll)
 
-- [x] **Blood Artist — Creature dies trigger**
-  - Register triggered ability: "Whenever a creature dies, target opponent loses 1 life and you gain 1 life"
-  - Card: Blood Artist ({1B}, 0/1 Creature — Vampire)
-  - Listens to: `CREATURE_DIES` event
-  - Condition: any creature dies (yours or opponent's)
-  - Effect: target opponent loses 1 life, Blood Artist's controller gains 1 life
-  - Test: a creature dies → opponent loses 1 life, you gain 1 life
-  - Test: Blood Artist itself dies → trigger fires (it sees its own death)
-  - Test: multiple creatures die → trigger fires for each
-  - Commit: `[W1] Add Blood Artist (creature dies → drain trigger)`
+> **After Phase 4:** Commit with `[W1]` prefix, run tests, then run `/compact` before continuing.
 
-- [x] **Firebrand Archer — Noncreature cast trigger**
-  - Register triggered ability: "Whenever you cast a noncreature spell, Firebrand Archer deals 1 damage to each opponent"
-  - Card: Firebrand Archer ({1R}, 2/1 Creature — Human Archer)
-  - Listens to: `NONCREATURE_CAST` event
-  - Condition: controller cast a noncreature spell
-  - Effect: deal 1 damage to each opponent
-  - Test: cast an instant → each opponent takes 1 damage
-  - Test: cast a creature → NO trigger
-  - Test: opponent casts a noncreature spell → NO trigger (only controller's spells)
-  - Commit: `[W1] Add Firebrand Archer (noncreature cast → ping trigger)`
+### Phase 5: Trigger, Static, Replacement, and SVar Line Parsers
 
-- [x] **LTB trigger test — Burglar Rat variant**
-  - Register triggered ability: "When ~ leaves the battlefield, each opponent discards a card"
-  - Use PERMANENT_LEAVES event
-  - Condition: the specific permanent left the battlefield
-  - Effect: each opponent discards a card (random/first card from hand)
-  - Test: creature leaves battlefield → opponent discards
-  - Test: creature is exiled → trigger fires
-  - Test: creature is bounced → trigger fires
-  - Commit: `[W1] Add LTB trigger test card`
+- [x] **Parse T: lines into `ParsedTrigger` objects**
+  - Format: `T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.Other | TriggerZones$ Battlefield | Execute$ TrigGainLife | TriggerDescription$ ...`
+  - Extract Mode$ as the trigger mode
+  - Extract Execute$ as the SVar reference
+  - Extract TriggerDescription$ as description
+  - All other params go into params dict
+  - Write tests for Soul Warden, Blood Artist, Goblin Bushwhacker triggers
 
-- [x] **Combat trigger tests — "Whenever ~ attacks" and "deals combat damage to a player"**
-  - Register two triggered abilities on test creatures:
-    1. "Whenever ~ attacks, [effect]" — listens to `ATTACK_DECLARED`, condition: source is this creature
-    2. "Whenever ~ deals combat damage to a player, draw a card" — listens to `COMBAT_DAMAGE_DEALT`, condition: source is this creature
-  - Test: creature attacks → "attacks" trigger fires
-  - Test: creature deals combat damage to player → "combat damage" trigger fires
-  - Test: creature is blocked and deals no player damage → "combat damage" trigger does NOT fire
-  - Commit: `[W1] Add combat trigger test cards (attacks + combat damage)`
+- [x] **Parse SVar: lines**
+  - Format: `SVar:TrigGainLife:DB$ GainLife | Defined$ You | LifeAmount$ 1`
+  - Key = everything between first and second colon: `TrigGainLife`
+  - Value = everything after second colon: `DB$ GainLife | Defined$ You | LifeAmount$ 1`
+  - Store in `svars: dict[str, str]`
+  - SVars that start with `DB$` are sub-abilities (parsed like ability lines but with record_type="DB")
+  - SVars that are simple values (like `SVar:PlayMain1:TRUE`) are stored as-is
+  - Write tests for Soul Warden SVars, Blood Artist chained SVars
 
-### Phase 4: Final Verification
+- [x] **Parse S: lines into `ParsedStatic` objects**
+  - Format: `S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1 | Description$ ...`
+  - Extract Mode$ as mode, Description$ as description, rest as params
+  - Write test with a Glorious Anthem-style static
 
-- [x] **Run full test suite and ensure everything passes**
-  - `cd python && python -m pytest tests/ -v`
-  - Verify all 171+ existing tests still pass
-  - Verify all new trigger tests pass
-  - Fix any regressions
-  - Commit any fixes: `[W1] Fix test regressions`
+- [x] **Parse R: lines into `ParsedReplacement` objects**
+  - Format: `R:Event$ Moved | ValidCard$ Card | Destination$ Graveyard | ReplaceWith$ ExileInstead | Description$ ...`
+  - Extract Event$ as event type, Description$ as description, rest as params
+  - Write test with a simple replacement
 
-- [x] **Update this PLAN.md** — check off all completed tasks
+> **After Phase 5:** Commit with `[W1]` prefix, run tests, then run `/compact` before continuing.
 
-- [x] **Notify PM**: Branch is ready for merge
+### Phase 6: Full Script Parser (top-level `parse_card_script`)
+
+- [x] **Implement `parse_card_script(text: str) -> CardScript` function**
+  - Takes raw `.txt` file content, returns a fully populated `CardScript`
+  - Handle multi-line Oracle text (some cards have long oracle text)
+  - Handle ALTERNATE sections (double-faced cards) — store but skip for now
+  - Ignore unknown/unsupported lines gracefully (log warning, don't crash)
+  - Write end-to-end tests parsing real Forge scripts: Lightning Bolt, Giant Growth, Serra Angel, Soul Warden, Llanowar Elves, Grizzly Bears, Blood Artist, Monastery Swiftspear, Goblin Bushwhacker, Wrath of God
+
+> **After Phase 6:** Commit with `[W1]` prefix, run tests, then run `/compact` before continuing.
+
+### Phase 7: CardDatabase
+
+- [x] **Create `card_database.py` with `CardDatabase` class**
+  - `load_folder(path: str)` — recursively find all `.txt` files, parse each, store by name
+  - `get_script(name: str) -> Optional[CardScript]` — lookup by card name
+  - `create_card(name: str, card_id: int, owner_id: int) -> Card` — create a Card instance from a CardScript:
+    - Set name, mana_cost, types, subtypes, power, toughness, keywords from the script
+    - Set keyword-specific fields: flashback_cost from `K:Flashback:...`, kicker_cost from `K:Kicker:...`
+    - Store the CardScript reference on the Card (add `card_script` field to Card) for runtime ability lookup
+  - `list_cards() -> list[str]` — list all loaded card names
+  - `card_count() -> int` — number of loaded cards
+  - Handle parse errors gracefully (skip bad files, log errors)
+  - Write tests loading a test folder with a few `.txt` files
+
+- [x] **Add `card_script: Optional[Any]` field to `Card` dataclass in `card.py`**
+  - This lets the ability engine look up parsed abilities at runtime
+  - Default to None (backward compatible with existing card creation)
+
+> **After Phase 7:** Commit with `[W1]` prefix, run tests, then run `/compact` before continuing.
+
+### Phase 8: Integration with Game
+
+- [x] **Add `CardDatabase` integration to `Game` class**
+  - `Game.__init__` optionally accepts a `CardDatabase`
+  - When `CardDatabase` is provided, `create_card` uses it instead of manual card construction
+  - Helper: `game.create_card_from_db(name: str, owner_id: int) -> Card`
+  - Write test: create a game, load cards from database, verify card properties match
+
+- [x] **Verify backward compatibility**
+  - All existing 312 tests must still pass (manual card creation still works)
+  - Script-based card creation is opt-in, not required
+  - Write test that mixes manual and script-created cards in the same game
 
 ---
 
-## Event Payload Reference
+## Deliverables
 
-For W2/W3/W4's use — these are the event payloads W1 will emit:
-
-| EventType | Payload Keys |
-|-----------|-------------|
-| `CREATURE_ENTERS` | `card_id`, `card_name`, `controller_id` |
-| `CREATURE_DIES` | `card_id`, `card_name`, `controller_id` |
-| `PERMANENT_LEAVES` | `card_id`, `card_name`, `controller_id`, `destination` |
-| `DAMAGE_DEALT` | `source_id`, `target_id`, `target_type`, `amount`, `is_combat` |
-| `LIFE_GAINED` | `player_id`, `amount`, `new_total` |
-| `LIFE_LOST` | `player_id`, `amount`, `new_total` |
-| `LAND_PLAYED` | `card_id`, `card_name`, `controller_id` |
-| `NONCREATURE_CAST` | `card_id`, `card_name`, `controller_id`, `card_types` |
-| `ATTACK_DECLARED` | `card_id`, `card_name`, `controller_id`, `defending_player_id` |
-| `COMBAT_DAMAGE_DEALT` | `source_id`, `source_name`, `player_id`, `amount` |
-
-## Notes
-- You are the FIRST to merge in Sprint 2. W2 needs NONCREATURE_CAST and LAND_PLAYED for Prowess/Landfall. W3 needs CREATURE_DIES for Morbid.
-- You own registering trigger test cards (Soul Warden, Blood Artist, Firebrand Archer, etc.) in `game_action_util.py`. Keep your additions in a clearly marked section (e.g., `# Sprint 2 - W1 Trigger Test Cards`) to minimize merge conflicts with W2/W3/W4.
-- Keep event payloads consistent — W2/W3/W4 will code against these payload shapes.
-- Emit new events AFTER existing ones (don't change the order of existing CARD_MOVED/CARD_CAST emissions).
-- For LIFE_GAINED/LIFE_LOST: choose the simplest integration approach. If Player doesn't have access to the event system, consider having Game wrap `gain_life`/`lose_life` calls with event emission.
-- The `deal_damage` helper is in `game_action_util.py` — you may need to pass the game reference through or emit the DAMAGE_DEALT event at the call site in `action.py`.
+After all tasks are complete:
+- `python/src/forge2p/card_script/__init__.py` — package init
+- `python/src/forge2p/card_script/parser.py` — full Forge `.txt` parser
+- `python/src/forge2p/card_script/card_database.py` — card collection manager
+- `python/tests/test_card_script_parser.py` — comprehensive parser tests
+- Minor additions to `card.py` (card_script field) and `game.py` (CardDatabase integration)
+- All 312 existing tests still pass + new parser tests

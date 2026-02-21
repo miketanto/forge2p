@@ -1,9 +1,9 @@
-# Worker 2 (W2) - Sprint 2: Landfall + Prowess + Raid
+# Worker 2 (W2) - Sprint 3: Ability Engine (SP$/AB$/DB$ Dispatch)
 
-**Branch:** `w2/sprint-2/named-mechanics-1`
+**Branch:** `w2/sprint-3/ability-engine`
 **Worktree:** `~/forge/forge-game-w2/`
-**Primary Files:** `game_action_util.py`, `game.py`
-**Test Files:** `tests/test_named_mechanics_1.py`
+**Primary Files:** `forge2p/card_script/ability_engine.py`, `forge2p/card_script/api_types.py`
+**Test Files:** `tests/test_ability_engine.py`
 
 ## Onboarding
 
@@ -11,139 +11,252 @@ When user says "you are W2":
 1. Read this file to know your tasks
 2. Read `CLAUDE.md` for project context
 3. Read `.forge-scrum/WORKFLOW.md` for git conventions
-4. Check your branch: should be on `w2/sprint-2/named-mechanics-1`
+4. Check your branch: should be on `w2/sprint-3/ability-engine`
 5. Start working on the next unchecked task below
 6. Use TDD: write test first, then implement, then verify
 7. Commit with prefix `[W2]` after each completed task
 8. Run `cd python && python -m pytest tests/ -v` before each commit
-9. **Run `/compact` after each commit** to clear context before starting next task (see WORKFLOW.md "Context Management")
+9. **Run `/compact` after each commit** to clear context before starting next task
 
-**IMPORTANT:** W1 is expanding the event system with new EventTypes (LAND_PLAYED, NONCREATURE_CAST, ATTACK_DECLARED, etc.). You can develop in parallel by using the existing `CARD_MOVED` and `CARD_CAST` events with condition predicates. After W1 merges, you can optionally simplify your conditions to use the new fine-grained events, but it's not required — the existing events carry enough payload info.
+**IMPORTANT:** You build the effect execution layer. W1 provides the parser that creates `ParsedAbility` objects; you consume them and execute effects. W3 handles triggers/statics — you handle spell abilities (A: SP$) and activated abilities (A: AB$) and sub-abilities (SVar DB$).
 
 ---
 
 ## Context
 
-Sprint 1 gave us:
-- `TriggeredAbilityTemplate` with `event_type`, `condition_factory`, `effect_factory` — used for permanent-scoped triggers
-- `TemporaryEffect` on Card with `power_mod`, `toughness_mod`, `keywords_granted` — expires at cleanup
-- `EventType.CARD_MOVED` fires on zone changes with payload: `card_id`, `from`, `to`, `cause`
-- `EventType.CARD_CAST` fires on spell casting with payload: `card_id`, `card_name`, `controller_id`
+Forge's ability system uses a pipe-delimited DSL:
+```
+A:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 3 | SpellDescription$ CARDNAME deals 3 damage to any target.
+A:AB$ Mana | Cost$ T | Produced$ G | SpellDescription$ Add {G}.
+SVar:TrigGainLife:DB$ GainLife | Defined$ You | LifeAmount$ 1
+```
 
-Your job: implement Landfall, Prowess, and Raid as named mechanics using the triggered ability framework and temporary effects system.
+Three record types:
+- `SP$` — Spell ability (what happens when an instant/sorcery resolves)
+- `AB$` — Activated ability (has a cost, player activates it)
+- `DB$` — Sub-ability (chained via SubAbility$ or Execute$ from triggers)
+
+Each has an `ApiType` (DealDamage, Pump, GainLife, etc.) and params dict.
+
+Your job: build the `AbilityEngine` that takes parsed abilities and executes them against the game state. Also build individual `ApiType` handlers for the most common effect types.
+
+The existing `game_action_util.py` has helper functions (`deal_damage`, `create_treasure_token`, etc.) — reuse those where possible, but your system should replace the hardcoded registry approach with script-driven dispatch.
 
 ---
 
 ## Tasks
 
-### Phase 1: Attacked-This-Turn Flag
+### Phase 1: ApiType Enum + Dispatch Framework
 
-- [x] **Add `attacked_this_turn` tracking to Game**
-  - Add `attacked_this_turn: Dict[int, bool]` to `Game` (keyed by player_id), initialized to `{p.id: False for p in players}`
-  - In `declare_attackers()` (in `action.py`): when a player declares at least one attacker, set `game.attacked_this_turn[active_player.id] = True`
-  - At end of turn (in `game.py` `advance_phase()` at CLEANUP or TURN_CHANGED): reset all entries to `False`
-  - Expose helper: `game.player_attacked_this_turn(player_id) -> bool`
-  - Test: initially False for both players
-  - Test: after declaring attackers, True for active player
-  - Test: resets to False at end of turn
-  - Test: does not affect the other player's flag
-  - Commit: `[W2] Add attacked-this-turn tracking to Game`
+- [x] **Create `api_types.py` with `ApiType` enum**
+  - Start with the ~20 most common types we need for MTG Foundations:
+    - `DealDamage`, `DamageAll` — damage effects
+    - `Pump`, `PumpAll` — power/toughness modification
+    - `GainLife`, `LoseLife` — life manipulation
+    - `Draw`, `Mill`, `Discard` — card manipulation
+    - `Destroy`, `DestroyAll` — destruction effects
+    - `Sacrifice` — sacrifice effects
+    - `Counter` — counterspell effects
+    - `Mana` — mana production
+    - `ChangeZone`, `ChangeZoneAll` — zone movement (bounce, exile, reanimate)
+    - `PutCounter`, `RemoveCounter` — counter manipulation
+    - `Token` — token creation
+  - Each enum value maps to a handler function
+  - Write test verifying enum has all needed types
 
-### Phase 2: Landfall
+- [x] **Create `ability_engine.py` with `AbilityEngine` class**
+  - `AbilityEngine` holds a registry of `ApiType → handler_function`
+  - `execute(ability_params: dict, game, controller, card, target=None)` — main entry point
+    - Looks up api_type from params, dispatches to handler
+  - `register_handler(api_type: ApiType, handler: Callable)` — register a handler
+  - `resolve_svar(svar_value: str, game, controller, card, target=None)` — parse and execute a DB$ sub-ability from an SVar string
+  - Context object: `AbilityContext` dataclass with game, controller, card, target, params
+  - Write test with a dummy handler
 
-- [x] **Implement Landfall triggered ability**
-  - Landfall = "Whenever a land enters the battlefield under your control, [effect]"
-  - Implementation approach:
-    - Listen to `CARD_MOVED` event (or `LAND_PLAYED` if W1 has merged)
-    - Condition: card moved to BATTLEFIELD AND card is a land AND controller matches the permanent's controller
-    - The condition should check: `event.payload.get("to") == "BATTLEFIELD"` and that the moved card is a land belonging to the trigger's controller
-  - Create a `register_landfall_ability(card_name, effect_factory)` helper in `game_action_util.py` that wraps the boilerplate
-  - Test card: **Scythe Leopard** ({G}, 1/1 Creature — Cat)
-    - Landfall: "Whenever a land enters the battlefield under your control, Scythe Leopard gets +1/+1 until end of turn."
-    - Effect: add `TemporaryEffect(power_mod=1, toughness_mod=1)` to Scythe Leopard
-  - Test: play a land → Scythe Leopard gets +1/+1 (becomes 2/2)
-  - Test: play two lands (if allowed) → Scythe Leopard gets +2/+2 (stacks)
-  - Test: at end of turn, bonus goes away (back to 1/1)
-  - Test: opponent playing a land does NOT trigger your Landfall
-  - Commit: `[W2] Implement Landfall mechanic with Scythe Leopard`
+> **After Phase 1:** Commit with `[W2]` prefix, run tests, then run `/compact` before continuing.
 
-- [x] **Second Landfall test card — Territorial Scythecat**
-  - Card: Territorial Scythecat ({1G}, 2/2 Creature — Cat)
-  - Landfall: "Whenever a land enters the battlefield under your control, Territorial Scythecat gets +1/+1 until end of turn."
-  - Same pattern as Scythe Leopard but different base stats
-  - Test: play a land → becomes 3/3
-  - Test: bonus is temporary
-  - Commit: `[W2] Add Territorial Scythecat (Landfall +1/+1)`
+### Phase 2: Damage Effects
 
-### Phase 3: Prowess
+- [x] **Implement `DealDamage` handler**
+  - Read `NumDmg$` param for damage amount (can be a number or SVar reference like `X`)
+  - Read `ValidTgts$` to determine valid targets (Any, Creature, Player, etc.)
+  - Handle `Defined$` for pre-defined targets (Self, You, Opponent, etc.)
+  - Use existing `deal_damage()` helper from `game_action_util.py`
+  - Write tests:
+    - Lightning Bolt: `SP$ DealDamage | NumDmg$ 3 | ValidTgts$ Any` → deal 3 to creature
+    - Lightning Bolt: deal 3 to player
+    - Damage with `Defined$ Opponent`
 
-- [x] **Implement Prowess triggered ability**
-  - Prowess = "Whenever you cast a noncreature spell, this creature gets +1/+1 until end of turn."
-  - Implementation approach:
-    - Listen to `CARD_CAST` event (or `NONCREATURE_CAST` if W1 has merged)
-    - Condition: the cast card is NOT a creature AND the caster is the Prowess creature's controller
-    - To check "not a creature": look up the card by `event.payload["card_id"]` and check `not card.is_creature()`
-  - Create a `register_prowess_ability(card_name)` helper in `game_action_util.py` that wraps the boilerplate (Prowess always does +1/+1 until EOT)
-  - Effect: add `TemporaryEffect(power_mod=1, toughness_mod=1)` to the Prowess creature
-  - Test card: **Monastery Swiftspear** ({R}, 1/2 Creature — Human Monk, keywords: HASTE)
-    - Has Prowess
-  - Test: cast an instant → Monastery Swiftspear gets +1/+1 (becomes 2/3)
-  - Test: cast two noncreature spells in one turn → gets +2/+2 (stacks, becomes 3/4)
-  - Test: cast a creature spell → NO Prowess trigger
-  - Test: opponent casts a noncreature spell → NO Prowess trigger
-  - Test: at end of turn, Prowess bonuses go away
-  - Commit: `[W2] Implement Prowess mechanic with Monastery Swiftspear`
+- [x] **Implement `DamageAll` handler**
+  - Read `ValidCards$` for which cards take damage (e.g., `Creature`, `Creature.OppCtrl`)
+  - Read `NumDmg$` for damage amount
+  - Write test: deal 2 damage to all creatures
 
-- [x] **Second Prowess test card — Stormchaser Drake**
-  - Card: Stormchaser Drake ({1U}, 1/3 Creature — Drake, keywords: FLYING)
-  - Prowess (same implementation pattern)
-  - Test: cast a noncreature spell → becomes 2/4
-  - Test: bonus is temporary
-  - This verifies Prowess works correctly on a second card with different base stats
-  - Commit: `[W2] Add Stormchaser Drake (Prowess + Flying)`
+> **After Phase 2:** Commit with `[W2]` prefix, run tests, then run `/compact` before continuing.
 
-### Phase 4: Raid
+### Phase 3: Pump Effects
 
-- [x] **Implement Raid conditional mechanic**
-  - Raid = "If you attacked this turn, [enhanced effect]" — an ability word for spells/ETBs
-  - Implementation: Raid is NOT a triggered ability. It's a conditional check on spell effects or ETB effects.
-  - Pattern: in the spell effect or ETB handler, check `game.player_attacked_this_turn(controller.id)`
-  - If True: apply enhanced effect. If False: apply base effect (or no effect).
-  - Create a helper: `check_raid(game, controller) -> bool` in `game_action_util.py`
-  - Test card: **Mardu Hordechief** ({2W}, 2/3 Creature — Human Warrior)
-    - ETB: "Raid — When Mardu Hordechief enters the battlefield, if you attacked this turn, create a 1/1 white Warrior creature token."
-    - Register as ETB effect that checks Raid condition
-  - Test: play Mardu Hordechief after attacking → creates a 1/1 Warrior token
-  - Test: play Mardu Hordechief without attacking → no token created
-  - Commit: `[W2] Implement Raid mechanic with Mardu Hordechief`
+- [x] **Implement `Pump` handler**
+  - Read `NumAtt$` (power boost, e.g., `+3` or `3`) and `NumDef$` (toughness boost)
+  - Read `Defined$` for target (Self, TriggeredCard, etc.)
+  - Handle `Duration$` — default to `UntilEndOfTurn`, also support `Permanent`
+  - Handle `KW$` — keywords to grant (comma-separated)
+  - Apply via Card.temporary_effects for EOT, or permanent keyword/counter for Permanent
+  - Write tests:
+    - Giant Growth: `SP$ Pump | NumAtt$ +3 | NumDef$ +3` → target gets +3/+3 until EOT
+    - Pump with keyword grant: `KW$ Haste`
+    - Pump self: `Defined$ Self | NumAtt$ +1 | NumDef$ +1`
 
-- [x] **Second Raid test card — Raid spell effect**
-  - Card: **Wingmate Roc** ({3WW}, 3/4 Creature — Bird, keywords: FLYING)
-    - ETB: "Raid — When Wingmate Roc enters the battlefield, if you attacked this turn, create a 3/4 white Bird creature token with flying."
-  - Test: play after attacking → creates 3/4 flying Bird token
-  - Test: play without attacking → no token
-  - This tests Raid with a different effect (larger token with keyword)
-  - Commit: `[W2] Add Wingmate Roc (Raid → create 3/4 flyer token)`
+- [x] **Implement `PumpAll` handler**
+  - Read `ValidCards$` for which cards get pumped (e.g., `Creature.YouCtrl`)
+  - Read `NumAtt$`, `NumDef$`, `KW$`
+  - Apply pump to all matching cards
+  - Write test: all your creatures get +1/+0 and haste (Goblin Bushwhacker style)
 
-### Phase 5: Final Verification
+> **After Phase 3:** Commit with `[W2]` prefix, run tests, then run `/compact` before continuing.
 
-- [x] **Run full test suite and ensure everything passes**
-  - `cd python && python -m pytest tests/ -v`
-  - Verify all 171+ existing tests still pass
-  - Verify all new named mechanic tests pass
-  - Fix any regressions
-  - Commit any fixes: `[W2] Fix test regressions`
+### Phase 4: Life + Draw Effects
 
-- [x] **Update this PLAN.md** — check off all completed tasks
+- [x] **Implement `GainLife` handler**
+  - Read `LifeAmount$` for amount
+  - Read `Defined$` for who gains (You, Opponent, etc.)
+  - Use existing player.gain_life() which fires LIFE_GAINED event
+  - Write test: Soul Warden trigger → DB$ GainLife | Defined$ You | LifeAmount$ 1
 
-- [x] **Notify PM**: Branch is ready for merge
+- [x] **Implement `LoseLife` handler**
+  - Read `LifeAmount$` for amount
+  - Read `Defined$` or `ValidTgts$` for who loses
+  - Write test: Blood Artist trigger → DB$ LoseLife | LifeAmount$ 1
+
+- [x] **Implement `Draw` handler**
+  - Read `NumCards$` for how many to draw
+  - Read `Defined$` for who draws (default: controller)
+  - Write test: draw 2 cards effect
+
+- [x] **Implement `Mill` handler**
+  - Read `NumCards$` for how many to mill
+  - Move top N cards from library to graveyard
+  - Write test: mill 3 cards
+
+- [x] **Implement `Discard` handler**
+  - Read `NumCards$` for how many to discard
+  - Read `Mode$` for discard mode (Random, etc.)
+  - Write test: discard 1 card
+
+> **After Phase 4:** Commit with `[W2]` prefix, run tests, then run `/compact` before continuing.
+
+### Phase 5: Destruction + Counter Effects
+
+- [x] **Implement `Destroy` handler**
+  - Read `ValidTgts$` for valid targets
+  - Check `NoRegen$` flag
+  - Handle Indestructible check
+  - Move card from battlefield to graveyard via game_action.change_zone()
+  - Write test: destroy target creature
+
+- [x] **Implement `DestroyAll` handler**
+  - Read `ValidCards$` for which cards to destroy (e.g., `Creature`, `Creature.nonToken`)
+  - Check `NoRegen$` flag
+  - Write tests:
+    - Wrath of God: `SP$ DestroyAll | ValidCards$ Creature | NoRegen$ True`
+    - Selective destruction: destroy all opponent's creatures
+
+- [x] **Implement `Sacrifice` handler**
+  - Read `SacValid$` for what can be sacrificed
+  - Read `Amount$` for how many
+  - Write test: sacrifice a creature
+
+- [x] **Implement `Counter` handler (counterspell)**
+  - Read `TargetType$` (Spell) and `ValidTgts$` for valid targets
+  - Remove target spell from stack, move to graveyard
+  - Write test: counter target spell
+
+> **After Phase 5:** Commit with `[W2]` prefix, run tests, then run `/compact` before continuing.
+
+### Phase 6: Zone + Mana + Counter Effects
+
+- [x] **Implement `ChangeZone` handler**
+  - Read `Origin$` and `Destination$` for zone movement
+  - Read `ValidTgts$` or `Defined$` for what moves
+  - Support common patterns:
+    - Bounce: Origin$ Battlefield | Destination$ Hand
+    - Exile: Origin$ Battlefield | Destination$ Exile
+    - Reanimate: Origin$ Graveyard | Destination$ Battlefield
+  - Write tests for bounce, exile, and reanimate effects
+
+- [x] **Implement `Mana` handler**
+  - Read `Produced$` for mana color(s) (W, U, B, R, G, C)
+  - Read `Amount$` for how much (default: 1)
+  - Add to controller's mana pool
+  - Write test: Llanowar Elves `AB$ Mana | Cost$ T | Produced$ G`
+
+- [x] **Implement `PutCounter` handler**
+  - Read `CounterType$` (P1P1, M1M1, etc.)
+  - Read `CounterNum$` for how many
+  - Read `Defined$` or `ValidTgts$` for target
+  - Use existing Card.add_counters()
+  - Write test: put 2 +1/+1 counters on a creature
+
+- [x] **Implement `Token` handler**
+  - Read `TokenScript$` for token definition (e.g., `g_3_3_beast`, `w_1_1_soldier`)
+  - Read `TokenOwner$` for who gets the token
+  - Parse token script name: `{color}_{power}_{toughness}_{type}`
+  - Create token card and put on battlefield
+  - Write test: create a 3/3 green Beast token
+
+> **After Phase 6:** Commit with `[W2]` prefix, run tests, then run `/compact` before continuing.
+
+### Phase 7: Sub-ability Chaining + Cost Parsing
+
+- [x] **Implement DB$ sub-ability chaining**
+  - When an ability has `SubAbility$` param, look up that SVar and execute it after
+  - Recursive: sub-abilities can chain to further sub-abilities
+  - Blood Artist example:
+    ```
+    SVar:TrigLoseLife:DB$ LoseLife | ValidTgts$ Player | LifeAmount$ 1 | SubAbility$ DBGainLife
+    SVar:DBGainLife:DB$ GainLife | Defined$ You | LifeAmount$ 1
+    ```
+  - The Execute$ from triggers is also SVar resolution (handled similarly)
+  - Write test: Blood Artist chain (LoseLife → GainLife)
+
+- [x] **Implement `Cost$` parsing**
+  - Parse cost strings: `T` (tap), `R` (1 red mana), `2 W` (2 generic + 1 white), etc.
+  - Integrate with existing ManaCost parser and auto_pay_cost
+  - Cost$ for AB$ abilities: validate player can pay before executing
+  - `Sac<1/CARDNAME>` — sacrifice self as cost (parse this format)
+  - Write tests:
+    - Tap cost: `Cost$ T`
+    - Mana cost: `Cost$ 1 R`
+    - Tap + mana: `Cost$ 1 R T`
+    - Sacrifice: `Cost$ Sac<1/CARDNAME>`
+
+> **After Phase 7:** Commit with `[W2]` prefix, run tests, then run `/compact` before continuing.
+
+### Phase 8: Targeting + Integration with Game Action
+
+- [x] **Implement `ValidTgts$` targeting logic**
+  - Parse target restrictions: `Any`, `Creature`, `Player`, `Creature.YouCtrl`, `Creature.OppCtrl`, `Permanent`, `Permanent.nonLand`, etc.
+  - `Defined$` handling: `You` (controller), `Opponent`, `Self` (the card), `TriggeredCard`
+  - For RL: when a spell has `ValidTgts$`, map valid targets to the 54-slot action space
+  - Write tests validating target filtering
+
+- [x] **Connect AbilityEngine to spell resolution in `action.py`**
+  - When `resolve_top_of_stack()` resolves a card that has a `card_script`:
+    - Look up its SP$ ability from the parsed script
+    - Execute via AbilityEngine instead of looking up `_SPELL_EFFECTS[card.name]`
+  - When an activated ability is activated on a card with `card_script`:
+    - Look up its AB$ ability
+    - Execute via AbilityEngine instead of looking up `_ACTIVATED_ABILITIES[card.name]`
+  - Fallback: if card has no card_script, use the old registry (backward compatibility)
+  - Write integration test: cast Lightning Bolt from script, verify damage dealt
 
 ---
 
-## Notes
-- You merge SECOND (after W1). Resolve any conflicts with W1's event system changes.
-- **Parallel dev strategy**: Use `CARD_MOVED`/`CARD_CAST` events with condition predicates. These carry enough payload (`card_id`, `from`, `to`, `cause`, `controller_id`) to implement Landfall and Prowess conditions. After W1 merges, you can optionally switch to `LAND_PLAYED`/`NONCREATURE_CAST` but it's not required.
-- The `TemporaryEffect` system from Sprint 1 already handles cleanup at end of turn — just append effects to `card.temporary_effects`.
-- For Raid, you need `attacked_this_turn` on Game. Add it in Phase 1 — this is a small change to `game.py` and `action.py` that shouldn't conflict with W1.
-- The `register_landfall_ability` and `register_prowess_ability` helpers reduce boilerplate. W2 owns `game_action_util.py` for this sprint — keep your additions in a clearly marked section.
-- For token creation in Raid cards, use the existing `create_token()` from `game_action_util.py` (added in Sprint 1 by W4).
+## Deliverables
+
+After all tasks are complete:
+- `python/src/forge2p/card_script/api_types.py` — ApiType enum
+- `python/src/forge2p/card_script/ability_engine.py` — AbilityEngine + all handlers
+- `python/tests/test_ability_engine.py` — comprehensive effect tests
+- Minor additions to `action.py` (script-based resolution fallback)
+- All 312 existing tests still pass + new ability engine tests

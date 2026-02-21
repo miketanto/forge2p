@@ -35,22 +35,22 @@ bash .forge-scrum/setup-worktrees.sh
 2. When a worker completes their plan, review and merge to master:
    ```bash
    cd ~/forge/forge-game
-   git merge --no-ff w1/sprint-2/event-triggers
+   git merge --no-ff w1/sprint-3/card-script-parser
    ```
 3. Run full test suite after each merge
 4. Update SPRINT.md to mark workstreams complete
 5. If merge conflicts arise, coordinate with affected workers
-6. After all Sprint 2 workers merge, create new worktree branches for Sprint 3
+6. After all Sprint 3 workers merge, create new worktree branches for Sprint 4
 
 ### Branch Naming
 ```
 w{N}/sprint-{S}/{feature-slug}
 ```
-Examples:
-- `w1/sprint-2/event-triggers`
-- `w2/sprint-2/named-mechanics-1`
-- `w3/sprint-2/named-mechanics-2`
-- `w4/sprint-2/kicker-x-costs`
+Sprint 3 branches:
+- `w1/sprint-3/card-script-parser`
+- `w2/sprint-3/ability-engine`
+- `w3/sprint-3/trigger-static-parser`
+- `w4/sprint-3/card-library`
 
 ### Commit Message Format
 ```
@@ -61,33 +61,38 @@ Optional longer explanation.
 
 ### Test Conventions
 - Each worker creates their own test file(s) to minimize merge conflicts
-- Worker 1: `tests/test_triggers.py`
-- Worker 2: `tests/test_named_mechanics_1.py`
-- Worker 3: `tests/test_named_mechanics_2.py`
-- Worker 4: `tests/test_kicker_x_costs.py`
+- Worker 1: `tests/test_card_script_parser.py`
+- Worker 2: `tests/test_ability_engine.py`
+- Worker 3: `tests/test_trigger_static_parser.py`
+- Worker 4: `tests/test_card_library.py`
 - After merge, PM runs ALL tests to catch integration issues
 
-### File Ownership — Sprint 2 (minimize conflicts)
+### File Ownership — Sprint 3 (minimize conflicts)
 
 | File | Primary Owner | May Touch |
 |------|--------------|-----------|
-| `events.py` | W1 (expand EventType) | — |
-| `trigger.py` | W1 (enhancements) | — |
-| `action.py` | W1 (emit events in zone changes, combat, damage) | W3 (cast from graveyard), W4 (kicker cost payment) |
-| `player.py` | W1 (emit life events) | W4 (stun counters in untap_step) |
-| `game.py` | W1 (emit new events) | W3 (flashback casting check in _can_cast_card), W4 (X cost in _can_cast_card) |
-| `game_action_util.py` | W2 (Prowess/Landfall/Raid templates) | W1 (trigger test cards), W3 (flashback/Threshold/Morbid), W4 (kicker/X cost card effects) |
-| `card.py` | W4 (-1/-1 counters, kicker_cost, x_value) | W3 (flashback_cost field) |
-| `mana.py` | W4 (X cost parsing) | — |
-| `state_based.py` | W4 (-1/-1 counter check, counter annihilation) | — |
-| `static_effects.py` | W3 (Threshold continuous effects) | — |
+| `card_script/__init__.py` | W1 (create package) | — |
+| `card_script/parser.py` | W1 (CardScript, ParsedAbility, etc.) | — |
+| `card_script/card_database.py` | W1 (CardDatabase class) | W4 (library utilities) |
+| `card_script/api_types.py` | W2 (ApiType enum) | — |
+| `card_script/ability_engine.py` | W2 (AbilityEngine + handlers) | W3 (trigger effect builder uses it) |
+| `card_script/filters.py` | W3 (ValidCard$/ValidTgts$) | W2 (uses for targeting) |
+| `card_script/trigger_parser.py` | W3 (T: line → Trigger) | — |
+| `card_script/static_parser.py` | W3 (S: line → StaticEffect) | — |
+| `card_script/token_scripts.py` | W4 (token creation) | W2 (Token handler uses it) |
+| `card_script/card_library.py` | W4 (library utilities) | — |
+| `card.py` | W1 (add card_script field) | — |
+| `action.py` | W2 (script-based resolution), W3 (script-based registration) | Coordinate changes |
+| `game.py` | W1 (CardDatabase integration) | — |
+| `cardsfolder/` | W4 (download scripts) | — |
 
 ### Conflict Resolution Rules
 1. If two workers need to modify the same file, coordinate via PM
 2. The "Primary Owner" makes structural changes; others add to existing structures
-3. W1 MUST merge first in Sprint 2 (sets up expanded events that others depend on)
+3. W1 MUST merge first in Sprint 3 (provides parser data structures others depend on)
 4. Merge order: W1 -> W2 -> W3 -> W4 (each builds on previous)
-5. W2/W3 can develop in parallel using existing CARD_MOVED/CARD_CAST events
+5. W2/W3 can develop in parallel (different subsystems, minimal overlap)
+6. **action.py coordination**: W2 adds script-based spell resolution, W3 adds script-based trigger/static registration. Both modify `action.py` but in different methods. W2 merges first.
 
 ### Context Management (Reduce Token Usage)
 

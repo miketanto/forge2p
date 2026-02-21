@@ -1,9 +1,9 @@
-# Worker 3 (W3) - Sprint 2: Threshold + Morbid + Flashback
+# Worker 3 (W3) - Sprint 3: Trigger + Static + Filter Parsing
 
-**Branch:** `w3/sprint-2/named-mechanics-2`
+**Branch:** `w3/sprint-3/trigger-static-parser`
 **Worktree:** `~/forge/forge-game-w3/`
-**Primary Files:** `game_action_util.py`, `game.py`, `card.py`, `action.py`
-**Test Files:** `tests/test_named_mechanics_2.py`
+**Primary Files:** `forge2p/card_script/trigger_parser.py`, `forge2p/card_script/static_parser.py`, `forge2p/card_script/filters.py`
+**Test Files:** `tests/test_trigger_static_parser.py`
 
 ## Onboarding
 
@@ -11,170 +11,217 @@ When user says "you are W3":
 1. Read this file to know your tasks
 2. Read `CLAUDE.md` for project context
 3. Read `.forge-scrum/WORKFLOW.md` for git conventions
-4. Check your branch: should be on `w3/sprint-2/named-mechanics-2`
+4. Check your branch: should be on `w3/sprint-3/trigger-static-parser`
 5. Start working on the next unchecked task below
 6. Use TDD: write test first, then implement, then verify
 7. Commit with prefix `[W3]` after each completed task
 8. Run `cd python && python -m pytest tests/ -v` before each commit
-9. **Run `/compact` after each commit** to clear context before starting next task (see WORKFLOW.md "Context Management")
+9. **Run `/compact` after each commit** to clear context before starting next task
 
-**IMPORTANT:** W1 is adding `CREATURE_DIES` event type. You can develop in parallel by listening to `CARD_MOVED` events where the card is a creature moving from battlefield to graveyard. After W1 merges, you can optionally switch to `CREATURE_DIES` for cleaner code.
+**IMPORTANT:** You build the bridge between W1's parsed script data (T:, S:, R: lines) and the existing trigger/static/replacement systems. Your filters.py (ValidCard$ parsing) is used by both W2 (for ValidTgts$) and your own trigger/static parsers.
 
 ---
 
 ## Context
 
-Sprint 1 gave us:
-- `EventType.CARD_MOVED` fires on zone changes with payload: `card_id`, `from`, `to`, `cause`
-- `TriggerHandler` for registering and dispatching triggers
-- Zone types accessible via `ZoneType.GRAVEYARD`, `ZoneType.BATTLEFIELD`, etc.
-- `ManaCost.parse()` for parsing mana cost strings
-- `change_zone()` in `action.py` handles all zone transitions
-- `cast_spell()` in `action.py` handles casting from hand
+Forge uses T:, S:, and R: line prefixes to define triggered abilities, static effects, and replacement effects:
 
-Your job: implement Threshold and Morbid as game-state conditions, track creature-died-this-turn, and implement Flashback (casting from graveyard with alternate cost).
+```
+T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.Other | TriggerZones$ Battlefield | Execute$ TrigGainLife | TriggerDescription$ Whenever another creature enters, you gain 1 life.
+
+S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1 | Description$ Creatures you control get +1/+1.
+
+R:Event$ Moved | ValidCard$ Card | Destination$ Graveyard | ReplaceWith$ ExileInstead | Description$ If a card would be put into a graveyard, exile it instead.
+```
+
+The existing Python engine has:
+- `TriggerHandler` — dispatches `Event` objects to matching `Trigger` objects
+- `StaticEffects` — maintains a list of `BoundStaticEffect` that re-apply each state update
+- `ReplacementHandler` — intercepts events and optionally modifies them
+- `EventType` enum with fine-grained events (CREATURE_ENTERS, CREATURE_DIES, DAMAGE_DEALT, etc.)
+
+Your job: parse Forge's T:/S:/R: lines and the `ValidCard$` filter syntax, then convert them into the existing trigger/static/replacement objects that the engine already knows how to handle.
 
 ---
 
 ## Tasks
 
-### Phase 1: Threshold Condition
+### Phase 1: ValidCard$ Filter Parser
 
-- [x] **Implement Threshold helper**
-  - Threshold = "If you have 7 or more cards in your graveyard"
-  - Add helper function `has_threshold(player) -> bool` in `game_action_util.py`
-    - Returns `len(player.zones[ZoneType.GRAVEYARD].cards) >= 7`
-  - This is a pure condition check — no triggers, no tracking needed
-  - Test: player with 6 cards in graveyard → `has_threshold` returns False
-  - Test: player with 7 cards in graveyard → `has_threshold` returns True
-  - Test: player with 10 cards in graveyard → `has_threshold` returns True
-  - Commit: `[W3] Implement Threshold condition helper`
+- [ ] **Create `filters.py` with `parse_valid_card_filter(filter_str: str) -> Callable[[Card, Game, int], bool]`**
+  - Parse Forge's `Type.Qualifier+Qualifier` syntax
+  - Returns a predicate function: `(card, game, controller_id) -> bool`
+  - **Type filters** (base type):
+    - `Creature` — card.is_creature()
+    - `Land` — card.is_land()
+    - `Instant` — "Instant" in card.types
+    - `Sorcery` — "Sorcery" in card.types
+    - `Enchantment` — card.is_enchantment()
+    - `Artifact` — card.is_artifact()
+    - `Permanent` — card.is_permanent()
+    - `Card` — matches any card
+    - `Any` — matches any target (card or player)
+    - `Player` — not a card filter (special case)
+  - **Qualifier filters** (after the dot):
+    - `.YouCtrl` — card.controller_id == controller_id
+    - `.OppCtrl` — card.controller_id != controller_id
+    - `.Other` — card is not the source card
+    - `.Self` — card IS the source card (Card.Self)
+    - `.nonLand` — not card.is_land()
+    - `.nonToken` — not card.is_token
+    - `.nonCreature` — not card.is_creature()
+  - **Additive qualifiers** (+ syntax):
+    - `Card.Self+kicked` — card is self AND was kicked
+    - `Permanent.nonLand+Other` — permanent, not land, not self
+  - **Comma-separated OR** (multiple valid types):
+    - `Card.Self,Creature.Other` — matches self OR other creatures
+  - Write comprehensive tests for each filter type and combination
 
-- [x] **Threshold test card — Werebear**
-  - Card: Werebear ({1G}, 1/1 Creature — Human Bear Druid)
-  - Activated ability: tap to add {G} (mana ability, like a land)
-  - Threshold: "As long as you have 7+ cards in your graveyard, Werebear gets +3/+3" (becomes 4/4)
-  - Implementation: register a static effect for Werebear that checks `has_threshold(controller)` and applies +3/+3
-  - Use `static_effects.py` pattern: register a continuous effect that applies when Werebear is on battlefield
-  - Test: Werebear is 1/1 with < 7 cards in graveyard
-  - Test: Werebear becomes 4/4 with 7+ cards in graveyard
-  - Test: if graveyard drops below 7, Werebear goes back to 1/1
-  - Commit: `[W3] Add Werebear (Threshold +3/+3 static effect)`
+- [ ] **Create `parse_valid_tgts_filter(filter_str: str) -> Callable`**
+  - Similar to ValidCard but also handles `Player` and `Any` (player or creature)
+  - Used by W2's ability engine for `ValidTgts$` param
+  - Write tests for `Any`, `Creature`, `Player`, `Creature.OppCtrl`
 
-### Phase 2: Morbid Condition + Creature-Died Tracking
+> **After Phase 1:** Commit with `[W3]` prefix, run tests, then run `/compact` before continuing.
 
-- [x] **Track creature-died-this-turn on Game**
-  - Add `creature_died_this_turn: bool = False` to `Game`
-  - Listen to zone changes: when a creature moves from battlefield to graveyard, set `game.creature_died_this_turn = True`
-  - Implementation options:
-    1. Register a global trigger on `CARD_MOVED` (or `CREATURE_DIES` after W1 merges) that sets the flag
-    2. Set the flag directly in `change_zone()` in `action.py` when the move is battlefield→graveyard and card is creature
-  - **Preferred: option 2** (simpler, no trigger overhead) — add a check in `change_zone()` after the zone move
-  - Reset at cleanup: in `game.py` `advance_phase()`, at CLEANUP phase, set `game.creature_died_this_turn = False`
-  - Test: initially False
-  - Test: creature dies → flag becomes True
-  - Test: flag persists until end of turn
-  - Test: flag resets at cleanup
-  - Commit: `[W3] Track creature-died-this-turn flag on Game`
+### Phase 2: Trigger Mode Mapping (EventType Resolution)
 
-- [x] **Implement Morbid helper**
-  - Morbid = "If a creature died this turn"
-  - Add helper: `has_morbid(game) -> bool` in `game_action_util.py`
-    - Returns `game.creature_died_this_turn`
-  - Test: no creature died → `has_morbid` returns False
-  - Test: creature died this turn → `has_morbid` returns True
-  - Commit: `[W3] Implement Morbid condition helper`
+- [ ] **Create `trigger_parser.py` with `map_trigger_mode(parsed_trigger: ParsedTrigger) -> EventType`**
+  - Map Forge's trigger Mode$ to our EventType enum:
 
-- [x] **Morbid test card — Tragic Slip**
-  - Card: Tragic Slip ({B}, Instant)
-  - Effect: "Target creature gets -1/-1 until end of turn. Morbid — If a creature died this turn, that creature gets -13/-13 until end of turn instead."
-  - Register as spell effect: check `has_morbid(game)`, apply different TemporaryEffect
-  - Test: cast without Morbid → target gets -1/-1 (using TemporaryEffect with power_mod=-1, toughness_mod=-1)
-  - Test: cast with Morbid → target gets -13/-13 (likely kills it via SBAs)
-  - Test: Morbid activates if a creature died earlier in the turn
-  - Commit: `[W3] Add Tragic Slip (Morbid -1/-1 or -13/-13)`
+  | Forge Mode$ | + Conditions | Python EventType |
+  |-------------|-------------|-------------------|
+  | `ChangesZone` | Destination$ Battlefield, ValidCard$ Creature | `CREATURE_ENTERS` |
+  | `ChangesZone` | Origin$ Battlefield, Destination$ Graveyard | `CREATURE_DIES` |
+  | `ChangesZone` | Origin$ Battlefield, Destination$ Any | `PERMANENT_LEAVES` |
+  | `ChangesZone` | Destination$ Battlefield, ValidCard$ Land | `LAND_PLAYED` |
+  | `SpellCast` | ValidCard$ nonCreature or Instant/Sorcery | `NONCREATURE_CAST` |
+  | `SpellCast` | (any spell) | `CARD_CAST` |
+  | `DamageDone` | | `DAMAGE_DEALT` |
+  | `AttackersDeclared` | | `ATTACK_DECLARED` |
+  | `Phase` | Phase$ Upkeep | `PHASE_CHANGED` |
+  | `LifeGained` | | `LIFE_GAINED` |
+  | `LifeLost` | | `LIFE_LOST` |
 
-### Phase 3: Flashback
+  - Some Forge modes may need new EventTypes — create them if needed
+  - Write tests for each mapping
 
-- [x] **Add `flashback_cost` field to Card**
-  - Add `flashback_cost: Optional[str] = None` to Card dataclass in `card.py`
-  - This is the mana cost to cast the spell from graveyard using flashback
-  - Example: a card with `flashback_cost="2R"` can be cast from graveyard by paying {2R}
-  - No test needed for just the field — test with casting in next task
-  - Commit: `[W3] Add flashback_cost field to Card dataclass`
+> **After Phase 2:** Commit with `[W3]` prefix, run tests, then run `/compact` before continuing.
 
-- [x] **Allow casting from graveyard with flashback**
-  - Modify `_can_cast_card()` in `game.py`: if card is in graveyard AND has `flashback_cost`, it's castable (with the flashback cost)
-  - Modify `cast_spell()` in `action.py`:
-    - If card is in graveyard and has flashback_cost, use flashback_cost instead of regular mana_cost
-    - Set a flag on the card or in the game context: `card._cast_with_flashback = True` (or track in Game)
-  - Modify spell resolution: after a flashback spell resolves, exile it instead of sending to graveyard
-    - In `resolve_top_of_stack()`: if card was cast with flashback, change_zone to EXILE instead of GRAVEYARD
-  - Flashback only works for instants and sorceries (not permanents)
-  - Test: card with flashback in graveyard appears in legal actions
-  - Test: card without flashback in graveyard does NOT appear in legal actions
-  - Test: casting with flashback pays the flashback cost (not regular cost)
-  - Test: after flashback spell resolves, it goes to exile (not back to graveyard)
-  - Commit: `[W3] Implement flashback casting from graveyard`
+### Phase 3: Trigger Condition Builder
 
-- [x] **Flashback test card — Firebolt**
-  - Card: Firebolt ({R}, Sorcery, flashback_cost="4R")
-  - Effect: "Firebolt deals 2 damage to any target."
-  - Flashback {4R}
-  - Register spell effect (same as regular cast — damage to target)
-  - Test: cast from hand for {R} → deal 2 damage, goes to graveyard
-  - Test: cast from graveyard for {4R} → deal 2 damage, goes to exile
-  - Test: after exiled via flashback, cannot cast again
-  - Commit: `[W3] Add Firebolt (flashback sorcery — deal 2 damage)`
+- [ ] **Implement `build_trigger_condition(parsed_trigger: ParsedTrigger, source_card: Card) -> Callable[[Event], bool]`**
+  - Build a condition function from the trigger's parameters
+  - `ValidCard$` — use filter parser to check if the triggering card matches
+  - `TriggerZones$` — check that the source card is in the specified zone (e.g., `Battlefield`)
+  - `Origin$` — check event payload's origin zone matches
+  - `Destination$` — check event payload's destination zone matches
+  - `ValidCard$ Card.Self+kicked` — check that the card is self AND was kicked
+  - `ValidCard$ Creature.Other` — check that the triggering card is a creature and NOT the source
+  - The condition receives an `Event` and checks its payload against the trigger params
+  - Write tests:
+    - Soul Warden: fires when ANY other creature enters (not self)
+    - Blood Artist: fires when self OR another creature dies
+    - Goblin Bushwhacker: fires when self enters AND was kicked
+    - Landfall: fires when a land you control enters
 
-- [x] **Second Flashback test card — Think Twice**
-  - Card: Think Twice ({1U}, Instant, flashback_cost="2U")
-  - Effect: "Draw a card."
-  - Flashback {2U}
-  - Test: cast from hand → draw 1, goes to graveyard
-  - Test: cast from graveyard with flashback → draw 1, goes to exile
-  - Test: can flash back at instant speed (it's an instant)
-  - Commit: `[W3] Add Think Twice (flashback instant — draw a card)`
+> **After Phase 3:** Commit with `[W3]` prefix, run tests, then run `/compact` before continuing.
 
-### Phase 4: Alternate Cost Framework (Minimal)
+### Phase 4: Trigger Effect Builder + Registration
 
-- [x] **Create AlternateCost abstraction**
-  - Define a minimal framework that flashback is the first implementation of:
-    ```python
-    @dataclass
-    class AlternateCost:
-        cost_str: str              # Mana cost string (e.g., "4R")
-        source_zone: ZoneType      # Zone the card must be in (e.g., GRAVEYARD for flashback)
-        post_resolve_zone: ZoneType  # Where card goes after resolution (e.g., EXILE for flashback)
-        label: str                 # Name of the mechanic (e.g., "Flashback")
-    ```
-  - Refactor flashback to use this: `card.flashback_cost` → `card.alternate_costs: List[AlternateCost]`
-  - OR keep `flashback_cost` as a convenience field that generates an `AlternateCost` internally
-  - **Preferred: keep `flashback_cost` field for simplicity**, but add `AlternateCost` dataclass for Sprint 3 extensibility (Escape, Jump-start, etc.)
-  - Update `_can_cast_card` and `cast_spell` to check `alternate_costs` if present
-  - Test: flashback still works through the AlternateCost abstraction
-  - Test: AlternateCost with a different zone/destination could work (future-proofing)
-  - Commit: `[W3] Add AlternateCost abstraction (flashback as first implementation)`
+- [ ] **Implement `build_trigger_effect(parsed_trigger: ParsedTrigger, card_script: CardScript, source_card: Card, game) -> Callable[[Event], None]`**
+  - `Execute$` references an SVar name in the card_script
+  - Look up the SVar value, which is a `DB$` ability string
+  - Create a closure that, when called with an Event, executes the DB$ ability via AbilityEngine (W2)
+  - Handle SubAbility$ chaining (one SVar → next SVar)
+  - Write tests:
+    - Soul Warden: Execute$ TrigGainLife → DB$ GainLife | Defined$ You | LifeAmount$ 1
 
-### Phase 5: Final Verification
+- [ ] **Implement `register_card_triggers(card: Card, card_script: CardScript, game) -> list[Trigger]`**
+  - For each T: line in the card_script:
+    1. Map trigger mode → EventType
+    2. Build condition function
+    3. Build effect function
+    4. Create `Trigger` object and register with `game.trigger_handler`
+  - Return list of registered triggers (for later unregistration when card leaves)
+  - Wire into `action.py`'s `_register_permanent_triggers()` — if card has card_script, use script-based triggers instead of `_TRIGGERED_ABILITIES` registry
+  - Write integration test:
+    - Create Soul Warden from script, another creature enters → controller gains 1 life
 
-- [x] **Run full test suite and ensure everything passes**
-  - `cd python && python -m pytest tests/ -v`
-  - Verify all 171+ existing tests still pass
-  - Verify all new named mechanic tests pass
-  - Fix any regressions
-  - Commit any fixes: `[W3] Fix test regressions`
+> **After Phase 4:** Commit with `[W3]` prefix, run tests, then run `/compact` before continuing.
 
-- [x] **Update this PLAN.md** — check off all completed tasks
+### Phase 5: Static Effect Parser
 
-- [x] **Notify PM**: Branch is ready for merge
+- [ ] **Implement `build_static_effect(parsed_static: ParsedStatic, source_card: Card, game) -> BoundStaticEffect`**
+  - Parse `Mode$ Continuous` (the main mode we support)
+  - `Affected$` — use filter parser to find affected cards
+  - Apply modifications:
+    - `AddPower$` — add to each affected card's power
+    - `AddToughness$` — add to each affected card's toughness
+    - `AddKeyword$` — grant keyword to affected cards
+    - `RemoveKeyword$` — remove keyword from affected cards
+  - Create a `BoundStaticEffect` that, when apply() is called:
+    1. Find all cards matching `Affected$` filter
+    2. Apply stat modifications
+  - Write tests:
+    - Glorious Anthem style: all your creatures get +1/+1
+    - Equipment style: `Affected$ Creature.EquippedBy | AddPower$ 2`
+    - Aura style: `Affected$ Creature.EnchantedBy | AddPower$ 2 | AddKeyword$ Trample`
+
+- [ ] **Implement `register_card_statics(card: Card, card_script: CardScript, game) -> list[BoundStaticEffect]`**
+  - For each S: line in the card_script:
+    1. Build the static effect
+    2. Register with `game.static_effects`
+  - Return list of registered statics (for unregistration)
+  - Wire into `action.py`'s `_register_permanent_static_effect()` — if card has card_script, use script-based statics
+  - Write integration test with a Glorious Anthem-like enchantment from script
+
+> **After Phase 5:** Commit with `[W3]` prefix, run tests, then run `/compact` before continuing.
+
+### Phase 6: Replacement Effect Parser
+
+- [ ] **Implement `build_replacement_effect(parsed_replacement: ParsedReplacement, source_card: Card, game) -> ReplacementEffect`**
+  - Parse `Event$` — which event to intercept (Moved, DamageDone, etc.)
+  - Parse `ValidCard$` — which cards' events to intercept
+  - `ReplaceWith$` — SVar reference for the replacement behavior
+  - Create a `ReplacementEffect` with predicate and handler
+  - Write test: simple "exile instead of going to graveyard" replacement
+
+- [ ] **Implement `register_card_replacements(card: Card, card_script: CardScript, game) -> list[ReplacementEffect]`**
+  - For each R: line in the card_script:
+    1. Build replacement effect
+    2. Register with `game.replacement_handler`
+  - Write test with a simple replacement effect
+
+> **After Phase 6:** Commit with `[W3]` prefix, run tests, then run `/compact` before continuing.
+
+### Phase 7: Integration + Wiring
+
+- [ ] **Update `action.py` to use script-based registration**
+  - Modify `_register_permanent_triggers()`:
+    - If card has card_script with T: lines → use `register_card_triggers()` from trigger_parser
+    - Else → fall back to existing `_TRIGGERED_ABILITIES` registry
+  - Modify `_register_permanent_static_effect()`:
+    - If card has card_script with S: lines → use `register_card_statics()` from static_parser
+    - Else → fall back to existing `_ENCHANTMENT_EFFECTS` registry
+  - Ensure unregistration still works correctly when card leaves battlefield
+  - Write integration test: full game with script-loaded Soul Warden, verify trigger fires
+
+- [ ] **Write comprehensive integration tests**
+  - Soul Warden from script: creature enters → gain life
+  - Blood Artist from script: creature dies → opponent loses 1, you gain 1
+  - Glorious Anthem from script: all your creatures get +1/+1
+  - Monastery Swiftspear from script: Prowess triggers on noncreature cast
+  - Goblin Bushwhacker from script: kicked ETB → pump all your creatures
 
 ---
 
-## Notes
-- You merge THIRD (after W1 and W2). Resolve conflicts with W1's event changes and W2's `game_action_util.py` additions.
-- **Parallel dev strategy for Morbid**: Use `CARD_MOVED` events to detect creature deaths (check `from=BATTLEFIELD`, `to=GRAVEYARD`, and card is creature). After W1 merges, you could use `CREATURE_DIES` but it's simpler to just set the flag directly in `change_zone()`.
-- For Threshold: it's a pure condition check on graveyard size — no event system needed.
-- For Flashback: the main changes are in `game.py` (`_can_cast_card`) and `action.py` (`cast_spell`, `resolve_top_of_stack`). W1 owns these files for event emission, but your changes are in different code paths (casting logic vs event emission), so conflicts should be minimal.
-- The `AlternateCost` framework is deliberately minimal — just enough for flashback. Sprint 3 may add Escape, Jump-start, Disturb, etc.
-- Keep your `game_action_util.py` additions in a clearly marked section to minimize merge conflicts with W2.
+## Deliverables
+
+After all tasks are complete:
+- `python/src/forge2p/card_script/filters.py` — ValidCard$/ValidTgts$ filter parser
+- `python/src/forge2p/card_script/trigger_parser.py` — T: line → Trigger conversion
+- `python/src/forge2p/card_script/static_parser.py` — S: line → StaticEffect conversion
+- `python/tests/test_trigger_static_parser.py` — comprehensive tests
+- Minor additions to `action.py` (script-based trigger/static registration fallback)
+- All 312 existing tests still pass + new trigger/static parser tests
