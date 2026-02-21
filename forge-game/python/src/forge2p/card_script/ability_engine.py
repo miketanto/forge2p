@@ -188,6 +188,74 @@ def _handle_pump_all(ctx: AbilityContext) -> None:
         ))
 
 
+def _resolve_defined_player(ctx: AbilityContext) -> Any:
+    """Resolve Defined$ to a Player (for life/draw/mill/discard effects)."""
+    defined = ctx.params.get("Defined$", "You")
+    return _resolve_defined_target(ctx, defined)
+
+
+def _handle_gain_life(ctx: AbilityContext) -> None:
+    """Handle GainLife: player gains LifeAmount$ life."""
+    player = _resolve_defined_player(ctx)
+    if player is None:
+        return
+    amount = int(ctx.params.get("LifeAmount$", "0"))
+    player.gain_life(amount)
+
+
+def _handle_lose_life(ctx: AbilityContext) -> None:
+    """Handle LoseLife: player loses LifeAmount$ life."""
+    player = ctx.target
+    if player is None:
+        player = _resolve_defined_player(ctx)
+    if player is None:
+        return
+    amount = int(ctx.params.get("LifeAmount$", "0"))
+    player.lose_life(amount)
+
+
+def _handle_draw(ctx: AbilityContext) -> None:
+    """Handle Draw: player draws NumCards$ cards."""
+    player = _resolve_defined_player(ctx)
+    if player is None:
+        return
+    count = int(ctx.params.get("NumCards$", "1"))
+    ctx.game.action.draw_cards(player, count)
+
+
+def _handle_mill(ctx: AbilityContext) -> None:
+    """Handle Mill: move top NumCards$ from library to graveyard."""
+    from ..zone import ZoneType
+
+    player = _resolve_defined_player(ctx)
+    if player is None:
+        return
+    count = int(ctx.params.get("NumCards$", "1"))
+    library = player.zone(ZoneType.LIBRARY)
+    graveyard = player.zone(ZoneType.GRAVEYARD)
+    for _ in range(min(count, len(library))):
+        card = library.cards[-1]  # top of library
+        library.remove(card)
+        graveyard.add(card)
+
+
+def _handle_discard(ctx: AbilityContext) -> None:
+    """Handle Discard: move NumCards$ from hand to graveyard."""
+    from ..zone import ZoneType
+
+    player = _resolve_defined_player(ctx)
+    if player is None:
+        return
+    count = int(ctx.params.get("NumCards$", "1"))
+    hand = player.zone(ZoneType.HAND)
+    graveyard = player.zone(ZoneType.GRAVEYARD)
+    for _ in range(min(count, len(hand))):
+        # Default: discard from the end (random-ish for now)
+        card = hand.cards[-1]
+        hand.remove(card)
+        graveyard.add(card)
+
+
 def _collect_valid_cards(ctx: AbilityContext, valid_cards: str) -> list:
     """Collect cards matching a ValidCards$ filter string."""
     from ..zone import ZoneType
@@ -221,6 +289,11 @@ def build_default_engine() -> AbilityEngine:
     engine.register_handler(ApiType.DamageAll, _handle_damage_all)
     engine.register_handler(ApiType.Pump, _handle_pump)
     engine.register_handler(ApiType.PumpAll, _handle_pump_all)
+    engine.register_handler(ApiType.GainLife, _handle_gain_life)
+    engine.register_handler(ApiType.LoseLife, _handle_lose_life)
+    engine.register_handler(ApiType.Draw, _handle_draw)
+    engine.register_handler(ApiType.Mill, _handle_mill)
+    engine.register_handler(ApiType.Discard, _handle_discard)
     return engine
 
 

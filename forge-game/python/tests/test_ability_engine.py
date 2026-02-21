@@ -282,3 +282,102 @@ class TestPumpAllHandler:
         # Opponent's creature should NOT be affected
         assert opp_creature.effective_power == 2
         assert not opp_creature.has_keyword("HASTE")
+
+
+# ---------------------------------------------------------------------------
+# Phase 4: Life + Draw Effects
+# ---------------------------------------------------------------------------
+
+class TestGainLifeHandler:
+    def test_gain_life_defined_you(self):
+        """Soul Warden trigger: DB$ GainLife | Defined$ You | LifeAmount$ 1."""
+        game = build_game()
+        engine = build_default_engine()
+        p1 = game.players[0]
+        source = Card(card_id=9040, name="Soul Warden", owner_id=1,
+                      types=("Creature",), power=1, toughness=1)
+
+        starting_life = p1.life
+        params = {"api_type": "GainLife", "Defined$": "You", "LifeAmount$": "1"}
+        engine.execute(params, game, p1, source)
+        assert p1.life == starting_life + 1
+
+
+class TestLoseLifeHandler:
+    def test_lose_life_opponent(self):
+        """Blood Artist trigger: DB$ LoseLife | Defined$ Opponent | LifeAmount$ 1."""
+        game = build_game()
+        engine = build_default_engine()
+        p1 = game.players[0]
+        p2 = game.players[1]
+        source = Card(card_id=9041, name="Blood Artist", owner_id=1,
+                      types=("Creature",), power=0, toughness=1)
+
+        starting_life = p2.life
+        params = {"api_type": "LoseLife", "Defined$": "Opponent", "LifeAmount$": "1"}
+        engine.execute(params, game, p1, source)
+        assert p2.life == starting_life - 1
+
+
+class TestDrawHandler:
+    def test_draw_2_cards(self):
+        """Draw 2 cards effect."""
+        game = build_game()
+        engine = build_default_engine()
+        p1 = game.players[0]
+        source = Card(card_id=9042, name="Divination", owner_id=1,
+                      types=("Sorcery",))
+
+        from forge2p.zone import ZoneType
+        hand_before = len(p1.zone(ZoneType.HAND))
+        params = {"api_type": "Draw", "NumCards$": "2", "Defined$": "You"}
+        engine.execute(params, game, p1, source)
+        assert len(p1.zone(ZoneType.HAND)) == hand_before + 2
+
+
+class TestMillHandler:
+    def test_mill_3_cards(self):
+        """Mill 3 cards from library to graveyard."""
+        game = build_game()
+        engine = build_default_engine()
+        p2 = game.players[1]
+        p1 = game.players[0]
+        source = Card(card_id=9043, name="Thought Scour", owner_id=1,
+                      types=("Instant",))
+
+        from forge2p.zone import ZoneType
+        lib_before = len(p2.zone(ZoneType.LIBRARY))
+        gy_before = len(p2.zone(ZoneType.GRAVEYARD))
+
+        params = {"api_type": "Mill", "NumCards$": "3", "Defined$": "Opponent"}
+        engine.execute(params, game, p1, source)
+
+        assert len(p2.zone(ZoneType.LIBRARY)) == lib_before - 3
+        assert len(p2.zone(ZoneType.GRAVEYARD)) == gy_before + 3
+
+
+class TestDiscardHandler:
+    def test_discard_1_card(self):
+        """Discard 1 card from hand to graveyard."""
+        game = build_game()
+        engine = build_default_engine()
+        p2 = game.players[1]
+        p1 = game.players[0]
+
+        from forge2p.zone import ZoneType
+        # Ensure opponent has cards in hand
+        hand = p2.zone(ZoneType.HAND)
+        test_card = Card(card_id=9044, name="Discardable", owner_id=2,
+                         types=("Creature",), power=1, toughness=1)
+        hand.add(test_card)
+
+        hand_before = len(hand)
+        gy_before = len(p2.zone(ZoneType.GRAVEYARD))
+
+        source = Card(card_id=9045, name="Mind Rot", owner_id=1,
+                      types=("Sorcery",))
+        params = {"api_type": "Discard", "NumCards$": "1", "Defined$": "Opponent"}
+        engine.execute(params, game, p1, source)
+
+        assert len(p2.zone(ZoneType.HAND)) == hand_before - 1
+        assert len(p2.zone(ZoneType.GRAVEYARD)) == gy_before + 1
