@@ -1,0 +1,1247 @@
+{
+  "total_cards": 506,
+  "fully_supported": 383,
+  "simple_cards": 23,
+  "supported_cards": 360,
+  "partial_cards": 110,
+  "unsupported_cards": 13,
+  "simple_card_names": [
+    "Aegis Turtle",
+    "Bear Cub",
+    "Bishop's Soldier",
+    "Brazen Scourge",
+    "Elementalist Adept",
+    "Fire Elemental",
+    "Gigantosaurus",
+    "Goblin Boarders",
+    "Healer's Hawk",
+    "Highborn Vampire",
+    "Leonin Skyhunter",
+    "Magnigoth Sentry",
+    "Raging Redcap",
+    "Savannah Lions",
+    "Serra Angel",
+    "Sire of Seven Deaths",
+    "Skyraker Giant",
+    "Swab Goblin",
+    "Swiftblade Vindicator",
+    "Tajuru Pathwarden",
+    "Thornweald Archer",
+    "Vampire Nighthawk",
+    "Zetalpa, Primal Dawn"
+  ],
+  "supported_card_names": [
+    "Abyssal Harvester",
+    "Adamant Will",
+    "Adventuring Gear",
+    "Aetherize",
+    "Affectionate Indrik",
+    "Aggressive Mammoth",
+    "Ajani's Pridemate",
+    "Ajani, Caller of the Pride",
+    "Alesha, Who Laughs at Fate",
+    "Ambush Wolf",
+    "An Offer You Can't Refuse",
+    "Ancestor Dragon",
+    "Angel of Finality",
+    "Angelic Destiny",
+    "Angelic Edict",
+    "Anthem of Champions",
+    "Arahbo, the First Fang",
+    "Arcane Epiphany",
+    "Arcanis the Omnipotent",
+    "Archmage of Runes",
+    "Archway Angel",
+    "Armasaur Guide",
+    "Ashroot Animist",
+    "Axgard Cavalry",
+    "Ayli, Eternal Pilgrim",
+    "Bake into a Pie",
+    "Ball Lightning",
+    "Ballyrush Banneret",
+    "Balmor, Battlemage Captain",
+    "Banishing Light",
+    "Basilisk Collar",
+    "Battle-Rattle Shaman",
+    "Battlesong Berserker",
+    "Beast-Kin Ranger",
+    "Bigfin Bouncer",
+    "Billowing Shriekmass",
+    "Bite Down",
+    "Blanchwood Armor",
+    "Bloodthirsty Conqueror",
+    "Bloodtithe Collector",
+    "Boltwave",
+    "Brass's Bounty",
+    "Brineborn Cutthroat",
+    "Broken Wings",
+    "Bulk Up",
+    "Burglar Rat",
+    "Burnished Hart",
+    "Burrog Befuddler",
+    "Burst Lightning",
+    "Cackling Prowler",
+    "Campus Guide",
+    "Cancel",
+    "Carnelian Orb of Dragonkind",
+    "Cat Collector",
+    "Cathar Commando",
+    "Cemetery Recruitment",
+    "Chart a Course",
+    "Circuitous Route",
+    "Clinquant Skymage",
+    "Cloudblazer",
+    "Confiscate",
+    "Corsair Captain",
+    "Counterspell",
+    "Courageous Goblin",
+    "Crackling Cyclops",
+    "Crash Through",
+    "Crawling Barrens",
+    "Crossway Troublemakers",
+    "Crow of Dark Tidings",
+    "Crusader of Odric",
+    "Crypt Feaster",
+    "Cryptic Caves",
+    "Dauntless Veteran",
+    "Dawnwing Marshal",
+    "Day of Judgment",
+    "Dazzling Angel",
+    "Deadly Brew",
+    "Deadly Riposte",
+    "Death Baron",
+    "Deathmark",
+    "Demolition Field",
+    "Desecration Demon",
+    "Devout Decree",
+    "Dictate of Kruphix",
+    "Disenchant",
+    "Dive Down",
+    "Divine Resilience",
+    "Dragon Fodder",
+    "Dragon Mage",
+    "Dragon Trainer",
+    "Dragonlord's Servant",
+    "Dragonmaster Outcast",
+    "Drake Hatcher",
+    "Dread Summons",
+    "Dreadwing Scavenger",
+    "Driver of the Dead",
+    "Drogskol Reaver",
+    "Dropkick Bomber",
+    "Druid of the Cowl",
+    "Duress",
+    "Dwynen's Elite",
+    "Dwynen, Gilt-Leaf Daen",
+    "Eager Trufflesnout",
+    "Eaten by Piranhas",
+    "Electroduplicate",
+    "Elenda, Saint of Dusk",
+    "Elfsworn Giant",
+    "Elvish Archdruid",
+    "Elvish Regrower",
+    "Empyrean Eagle",
+    "Enigma Drake",
+    "Erudite Wizard",
+    "Evolving Wilds",
+    "Exclusion Mage",
+    "Exemplar of Light",
+    "Expedition Map",
+    "Exsanguinate",
+    "Extravagant Replication",
+    "Fake Your Own Death",
+    "Fanatical Firebrand",
+    "Feed the Swarm",
+    "Feldon's Cane",
+    "Felidar Cub",
+    "Felidar Savior",
+    "Felling Blow",
+    "Fiendish Panda",
+    "Fierce Empath",
+    "Fiery Annihilation",
+    "Finale of Revelation",
+    "Firebrand Archer",
+    "Fireshrieker",
+    "Firespitter Whelp",
+    "Flamewake Phoenix",
+    "Flashfreeze",
+    "Fleeting Distraction",
+    "Fleeting Flight",
+    "Frenzied Goblin",
+    "Fumigate",
+    "Gatekeeper of Malakir",
+    "Gateway Sneak",
+    "Ghalta, Primal Hunger",
+    "Ghitu Lavarunner",
+    "Giada, Font of Hope",
+    "Giant Growth",
+    "Gilded Lotus",
+    "Gleaming Barrier",
+    "Gnarlback Rhino",
+    "Gnarlid Colony",
+    "Goblin Firebomb",
+    "Goblin Negotiation",
+    "Goblin Oriflamme",
+    "Goblin Smuggler",
+    "Goldvein Pick",
+    "Good-Fortune Unicorn",
+    "Gorehorn Raider",
+    "Grappling Kraken",
+    "Grow from the Ashes",
+    "Guarded Heir",
+    "Guttersnipe",
+    "Halana and Alena, Partners",
+    "Harmless Offering",
+    "Hedron Archive",
+    "Helpful Hunter",
+    "Herald of Faith",
+    "Hero's Downfall",
+    "Heroes' Bane",
+    "Heroic Reinforcements",
+    "Hidetsugu's Second Rite",
+    "High-Society Hunter",
+    "Hinterland Sanctifier",
+    "Hoarding Dragon",
+    "Homunculus Horde",
+    "Hungry Ghoul",
+    "Icewind Elemental",
+    "Immersturm Predator",
+    "Impact Tremors",
+    "Imperious Perfect",
+    "Imprisoned in the Moon",
+    "Incinerating Blast",
+    "Infernal Vessel",
+    "Infestation Sage",
+    "Ingenious Leonin",
+    "Inspiring Call",
+    "Inspiring Overseer",
+    "Inspiring Paladin",
+    "Into the Roil",
+    "Involuntary Employment",
+    "Jazal Goldmane",
+    "Joraga Invocation",
+    "Joust Through",
+    "Juggernaut",
+    "Kaito, Cunning Infiltrator",
+    "Kalastria Highborn",
+    "Kargan Dragonrider",
+    "Kindled Fury",
+    "Kiora, the Rising Tide",
+    "Kitesail Corsair",
+    "Knight of Grace",
+    "Knight of Malice",
+    "Krenko, Mob Boss",
+    "Lathliss, Dragon Queen",
+    "Lathril, Blade of the Elves",
+    "Leonin Vanguard",
+    "Lightning Bolt",
+    "Linden, the Steadfast Queen",
+    "Llanowar Elves",
+    "Luminous Rebuke",
+    "Lunar Insight",
+    "Lyra Dawnbringer",
+    "Maalfeld Twins",
+    "Macabre Waltz",
+    "Maelstrom Pulse",
+    "Make Your Move",
+    "Make a Stand",
+    "Marauding Blight-Priest",
+    "Massacre Wurm",
+    "Mentor of the Meek",
+    "Micromancer",
+    "Midnight Reaper",
+    "Midnight Snack",
+    "Mild-Mannered Librarian",
+    "Mindsparker",
+    "Mischievous Mystic",
+    "Mischievous Pup",
+    "Mocking Sprite",
+    "Mold Adder",
+    "Moment of Craving",
+    "Moment of Triumph",
+    "Mortify",
+    "Muldrotha, the Gravetide",
+    "Myojin of Night's Reach",
+    "Mystic Archaeologist",
+    "Mystical Teachings",
+    "Needletooth Pack",
+    "Negate",
+    "Nessian Hornbeetle",
+    "New Horizons",
+    "Niv-Mizzet, Visionary",
+    "Nullpriest of Oblivion",
+    "Obliterating Bolt",
+    "Offer Immortality",
+    "Omniscience",
+    "Opt",
+    "Ordeal of Nylea",
+    "Overrun",
+    "Ovika, Enigma Goliath",
+    "Pacifism",
+    "Painful Quandary",
+    "Pelakka Wurm",
+    "Phyrexian Arena",
+    "Pilfer",
+    "Prayer of Binding",
+    "Predator Ooze",
+    "Preposterous Proportions",
+    "Prideful Parent",
+    "Primal Might",
+    "Prime Speaker Zegana",
+    "Primeval Bounty",
+    "Pulse Tracker",
+    "Quick Study",
+    "Quick-Draw Katana",
+    "Raise the Past",
+    "Ramos, Dragon Engine",
+    "Rampaging Baloths",
+    "Rapacious Dragon",
+    "Ravenous Amulet",
+    "Ravenous Giant",
+    "Reassembling Skeleton",
+    "Reclamation Sage",
+    "Refute",
+    "Regal Caracal",
+    "Release the Dogs",
+    "Resolute Reinforcements",
+    "Revenge of the Rats",
+    "Rise of the Dark Realms",
+    "Rite of Replication",
+    "Rite of the Dragoncaller",
+    "River's Rebuke",
+    "Rogue's Passage",
+    "Ruby, Daring Tracker",
+    "Run Away Together",
+    "Rune-Scarred Demon",
+    "Sanguine Indulgence",
+    "Sanguine Syphoner",
+    "Savage Ventmaw",
+    "Scavenging Ooze",
+    "Scorching Dragonfire",
+    "Scrawling Crawler",
+    "Searslicer Goblin",
+    "Seismic Rupture",
+    "Seize the Spoils",
+    "Self-Reflection",
+    "Shipwreck Dowser",
+    "Shivan Dragon",
+    "Skeleton Archer",
+    "Skyknight Squire",
+    "Skyship Buccaneer",
+    "Snakeskin Veil",
+    "Solemn Simulacrum",
+    "Soul-Guide Lantern",
+    "Soul-Shackled Zombie",
+    "Soulstone Sanctuary",
+    "Sower of Chaos",
+    "Spectral Sailor",
+    "Sphinx of Forgotten Lore",
+    "Spitfire Lagac",
+    "Springbloom Druid",
+    "Stab",
+    "Stasis Snare",
+    "Steel Hellkite",
+    "Storm Fleet Spy",
+    "Strix Lookout",
+    "Stroke of Midnight",
+    "Stromkirk Bloodthief",
+    "Stromkirk Noble",
+    "Sun-Blessed Healer",
+    "Sure Strike",
+    "Surrak, the Hunt Caller",
+    "Suspicious Shambler",
+    "Swiftfoot Boots",
+    "Tatyova, Benthic Druid",
+    "Taurean Mauler",
+    "Tempest Djinn",
+    "Terror of Mount Velus",
+    "Think Twice",
+    "Thoughtseize",
+    "Thrashing Brontodon",
+    "Three Tree Mascot",
+    "Thrill of Possibility",
+    "Tinybones, Bauble Burglar",
+    "Tolarian Terror",
+    "Towering Thunderfist",
+    "Tragic Banshee",
+    "Treetop Snarespinner",
+    "Tribute to Hunger",
+    "Trygon Predator",
+    "Twinblade Blessing",
+    "Twinblade Paladin",
+    "Undying Malice",
+    "Unflinching Courage",
+    "Unsummon",
+    "Valkyrie's Call",
+    "Vampire Gourmand",
+    "Vampire Interloper",
+    "Vampire Neonate",
+    "Vampire Soulcaller",
+    "Vampire Spawn",
+    "Vampiric Rites",
+    "Vengeful Bloodwitch",
+    "Venom Connoisseur",
+    "Viashino Pyromancer",
+    "Vile Entomber",
+    "Volley Veteran",
+    "Voracious Greatshark",
+    "Wildheart Invoker",
+    "Wildwood Scourge",
+    "Witness Protection",
+    "Youthful Valkyrie",
+    "Zombify",
+    "Zul Ashur, Lich Lord"
+  ],
+  "partial_card_details": [
+    {
+      "name": "Abrade",
+      "unsupported": [
+        "api:Charm"
+      ]
+    },
+    {
+      "name": "Adaptive Automaton",
+      "unsupported": [
+        "api:ChooseType"
+      ]
+    },
+    {
+      "name": "Angel of Vitality",
+      "unsupported": [
+        "replacement_effect",
+        "api:ReplaceEffect"
+      ]
+    },
+    {
+      "name": "Apothecary Stomper",
+      "unsupported": [
+        "api:Charm"
+      ]
+    },
+    {
+      "name": "Arbiter of Woe",
+      "unsupported": [
+        "api:PermanentCreature"
+      ]
+    },
+    {
+      "name": "Aurelia, the Warleader",
+      "unsupported": [
+        "api:UntapAll",
+        "api:AddPhase"
+      ]
+    },
+    {
+      "name": "Authority of the Consuls",
+      "unsupported": [
+        "replacement_effect"
+      ]
+    },
+    {
+      "name": "Azorius Guildgate",
+      "unsupported": [
+        "replacement_effect"
+      ]
+    },
+    {
+      "name": "Banner of Kinship",
+      "unsupported": [
+        "replacement_effect",
+        "api:ChooseType"
+      ]
+    },
+    {
+      "name": "Biogenic Upgrade",
+      "unsupported": [
+        "api:MultiplyCounter"
+      ]
+    },
+    {
+      "name": "Blasphemous Edict",
+      "unsupported": [
+        "static:AlternativeCost"
+      ]
+    },
+    {
+      "name": "Bloodfell Caves",
+      "unsupported": [
+        "replacement_effect"
+      ]
+    },
+    {
+      "name": "Blossoming Sands",
+      "unsupported": [
+        "replacement_effect"
+      ]
+    },
+    {
+      "name": "Bolt Bend",
+      "unsupported": [
+        "api:ChangeTargets"
+      ]
+    },
+    {
+      "name": "Boros Charm",
+      "unsupported": [
+        "api:Charm"
+      ]
+    },
+    {
+      "name": "Boros Guildgate",
+      "unsupported": [
+        "replacement_effect"
+      ]
+    },
+    {
+      "name": "Bushwhack",
+      "unsupported": [
+        "api:Charm"
+      ]
+    },
+    {
+      "name": "Celestial Armor",
+      "unsupported": [
+        "api:Attach"
+      ]
+    },
+    {
+      "name": "Cephalid Inkmage",
+      "unsupported": [
+        "api:Surveil"
+      ]
+    },
+    {
+      "name": "Chandra, Flameshaper",
+      "unsupported": [
+        "api:Dig",
+        "api:ChooseCard"
+      ]
+    },
+    {
+      "name": "Charming Prince",
+      "unsupported": [
+        "api:Charm",
+        "api:DelayedTrigger"
+      ]
+    },
+    {
+      "name": "Claws Out",
+      "unsupported": [
+        "keyword:Affinity:Cat"
+      ]
+    },
+    {
+      "name": "Consuming Aberration",
+      "unsupported": [
+        "api:DigUntil"
+      ]
+    },
+    {
+      "name": "Crystal Barricade",
+      "unsupported": [
+        "replacement_effect"
+      ]
+    },
+    {
+      "name": "Cultivator's Caravan",
+      "unsupported": [
+        "keyword:Crew:3"
+      ]
+    },
+    {
+      "name": "Curator of Destinies",
+      "unsupported": [
+        "replacement_effect",
+        "api:PeekAndReveal",
+        "api:TwoPiles"
+      ]
+    },
+    {
+      "name": "Darksteel Colossus",
+      "unsupported": [
+        "replacement_effect"
+      ]
+    },
+    {
+      "name": "Deadly Plot",
+      "unsupported": [
+        "api:Charm"
+      ]
+    },
+    {
+      "name": "Demonic Pact",
+      "unsupported": [
+        "api:Charm",
+        "api:LosesGame"
+      ]
+    },
+    {
+      "name": "Diamond Mare",
+      "unsupported": [
+        "api:ChooseColor"
+      ]
+    },
+    {
+      "name": "Dimir Guildgate",
+      "unsupported": [
+        "replacement_effect"
+      ]
+    },
+    {
+      "name": "Diregraf Ghoul",
+      "unsupported": [
+        "replacement_effect"
+      ]
+    },
+    {
+      "name": "Dismal Backwater",
+      "unsupported": [
+        "replacement_effect"
+      ]
+    },
+    {
+      "name": "Drakuseth, Maw of Flames",
+      "unsupported": [
+        "api:DamageResolve"
+      ]
+    },
+    {
+      "name": "Dryad Militant",
+      "unsupported": [
+        "replacement_effect"
+      ]
+    },
+    {
+      "name": "Eaten Alive",
+      "unsupported": [
+        "keyword:AlternateAdditionalCost:Sac<1/Creature>:3 B"
+      ]
+    },
+    {
+      "name": "Etali, Primal Storm",
+      "unsupported": [
+        "api:Dig",
+        "api:Play"
+      ]
+    },
+    {
+      "name": "Faebloom Trick",
+      "unsupported": [
+        "api:ImmediateTrigger"
+      ]
+    },
+    {
+      "name": "Felidar Retreat",
+      "unsupported": [
+        "api:Charm",
+        "api:PutCounterAll"
+      ]
+    },
+    {
+      "name": "Fishing Pole",
+      "unsupported": [
+        "trigger:Untaps",
+        "api:RemoveCounter"
+      ]
+    },
+    {
+      "name": "Fynn, the Fangbearer",
+      "unsupported": [
+        "api:Poison"
+      ]
+    },
+    {
+      "name": "Garna, Bloodfist of Keld",
+      "unsupported": [
+        "api:Branch"
+      ]
+    },
+    {
+      "name": "Gate Colossus",
+      "unsupported": [
+        "keyword:Affinity:Gate"
+      ]
+    },
+    {
+      "name": "Goblin Surprise",
+      "unsupported": [
+        "api:Charm"
+      ]
+    },
+    {
+      "name": "Golgari Guildgate",
+      "unsupported": [
+        "replacement_effect"
+      ]
+    },
+    {
+      "name": "Gruul Guildgate",
+      "unsupported": [
+        "replacement_effect"
+      ]
+    },
+    {
+      "name": "Gutless Plunderer",
+      "unsupported": [
+        "api:Dig"
+      ]
+    },
+    {
+      "name": "Harbinger of the Tides",
+      "unsupported": [
+        "keyword:MayFlashCost:2"
+      ]
+    },
+    {
+      "name": "Hare Apparent",
+      "unsupported": [
+        "keyword:A deck can have any number of cards named CARDNAME."
+      ]
+    },
+    {
+      "name": "Izzet Guildgate",
+      "unsupported": [
+        "replacement_effect"
+      ]
+    },
+    {
+      "name": "Jungle Hollow",
+      "unsupported": [
+        "replacement_effect"
+      ]
+    },
+    {
+      "name": "Kellan, Planar Trailblazer",
+      "unsupported": [
+        "api:Dig"
+      ]
+    },
+    {
+      "name": "Koma, World-Eater",
+      "unsupported": [
+        "replacement_effect"
+      ]
+    },
+    {
+      "name": "Kykar, Zephyr Awakener",
+      "unsupported": [
+        "api:Charm",
+        "api:DelayedTrigger"
+      ]
+    },
+    {
+      "name": "Leyline Axe",
+      "unsupported": [
+        "keyword:MayEffectFromOpeningHand:FromHand"
+      ]
+    },
+    {
+      "name": "Lightshell Duo",
+      "unsupported": [
+        "api:Surveil"
+      ]
+    },
+    {
+      "name": "Liliana, Dreadhorde General",
+      "unsupported": [
+        "api:ChooseCard",
+        "api:SacrificeAll"
+      ]
+    },
+    {
+      "name": "Loot, Exuberant Explorer",
+      "unsupported": [
+        "api:Dig"
+      ]
+    },
+    {
+      "name": "Maze's End",
+      "unsupported": [
+        "replacement_effect",
+        "api:WinsGame"
+      ]
+    },
+    {
+      "name": "Mazemind Tome",
+      "unsupported": [
+        "trigger:Always"
+      ]
+    },
+    {
+      "name": "Mossborn Hydra",
+      "unsupported": [
+        "api:MultiplyCounter"
+      ]
+    },
+    {
+      "name": "Nine-Lives Familiar",
+      "unsupported": [
+        "api:DelayedTrigger"
+      ]
+    },
+    {
+      "name": "Orzhov Guildgate",
+      "unsupported": [
+        "replacement_effect"
+      ]
+    },
+    {
+      "name": "Perforating Artist",
+      "unsupported": [
+        "api:GenericChoice"
+      ]
+    },
+    {
+      "name": "Pirate's Cutlass",
+      "unsupported": [
+        "api:Attach"
+      ]
+    },
+    {
+      "name": "Progenitus",
+      "unsupported": [
+        "keyword:Protection from everything",
+        "replacement_effect"
+      ]
+    },
+    {
+      "name": "Pyromancer's Goggles",
+      "unsupported": [
+        "api:CopySpellAbility"
+      ]
+    },
+    {
+      "name": "Quilled Greatwurm",
+      "unsupported": [
+        "trigger:DamageDealtOnce"
+      ]
+    },
+    {
+      "name": "Rakdos Guildgate",
+      "unsupported": [
+        "replacement_effect"
+      ]
+    },
+    {
+      "name": "Redcap Gutter-Dweller",
+      "unsupported": [
+        "api:Dig"
+      ]
+    },
+    {
+      "name": "Rugged Highlands",
+      "unsupported": [
+        "replacement_effect"
+      ]
+    },
+    {
+      "name": "Scoured Barrens",
+      "unsupported": [
+        "replacement_effect"
+      ]
+    },
+    {
+      "name": "Secluded Courtyard",
+      "unsupported": [
+        "api:ChooseType"
+      ]
+    },
+    {
+      "name": "Seeker's Folly",
+      "unsupported": [
+        "api:Charm"
+      ]
+    },
+    {
+      "name": "Selesnya Guildgate",
+      "unsupported": [
+        "replacement_effect"
+      ]
+    },
+    {
+      "name": "Simic Guildgate",
+      "unsupported": [
+        "replacement_effect"
+      ]
+    },
+    {
+      "name": "Slagstorm",
+      "unsupported": [
+        "api:Charm"
+      ]
+    },
+    {
+      "name": "Slumbering Cerberus",
+      "unsupported": [
+        "replacement_effect"
+      ]
+    },
+    {
+      "name": "Sorcerous Spyglass",
+      "unsupported": [
+        "api:ChoosePlayer",
+        "api:RevealHand",
+        "api:NameCard",
+        "static:CantBeActivated"
+      ]
+    },
+    {
+      "name": "Spinner of Souls",
+      "unsupported": [
+        "api:DigUntil"
+      ]
+    },
+    {
+      "name": "Starlight Snare",
+      "unsupported": [
+        "replacement_effect"
+      ]
+    },
+    {
+      "name": "Strongbox Raider",
+      "unsupported": [
+        "api:Dig",
+        "api:ChooseCard"
+      ]
+    },
+    {
+      "name": "Swiftwater Cliffs",
+      "unsupported": [
+        "replacement_effect"
+      ]
+    },
+    {
+      "name": "Sylvan Scavenging",
+      "unsupported": [
+        "api:Charm"
+      ]
+    },
+    {
+      "name": "Temple of Abandon",
+      "unsupported": [
+        "replacement_effect"
+      ]
+    },
+    {
+      "name": "Temple of Deceit",
+      "unsupported": [
+        "replacement_effect"
+      ]
+    },
+    {
+      "name": "Temple of Enlightenment",
+      "unsupported": [
+        "replacement_effect"
+      ]
+    },
+    {
+      "name": "Temple of Epiphany",
+      "unsupported": [
+        "replacement_effect"
+      ]
+    },
+    {
+      "name": "Temple of Malady",
+      "unsupported": [
+        "replacement_effect"
+      ]
+    },
+    {
+      "name": "Temple of Malice",
+      "unsupported": [
+        "replacement_effect"
+      ]
+    },
+    {
+      "name": "Temple of Mystery",
+      "unsupported": [
+        "replacement_effect"
+      ]
+    },
+    {
+      "name": "Temple of Plenty",
+      "unsupported": [
+        "replacement_effect"
+      ]
+    },
+    {
+      "name": "Temple of Silence",
+      "unsupported": [
+        "replacement_effect"
+      ]
+    },
+    {
+      "name": "Temple of Triumph",
+      "unsupported": [
+        "replacement_effect"
+      ]
+    },
+    {
+      "name": "Thornwood Falls",
+      "unsupported": [
+        "replacement_effect"
+      ]
+    },
+    {
+      "name": "Thousand-Year Storm",
+      "unsupported": [
+        "api:CopySpellAbility"
+      ]
+    },
+    {
+      "name": "Tranquil Cove",
+      "unsupported": [
+        "replacement_effect"
+      ]
+    },
+    {
+      "name": "Uncharted Haven",
+      "unsupported": [
+        "replacement_effect",
+        "api:ChooseColor"
+      ]
+    },
+    {
+      "name": "Uncharted Voyage",
+      "unsupported": [
+        "api:Surveil"
+      ]
+    },
+    {
+      "name": "Valorous Stance",
+      "unsupported": [
+        "api:Charm"
+      ]
+    },
+    {
+      "name": "Vanguard Seraph",
+      "unsupported": [
+        "api:Surveil"
+      ]
+    },
+    {
+      "name": "Vivien Reid",
+      "unsupported": [
+        "api:Dig"
+      ]
+    },
+    {
+      "name": "Vizier of the Menagerie",
+      "unsupported": [
+        "static:ManaConvert"
+      ]
+    },
+    {
+      "name": "Wardens of the Cycle",
+      "unsupported": [
+        "api:Charm"
+      ]
+    },
+    {
+      "name": "Wary Thespian",
+      "unsupported": [
+        "api:Surveil"
+      ]
+    },
+    {
+      "name": "Wildborn Preserver",
+      "unsupported": [
+        "api:ImmediateTrigger"
+      ]
+    },
+    {
+      "name": "Wilt-Leaf Liege",
+      "unsupported": [
+        "replacement_effect"
+      ]
+    },
+    {
+      "name": "Wind-Scarred Crag",
+      "unsupported": [
+        "replacement_effect"
+      ]
+    },
+    {
+      "name": "Wishclaw Talisman",
+      "unsupported": [
+        "api:ChoosePlayer"
+      ]
+    },
+    {
+      "name": "Zimone, Paradox Sculptor",
+      "unsupported": [
+        "api:MultiplyCounter"
+      ]
+    }
+  ],
+  "unsupported_card_details": [
+    {
+      "name": "Doubling Season",
+      "unsupported": [
+        "replacement_effect",
+        "api:ReplaceToken",
+        "replacement_effect",
+        "api:ReplaceCounter"
+      ]
+    },
+    {
+      "name": "Fog Bank",
+      "unsupported": [
+        "keyword:Prevent all combat damage that would be dealt to and dealt by CARDNAME."
+      ]
+    },
+    {
+      "name": "Genesis Wave",
+      "unsupported": [
+        "api:Dig"
+      ]
+    },
+    {
+      "name": "Giant Cindermaw",
+      "unsupported": [
+        "static:CantGainLife"
+      ]
+    },
+    {
+      "name": "Gratuitous Violence",
+      "unsupported": [
+        "replacement_effect",
+        "api:ReplaceEffect"
+      ]
+    },
+    {
+      "name": "Herald of Eternal Dawn",
+      "unsupported": [
+        "replacement_effect",
+        "replacement_effect"
+      ]
+    },
+    {
+      "name": "High Fae Trickster",
+      "unsupported": [
+        "static:CastWithFlash"
+      ]
+    },
+    {
+      "name": "Rune-Sealed Wall",
+      "unsupported": [
+        "api:Surveil"
+      ]
+    },
+    {
+      "name": "Sphinx of the Final Word",
+      "unsupported": [
+        "replacement_effect",
+        "replacement_effect"
+      ]
+    },
+    {
+      "name": "Squad Rallier",
+      "unsupported": [
+        "api:Dig"
+      ]
+    },
+    {
+      "name": "Teach by Example",
+      "unsupported": [
+        "api:DelayedTrigger",
+        "api:CopySpellAbility"
+      ]
+    },
+    {
+      "name": "Time Stop",
+      "unsupported": [
+        "api:EndTurn"
+      ]
+    },
+    {
+      "name": "Twinflame Tyrant",
+      "unsupported": [
+        "replacement_effect",
+        "api:ReplaceEffect"
+      ]
+    }
+  ],
+  "most_common_unsupported": [
+    [
+      "replacement_effect",
+      53
+    ],
+    [
+      "api:Charm",
+      15
+    ],
+    [
+      "api:Dig",
+      10
+    ],
+    [
+      "api:Surveil",
+      6
+    ],
+    [
+      "api:DelayedTrigger",
+      4
+    ],
+    [
+      "api:ChooseType",
+      3
+    ],
+    [
+      "api:ReplaceEffect",
+      3
+    ],
+    [
+      "api:MultiplyCounter",
+      3
+    ],
+    [
+      "api:ChooseCard",
+      3
+    ],
+    [
+      "api:CopySpellAbility",
+      3
+    ],
+    [
+      "api:Attach",
+      2
+    ],
+    [
+      "api:DigUntil",
+      2
+    ],
+    [
+      "api:ChooseColor",
+      2
+    ],
+    [
+      "api:ImmediateTrigger",
+      2
+    ],
+    [
+      "api:ChoosePlayer",
+      2
+    ],
+    [
+      "api:PermanentCreature",
+      1
+    ],
+    [
+      "api:UntapAll",
+      1
+    ],
+    [
+      "api:AddPhase",
+      1
+    ],
+    [
+      "static:AlternativeCost",
+      1
+    ],
+    [
+      "api:ChangeTargets",
+      1
+    ]
+  ]
+}

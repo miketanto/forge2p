@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import tempfile
+from pathlib import Path
+
 import pytest
 
 from forge2p.card_script.token_scripts import parse_token_script_name, create_token_from_script
+from tools.card_coverage import analyze_card_script, analyze_cardsfolder, generate_report
 
 
 class TestParseTokenScriptName:
@@ -205,3 +209,127 @@ class TestCardNameToPath:
             "https://raw.githubusercontent.com/Card-Forge/forge/"
             "master/forge-gui/res/cardsfolder/l/lightning_bolt.txt"
         )
+
+
+class TestCardCoverageAnalysis:
+    """Test the card coverage analysis tool."""
+
+    def _write_script(self, tmpdir: Path, name: str, content: str) -> Path:
+        first = name[0].lower()
+        slug = name.lower().replace(" ", "_")
+        d = tmpdir / first
+        d.mkdir(parents=True, exist_ok=True)
+        f = d / f"{slug}.txt"
+        f.write_text(content)
+        return f
+
+    def test_vanilla_creature_is_simple(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            p = Path(tmpdir)
+            f = self._write_script(p, "Grizzly Bears",
+                "Name:Grizzly Bears\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n")
+            result = analyze_card_script(f)
+            assert result.status == "SIMPLE"
+            assert result.name == "Grizzly Bears"
+            assert len(result.unsupported_features) == 0
+
+    def test_keyword_creature_is_simple(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            p = Path(tmpdir)
+            f = self._write_script(p, "Serra Angel",
+                "Name:Serra Angel\nManaCost:3 W W\nTypes:Creature Angel\nPT:4/4\nK:Flying\nK:Vigilance\n")
+            result = analyze_card_script(f)
+            assert result.status == "SIMPLE"
+            assert "keyword:Flying" in result.features_used
+            assert "keyword:Vigilance" in result.features_used
+
+    def test_damage_spell_is_supported(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            p = Path(tmpdir)
+            f = self._write_script(p, "Lightning Bolt",
+                "Name:Lightning Bolt\nManaCost:R\nTypes:Instant\n"
+                "A:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 3\n")
+            result = analyze_card_script(f)
+            assert result.status == "SUPPORTED"
+            assert "api:DealDamage" in result.features_used
+
+    def test_unsupported_api_type(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            p = Path(tmpdir)
+            f = self._write_script(p, "Weird Card",
+                "Name:Weird Card\nManaCost:1\nTypes:Sorcery\n"
+                "A:SP$ SomeNewApi | Foo$ Bar\n")
+            result = analyze_card_script(f)
+            assert result.status == "UNSUPPORTED"
+            assert "api:SomeNewApi" in result.unsupported_features
+
+    def test_partial_support(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            p = Path(tmpdir)
+            f = self._write_script(p, "Mixed Card",
+                "Name:Mixed Card\nManaCost:2 R\nTypes:Sorcery\n"
+                "A:SP$ DealDamage | NumDmg$ 3 | SubAbility$ DBWeirdThing\n"
+                "SVar:DBWeirdThing:DB$ SomeNewApi | Foo$ Bar\n")
+            result = analyze_card_script(f)
+            assert result.status == "PARTIAL"
+
+    def test_trigger_mode_supported(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            p = Path(tmpdir)
+            f = self._write_script(p, "Trigger Card",
+                "Name:Trigger Card\nManaCost:W\nTypes:Creature Human\nPT:1/1\n"
+                "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield\n")
+            result = analyze_card_script(f)
+            assert result.is_supported
+            assert "trigger:ChangesZone" in result.features_used
+
+    def test_analyze_folder(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            p = Path(tmpdir)
+            self._write_script(p, "Bear",
+                "Name:Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n")
+            self._write_script(p, "Bolt",
+                "Name:Bolt\nManaCost:R\nTypes:Instant\n"
+                "A:SP$ DealDamage | NumDmg$ 3\n")
+            results = analyze_cardsfolder(p)
+            assert len(results) == 2
+
+    def test_generate_report(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            p = Path(tmpdir)
+            self._write_script(p, "Bear",
+                "Name:Bear\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\n")
+            self._write_script(p, "Bolt",
+                "Name:Bolt\nManaCost:R\nTypes:Instant\n"
+                "A:SP$ DealDamage | NumDmg$ 3\n")
+            results = analyze_cardsfolder(p)
+            report = generate_report(results)
+            assert report["total_cards"] == 2
+            assert report["fully_supported"] == 2
+
+    def test_real_lightning_bolt_script(self):
+        """Test analysis of the actual downloaded Lightning Bolt script."""
+        bolt_path = Path(__file__).parent.parent / "cardsfolder" / "l" / "lightning_bolt.txt"
+        if not bolt_path.exists():
+            pytest.skip("Lightning Bolt script not downloaded")
+        result = analyze_card_script(bolt_path)
+        assert result.name == "Lightning Bolt"
+        assert result.is_supported
+
+    def test_real_serra_angel_script(self):
+        """Test analysis of the actual downloaded Serra Angel script."""
+        path = Path(__file__).parent.parent / "cardsfolder" / "s" / "serra_angel.txt"
+        if not path.exists():
+            pytest.skip("Serra Angel script not downloaded")
+        result = analyze_card_script(path)
+        assert result.name == "Serra Angel"
+        assert result.status == "SIMPLE"
+
+    def test_real_grizzly_bears_script(self):
+        """Test analysis of the actual downloaded Grizzly Bears script."""
+        path = Path(__file__).parent.parent / "cardsfolder" / "g" / "grizzly_bears.txt"
+        if not path.exists():
+            pytest.skip("Grizzly Bears script not downloaded")
+        result = analyze_card_script(path)
+        assert result.name == "Grizzly Bears"
+        assert result.status == "SIMPLE"

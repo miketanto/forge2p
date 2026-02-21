@@ -88,7 +88,7 @@ Card scripts live at: `https://github.com/Card-Forge/forge` under `forge-gui/res
 
 ### Phase 3: Card Coverage Analysis
 
-- [ ] **Create `python/tools/card_coverage.py` analysis tool**
+- [x] **Create `python/tools/card_coverage.py` analysis tool**
   - Load all downloaded card scripts via CardDatabase
   - For each card, analyze which features it uses:
     - Keywords only (no abilities) → "SIMPLE"
@@ -106,7 +106,7 @@ Card scripts live at: `https://github.com/Card-Forge/forge` under `forge-gui/res
   - Output as both console text and JSON
   - Write test for the analysis logic (using a few known cards)
 
-- [ ] **Run coverage analysis and document results**
+- [x] **Run coverage analysis and document results**
   - Generate the full coverage report for MTG Foundations
   - Identify the most common unsupported features
   - Document in a `python/data/foundations_coverage.json`
