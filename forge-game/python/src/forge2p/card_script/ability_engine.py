@@ -303,6 +303,78 @@ def _handle_counter(ctx: AbilityContext) -> None:
     counter_spell(ctx.game, target)
 
 
+def _handle_change_zone(ctx: AbilityContext) -> None:
+    """Handle ChangeZone: move target from Origin$ to Destination$."""
+    from ..zone import ZoneType
+
+    target = ctx.target
+    if target is None:
+        defined = ctx.params.get("Defined$")
+        if defined:
+            target = _resolve_defined_target(ctx, defined)
+    if target is None:
+        return
+
+    dest_str = ctx.params.get("Destination$", "").upper()
+    dest_zone_type = ZoneType[dest_str] if dest_str else None
+    if dest_zone_type is None:
+        return
+
+    owner = ctx.game.player(target.owner_id)
+    dest_zone = owner.zone(dest_zone_type)
+    target.reset_damage()
+    ctx.game.action.change_zone(target, dest_zone, cause="ability")
+
+
+def _handle_mana(ctx: AbilityContext) -> None:
+    """Handle Mana: add mana to controller's pool."""
+    produced = ctx.params.get("Produced$", "")
+    amount = int(ctx.params.get("Amount$", "1"))
+    for color in produced:
+        if color.strip():
+            ctx.controller.add_mana(color.upper(), amount)
+
+
+def _handle_put_counter(ctx: AbilityContext) -> None:
+    """Handle PutCounter: add counters to target."""
+    target = ctx.target
+    if target is None:
+        defined = ctx.params.get("Defined$")
+        if defined:
+            target = _resolve_defined_target(ctx, defined)
+    if target is None:
+        return
+
+    counter_type = ctx.params.get("CounterType$", "P1P1")
+    counter_num = int(ctx.params.get("CounterNum$", "1"))
+    target.add_counters(counter_type, counter_num)
+
+
+def _handle_token(ctx: AbilityContext) -> None:
+    """Handle Token: create a token from TokenScript$ spec."""
+    from ..token import create_token
+
+    script = ctx.params.get("TokenScript$", "")
+    # Parse token script: "{color}_{power}_{toughness}_{type}"
+    parts = script.split("_")
+    if len(parts) < 4:
+        return
+
+    power = int(parts[1])
+    toughness = int(parts[2])
+    subtype = parts[3].capitalize()
+
+    create_token(
+        game=ctx.game,
+        name=subtype,
+        types=("Creature",),
+        subtypes=(subtype,),
+        power=power,
+        toughness=toughness,
+        controller=ctx.controller,
+    )
+
+
 def _collect_valid_cards(ctx: AbilityContext, valid_cards: str) -> list:
     """Collect cards matching a ValidCards$ filter string."""
     from ..zone import ZoneType
@@ -345,6 +417,10 @@ def build_default_engine() -> AbilityEngine:
     engine.register_handler(ApiType.DestroyAll, _handle_destroy_all)
     engine.register_handler(ApiType.Sacrifice, _handle_sacrifice)
     engine.register_handler(ApiType.Counter, _handle_counter)
+    engine.register_handler(ApiType.ChangeZone, _handle_change_zone)
+    engine.register_handler(ApiType.Mana, _handle_mana)
+    engine.register_handler(ApiType.PutCounter, _handle_put_counter)
+    engine.register_handler(ApiType.Token, _handle_token)
     return engine
 
 

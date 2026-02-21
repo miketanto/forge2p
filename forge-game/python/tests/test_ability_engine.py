@@ -512,3 +512,144 @@ class TestCounterHandler:
         assert target_spell not in game.stack
         from forge2p.zone import ZoneType
         assert target_spell in game.players[1].zone(ZoneType.GRAVEYARD)
+
+
+# ---------------------------------------------------------------------------
+# Phase 6: Zone + Mana + Counter Effects
+# ---------------------------------------------------------------------------
+
+class TestChangeZoneHandler:
+    def test_bounce(self):
+        """Bounce: Origin$ Battlefield | Destination$ Hand."""
+        game = build_game()
+        engine = build_default_engine()
+        p1 = game.players[0]
+        p2 = game.players[1]
+
+        from forge2p.zone import ZoneType
+        creature = Card(card_id=9080, name="Bear", owner_id=2,
+                        types=("Creature",), power=2, toughness=2)
+        creature.controller_id = 2
+        p2.zone(ZoneType.BATTLEFIELD).add(creature)
+
+        source = Card(card_id=9081, name="Unsummon", owner_id=1,
+                      types=("Instant",))
+        params = {"api_type": "ChangeZone", "Origin$": "Battlefield",
+                  "Destination$": "Hand"}
+        engine.execute(params, game, p1, source, target=creature)
+
+        assert creature not in p2.zone(ZoneType.BATTLEFIELD)
+        assert creature in p2.zone(ZoneType.HAND)
+
+    def test_exile(self):
+        """Exile: Origin$ Battlefield | Destination$ Exile."""
+        game = build_game()
+        engine = build_default_engine()
+        p1 = game.players[0]
+        p2 = game.players[1]
+
+        from forge2p.zone import ZoneType
+        creature = Card(card_id=9082, name="Bear", owner_id=2,
+                        types=("Creature",), power=2, toughness=2)
+        creature.controller_id = 2
+        p2.zone(ZoneType.BATTLEFIELD).add(creature)
+
+        source = Card(card_id=9083, name="Path to Exile", owner_id=1,
+                      types=("Instant",))
+        params = {"api_type": "ChangeZone", "Origin$": "Battlefield",
+                  "Destination$": "Exile"}
+        engine.execute(params, game, p1, source, target=creature)
+
+        assert creature not in p2.zone(ZoneType.BATTLEFIELD)
+        assert creature in p2.zone(ZoneType.EXILE)
+
+    def test_reanimate(self):
+        """Reanimate: Origin$ Graveyard | Destination$ Battlefield."""
+        game = build_game()
+        engine = build_default_engine()
+        p1 = game.players[0]
+
+        from forge2p.zone import ZoneType
+        creature = Card(card_id=9084, name="Big Demon", owner_id=1,
+                        types=("Creature",), power=5, toughness=5)
+        creature.controller_id = 1
+        p1.zone(ZoneType.GRAVEYARD).add(creature)
+
+        source = Card(card_id=9085, name="Reanimate", owner_id=1,
+                      types=("Sorcery",))
+        params = {"api_type": "ChangeZone", "Origin$": "Graveyard",
+                  "Destination$": "Battlefield"}
+        engine.execute(params, game, p1, source, target=creature)
+
+        assert creature not in p1.zone(ZoneType.GRAVEYARD)
+        assert creature in p1.zone(ZoneType.BATTLEFIELD)
+
+
+class TestManaHandler:
+    def test_produce_green_mana(self):
+        """Llanowar Elves: AB$ Mana | Cost$ T | Produced$ G."""
+        game = build_game()
+        engine = build_default_engine()
+        p1 = game.players[0]
+        source = Card(card_id=9086, name="Llanowar Elves", owner_id=1,
+                      types=("Creature",), power=1, toughness=1)
+
+        params = {"api_type": "Mana", "Produced$": "G"}
+        engine.execute(params, game, p1, source)
+
+        assert p1.mana_pool.as_dict().get("G", 0) >= 1
+
+    def test_produce_multiple_mana(self):
+        """Produce 2 red mana."""
+        game = build_game()
+        engine = build_default_engine()
+        p1 = game.players[0]
+        source = Card(card_id=9087, name="Generator", owner_id=1,
+                      types=("Artifact",))
+
+        params = {"api_type": "Mana", "Produced$": "R", "Amount$": "2"}
+        engine.execute(params, game, p1, source)
+
+        assert p1.mana_pool.as_dict().get("R", 0) >= 2
+
+
+class TestPutCounterHandler:
+    def test_put_two_p1p1_counters(self):
+        """Put 2 +1/+1 counters on a creature."""
+        game = build_game()
+        engine = build_default_engine()
+        p1 = game.players[0]
+        creature = Card(card_id=9088, name="Bear", owner_id=1,
+                        types=("Creature",), power=2, toughness=2)
+
+        params = {"api_type": "PutCounter", "CounterType$": "P1P1",
+                  "CounterNum$": "2"}
+        engine.execute(params, game, p1, creature, target=creature)
+
+        assert creature.counters.get("P1P1", 0) == 2
+        assert creature.effective_power == 4  # 2 + 2
+        assert creature.effective_toughness == 4
+
+
+class TestTokenHandler:
+    def test_create_beast_token(self):
+        """Create a 3/3 green Beast token."""
+        game = build_game()
+        engine = build_default_engine()
+        p1 = game.players[0]
+        source = Card(card_id=9089, name="Beast Within", owner_id=1,
+                      types=("Instant",))
+
+        from forge2p.zone import ZoneType
+        bf_before = len(p1.zone(ZoneType.BATTLEFIELD))
+
+        params = {"api_type": "Token", "TokenScript$": "g_3_3_beast"}
+        engine.execute(params, game, p1, source)
+
+        bf = p1.zone(ZoneType.BATTLEFIELD)
+        assert len(bf) == bf_before + 1
+        token = bf.cards[-1]
+        assert token.is_token
+        assert token.power == 3
+        assert token.toughness == 3
+        assert token.is_creature()
