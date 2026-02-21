@@ -51,3 +51,6 @@ class ApiType(Enum):
 
     # Delayed trigger
     DelayedTrigger = "DelayedTrigger"
+
+    # Immediate trigger (reflexive — fires right away)
+    ImmediateTrigger = "ImmediateTrigger"

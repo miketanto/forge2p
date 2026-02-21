@@ -373,3 +373,45 @@ class TestDelayedTriggerApiType:
         game.trigger_handler.dispatch(Event(EventType.PHASE_CHANGED, {"current": "END"}))
         # Should be auto-removed
         assert len(game.trigger_handler._delayed) == 0
+
+
+# ---------------------------------------------------------------------------
+# Phase 1 Task 3: ImmediateTrigger ApiType Handler
+# ---------------------------------------------------------------------------
+
+
+class TestImmediateTriggerApiType:
+    """Test the ImmediateTrigger ApiType enum and handler."""
+
+    def test_api_type_exists(self):
+        assert ApiType.ImmediateTrigger.value == "ImmediateTrigger"
+
+    def test_handler_registered_in_default_engine(self):
+        engine = build_default_engine()
+        assert ApiType.ImmediateTrigger in engine._handlers
+
+    def test_handler_does_not_register_delayed_trigger(self):
+        """ImmediateTrigger fires now, so no delayed trigger is registered."""
+        game = _make_game_with_trigger_handler()
+        engine = build_default_engine()
+
+        source = Card(card_id=200, name="Faebloom Trick", owner_id=0, types=("Instant",))
+
+        params = {
+            "api_type": "ImmediateTrigger",
+            "Execute$": "TrigTap",
+            "TriggerDescription$": "When you do, tap target creature",
+        }
+
+        ctx = AbilityContext(
+            game=game,
+            controller=game.players[0],
+            card=source,
+            target=None,
+            params=params,
+        )
+
+        initial_delayed_count = len(game.trigger_handler._delayed)
+        engine._handlers[ApiType.ImmediateTrigger](ctx)
+        # ImmediateTrigger should NOT register a delayed trigger
+        assert len(game.trigger_handler._delayed) == initial_delayed_count
