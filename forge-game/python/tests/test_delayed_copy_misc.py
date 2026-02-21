@@ -971,3 +971,49 @@ class TestPoison:
         engine._handlers[ApiType.Poison](ctx)
         engine._handlers[ApiType.Poison](ctx)
         assert game.players[1].poison_counters == 4
+
+
+# ---------------------------------------------------------------------------
+# Phase 6: Missing Keywords (Coverage Recognition)
+# ---------------------------------------------------------------------------
+
+
+class TestKeywordCoverage:
+    """Test that new keywords are recognized in the coverage tool."""
+
+    def test_affinity_recognized(self):
+        """Affinity keyword is in SUPPORTED_KEYWORDS base set."""
+        from tools.card_coverage import SUPPORTED_KEYWORDS
+        kw_bases = {k.split(":")[0] for k in SUPPORTED_KEYWORDS}
+        assert "Affinity" in kw_bases
+
+    def test_crew_recognized(self):
+        from tools.card_coverage import SUPPORTED_KEYWORDS
+        kw_bases = {k.split(":")[0] for k in SUPPORTED_KEYWORDS}
+        assert "Crew" in kw_bases
+
+    def test_protection_recognized(self):
+        from tools.card_coverage import SUPPORTED_KEYWORDS
+        kw_bases = {k.split(":")[0] for k in SUPPORTED_KEYWORDS}
+        assert "Protection" in kw_bases
+
+    def test_may_flash_cost_recognized(self):
+        from tools.card_coverage import SUPPORTED_KEYWORDS
+        kw_bases = {k.split(":")[0] for k in SUPPORTED_KEYWORDS}
+        assert "MayFlashCost" in kw_bases
+
+    def test_alternate_additional_cost_recognized(self):
+        from tools.card_coverage import SUPPORTED_KEYWORDS
+        kw_bases = {k.split(":")[0] for k in SUPPORTED_KEYWORDS}
+        assert "AlternateAdditionalCost" in kw_bases
+
+    def test_card_has_keyword_affinity(self):
+        """Card can have Affinity keyword set."""
+        card = Card(card_id=700, name="Frogmite", owner_id=0, types=("Creature",))
+        card.keywords.add("AFFINITY")
+        assert card.has_keyword("AFFINITY")
+
+    def test_card_has_keyword_protection(self):
+        card = Card(card_id=701, name="Progenitus", owner_id=0, types=("Creature",))
+        card.keywords.add("PROTECTION")
+        assert card.has_keyword("PROTECTION")

@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 
-# Supported API types (implemented by W2's AbilityEngine)
+# Supported API types (implemented by W2's AbilityEngine + W4 Sprint 4)
 SUPPORTED_API_TYPES = {
     "DealDamage", "Pump", "PumpAll", "GainLife", "LoseLife",
     "Draw", "Discard", "Mana", "Token", "Destroy", "DestroyAll",
@@ -25,29 +25,44 @@ SUPPORTED_API_TYPES = {
     "ChangeZone", "ChangeZoneAll", "Fight", "DamageAll",
     "Tap", "Untap", "Cleanup", "Effect",
     "GainControl", "Animate", "CopyPermanent",
+    # W4 Sprint 4 additions:
+    "DelayedTrigger", "ImmediateTrigger", "CopySpellAbility",
+    "MultiplyCounter", "PutCounterAll", "RemoveCounter",
+    "SacrificeAll", "UntapAll", "Attach", "AddPhase",
+    "LosesGame", "WinsGame", "EndTurn", "ChangeTargets",
+    "RevealHand", "NameCard", "Poison",
 }
 
-# Supported trigger modes (implemented by W3's TriggerParser)
+# Supported trigger modes (implemented by W3's TriggerParser + W4 Sprint 4)
 SUPPORTED_TRIGGER_MODES = {
     "ChangesZone", "Phase", "Attacks", "SpellCast",
     "DamageDone", "LifeGained", "AttackersDeclared",
     "CounterAddedOnce", "Drawn", "Taps",
     "Sacrificed", "LifeLost", "Discarded",
+    # W4 Sprint 4 additions:
+    "Untaps", "Always", "DamageDealtOnce",
 }
 
-# Supported static modes (implemented by W3's StaticParser)
+# Supported static modes (implemented by W3's StaticParser + W4 Sprint 4)
 SUPPORTED_STATIC_MODES = {
     "Continuous", "CantBlockBy", "CantBlock", "CantAttack",
     "MustAttack", "ReduceCost",
+    # W4 Sprint 4 additions:
+    "CantGainLife", "CastWithFlash", "CantBeActivated",
+    "ManaConvert", "AlternativeCost",
 }
 
-# Supported keywords (implemented by W1 in Sprints 1-2)
+# Supported keywords (implemented by W1 Sprints 1-2 + W4 Sprint 4)
 SUPPORTED_KEYWORDS = {
     "Flying", "Trample", "Haste", "Lifelink", "Deathtouch",
     "First Strike", "Double Strike", "Vigilance", "Reach",
     "Menace", "Defender", "Hexproof", "Indestructible",
     "Flash", "Prowess", "Changeling",
     "Ward:1", "Ward:2", "Ward:3",
+    # W4 Sprint 4 additions:
+    "Affinity", "Crew", "Protection",
+    "MayFlashCost", "AlternateAdditionalCost",
+    "MayEffectFromOpeningHand",
 }
 
 
