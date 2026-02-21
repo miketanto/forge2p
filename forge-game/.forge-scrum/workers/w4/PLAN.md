@@ -65,7 +65,7 @@ Card scripts live at: `https://github.com/Card-Forge/forge` under `forge-gui/res
 
 ### Phase 2: Token Script System
 
-- [ ] **Create `token_scripts.py` with token definitions**
+- [x] **Create `token_scripts.py` with token definitions**
   - Forge's `Token` ability references tokens by script name: `TokenScript$ g_3_3_beast`
   - Parse token script names: `{color}_{power}_{toughness}_{subtype}`
     - Color codes: w=White, u=Blue, b=Black, r=Red, g=Green, c=Colorless
@@ -79,7 +79,7 @@ Card scripts live at: `https://github.com/Card-Forge/forge` under `forge-gui/res
   - Also handle Treasure tokens (`c_treasure_artifact`) and Food tokens (`c_food_artifact`)
   - Write tests creating each token type
 
-- [ ] **Integrate token creation with AbilityEngine (W2's Token handler)**
+- [x] **Integrate token creation with AbilityEngine (W2's Token handler)**
   - When W2's Token handler encounters `TokenScript$`, call `create_token_from_script()`
   - Tokens with keywords: some token scripts have keywords (e.g., `w_1_1_spirit_flying`)
   - Write test: Token handler creates correct token from script name
