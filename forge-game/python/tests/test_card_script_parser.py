@@ -427,3 +427,87 @@ Oracle:Trample
         cs = parse_card_script(text)
         assert "Trample" in cs.keywords
         assert "Trample" not in cs.keyword_params
+
+
+# ── Phase 4: Ability Line Parser ────────────────────────────────────────────
+
+
+class TestParseAbilityLines:
+    def test_lightning_bolt_sp_deal_damage(self):
+        text = """\
+Name:Lightning Bolt
+ManaCost:R
+Types:Instant
+A:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 3 | SpellDescription$ CARDNAME deals 3 damage to any target.
+Oracle:Lightning Bolt deals 3 damage to any target.
+"""
+        cs = parse_card_script(text)
+        assert len(cs.abilities) == 1
+        ab = cs.abilities[0]
+        assert ab.record_type == "SP"
+        assert ab.api_type == "DealDamage"
+        assert ab.params["ValidTgts"] == "Any"
+        assert ab.params["NumDmg"] == "3"
+        assert "SpellDescription" in ab.params
+
+    def test_giant_growth_sp_pump(self):
+        text = """\
+Name:Giant Growth
+ManaCost:G
+Types:Instant
+A:SP$ Pump | ValidTgts$ Creature | NumAtt$ +3 | NumDef$ +3 | SpellDescription$ Target creature gets +3/+3 until end of turn.
+Oracle:Target creature gets +3/+3 until end of turn.
+"""
+        cs = parse_card_script(text)
+        assert len(cs.abilities) == 1
+        ab = cs.abilities[0]
+        assert ab.record_type == "SP"
+        assert ab.api_type == "Pump"
+        assert ab.params["NumAtt"] == "+3"
+        assert ab.params["NumDef"] == "+3"
+
+    def test_llanowar_elves_ab_mana(self):
+        text = """\
+Name:Llanowar Elves
+ManaCost:G
+Types:Creature Elf Druid
+PT:1/1
+A:AB$ Mana | Produced$ G | SpellDescription$ Add {G}.
+Oracle:{T}: Add {G}.
+"""
+        cs = parse_card_script(text)
+        assert len(cs.abilities) == 1
+        ab = cs.abilities[0]
+        assert ab.record_type == "AB"
+        assert ab.api_type == "Mana"
+        assert ab.params["Produced"] == "G"
+
+    def test_wrath_of_god_sp_destroy_all(self):
+        text = """\
+Name:Wrath of God
+ManaCost:2 W W
+Types:Sorcery
+A:SP$ DestroyAll | ValidCards$ Creature | SpellDescription$ Destroy all creatures. They can't be regenerated.
+Oracle:Destroy all creatures. They can't be regenerated.
+"""
+        cs = parse_card_script(text)
+        assert len(cs.abilities) == 1
+        ab = cs.abilities[0]
+        assert ab.record_type == "SP"
+        assert ab.api_type == "DestroyAll"
+        assert ab.params["ValidCards"] == "Creature"
+
+    def test_multiple_abilities(self):
+        text = """\
+Name:Test Multi
+ManaCost:1
+Types:Creature Human
+PT:1/1
+A:AB$ Mana | Produced$ W | SpellDescription$ Add {W}.
+A:AB$ Mana | Produced$ U | SpellDescription$ Add {U}.
+Oracle:{T}: Add {W} or {U}.
+"""
+        cs = parse_card_script(text)
+        assert len(cs.abilities) == 2
+        assert cs.abilities[0].params["Produced"] == "W"
+        assert cs.abilities[1].params["Produced"] == "U"

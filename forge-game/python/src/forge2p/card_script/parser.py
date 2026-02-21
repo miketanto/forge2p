@@ -139,6 +139,36 @@ def _parse_pt(pt_str: str) -> Optional[Tuple[int, int]]:
         return None
 
 
+def _parse_ability_line(line_content: str) -> ParsedAbility:
+    """Parse an ability line content (after 'A:') into a ParsedAbility.
+
+    Format: SP$ DealDamage | ValidTgts$ Any | NumDmg$ 3 | SpellDescription$ ...
+    First token is record_type$ api_type, rest are key$ value pairs.
+    """
+    parts = [p.strip() for p in line_content.split("|")]
+    record_type = ""
+    api_type = ""
+    params: Dict[str, str] = {}
+
+    for i, part in enumerate(parts):
+        if "$" in part:
+            key, value = part.split("$", 1)
+            key = key.strip()
+            value = value.strip()
+            if i == 0:
+                # First part: record_type$ api_type
+                record_type = key
+                api_type = value
+            else:
+                params[key] = value
+        elif i == 0 and part:
+            # First part without $, just treat as api_type
+            record_type = "SP"
+            api_type = part
+
+    return ParsedAbility(record_type=record_type, api_type=api_type, params=params)
+
+
 def parse_card_script(text: str) -> CardScript:
     """Parse a Forge .txt card script into a CardScript dataclass.
 
@@ -202,9 +232,12 @@ def parse_card_script(text: str) -> CardScript:
                 keyword_params[kw_name] = kw_param
             else:
                 keywords.append(kw_val)
-        # A:, T:, S:, R:, SVar: handled in later phases
-        elif line.startswith(("A:", "T:", "S:", "R:", "SVar:")):
-            pass  # will be implemented in Phase 4-5
+        elif line.startswith("A:"):
+            ab_content = line[len("A:"):].strip()
+            abilities.append(_parse_ability_line(ab_content))
+        # T:, S:, R:, SVar: handled in later phases
+        elif line.startswith(("T:", "S:", "R:", "SVar:")):
+            pass  # will be implemented in Phase 5
         else:
             # Unknown line — skip gracefully
             pass
