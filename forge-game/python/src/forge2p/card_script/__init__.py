@@ -1,1 +1,1 @@
-"""Card script parser package for reading Forge .txt card scripts."""
+"""Card script engine: parse Forge .txt card scripts and execute abilities."""
