@@ -1,7 +1,11 @@
 """Tests for the card script parser (W1 Sprint 3)."""
 
+import os
+import tempfile
+
 import pytest
 
+from forge2p.card_script.card_database import CardDatabase
 from forge2p.card_script.parser import (
     CardScript,
     ParsedAbility,
@@ -891,3 +895,148 @@ Oracle:Suspend 4—{U}. Target player draws three cards.
 """
         cs = parse_card_script(text)
         assert cs.mana_cost is None
+
+
+# ── Phase 7: CardDatabase ───────────────────────────────────────────────────
+
+
+class TestCardDatabase:
+    def test_load_script_and_lookup(self):
+        db = CardDatabase()
+        script = CardScript(name="Test Card", mana_cost="1", types=("Creature",), pt=(1, 1))
+        db.load_script(script)
+        assert db.get_script("Test Card") is script
+        assert db.card_count() == 1
+
+    def test_get_script_not_found(self):
+        db = CardDatabase()
+        assert db.get_script("Nonexistent") is None
+
+    def test_list_cards(self):
+        db = CardDatabase()
+        db.load_script(CardScript(name="Zebra"))
+        db.load_script(CardScript(name="Alpha"))
+        db.load_script(CardScript(name="Middle"))
+        assert db.list_cards() == ["Alpha", "Middle", "Zebra"]
+
+    def test_create_card_creature(self):
+        db = CardDatabase()
+        script = CardScript(
+            name="Serra Angel",
+            mana_cost="3 W W",
+            types=("Creature",),
+            subtypes=("Angel",),
+            pt=(4, 4),
+            keywords=frozenset({"Flying", "Vigilance"}),
+        )
+        db.load_script(script)
+        card = db.create_card("Serra Angel", card_id=1, owner_id=0)
+        assert card.name == "Serra Angel"
+        assert card.mana_cost == "3 W W"
+        assert card.types == ("Creature",)
+        assert card.subtypes == ("Angel",)
+        assert card.power == 4
+        assert card.toughness == 4
+        assert card.has_keyword("FLYING")
+        assert card.has_keyword("VIGILANCE")
+        assert card.card_script is script
+
+    def test_create_card_with_kicker(self):
+        db = CardDatabase()
+        script = CardScript(
+            name="Goblin Bushwhacker",
+            mana_cost="R",
+            types=("Creature",),
+            subtypes=("Goblin", "Warrior"),
+            pt=(1, 1),
+            keywords=frozenset({"Kicker"}),
+            keyword_params={"Kicker": "R"},
+        )
+        db.load_script(script)
+        card = db.create_card("Goblin Bushwhacker", card_id=2, owner_id=1)
+        assert card.kicker_cost == "R"
+        assert card.has_keyword("KICKER")
+
+    def test_create_card_with_flashback(self):
+        db = CardDatabase()
+        script = CardScript(
+            name="Firebolt",
+            mana_cost="R",
+            types=("Sorcery",),
+            keywords=frozenset({"Flashback"}),
+            keyword_params={"Flashback": "4 R"},
+        )
+        db.load_script(script)
+        card = db.create_card("Firebolt", card_id=3, owner_id=0)
+        assert card.flashback_cost == "4 R"
+
+    def test_create_card_instant(self):
+        db = CardDatabase()
+        script = CardScript(
+            name="Lightning Bolt", mana_cost="R", types=("Instant",),
+        )
+        db.load_script(script)
+        card = db.create_card("Lightning Bolt", card_id=4, owner_id=0)
+        assert card.power is None
+        assert card.toughness is None
+        assert card.card_script is script
+
+    def test_create_card_not_found(self):
+        db = CardDatabase()
+        with pytest.raises(KeyError, match="Nonexistent"):
+            db.create_card("Nonexistent", card_id=1, owner_id=0)
+
+    def test_load_folder(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            # Write a few .txt card scripts
+            with open(os.path.join(tmpdir, "Lightning_Bolt.txt"), "w") as f:
+                f.write("Name:Lightning Bolt\nManaCost:R\nTypes:Instant\nOracle:Deals 3.\n")
+            with open(os.path.join(tmpdir, "Grizzly_Bears.txt"), "w") as f:
+                f.write("Name:Grizzly Bears\nManaCost:1 G\nTypes:Creature Bear\nPT:2/2\nOracle:Bear.\n")
+            # Write a non-.txt file (should be ignored)
+            with open(os.path.join(tmpdir, "readme.md"), "w") as f:
+                f.write("Not a card script.\n")
+            # Write a subdirectory with a card
+            subdir = os.path.join(tmpdir, "subdir")
+            os.mkdir(subdir)
+            with open(os.path.join(subdir, "Serra_Angel.txt"), "w") as f:
+                f.write("Name:Serra Angel\nManaCost:3 W W\nTypes:Creature Angel\nPT:4/4\nK:Flying\nK:Vigilance\nOracle:FV.\n")
+
+            db = CardDatabase()
+            loaded = db.load_folder(tmpdir)
+            assert loaded == 3
+            assert db.card_count() == 3
+            assert db.get_script("Lightning Bolt") is not None
+            assert db.get_script("Grizzly Bears") is not None
+            assert db.get_script("Serra Angel") is not None
+
+    def test_load_folder_skips_bad_files(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            # Write a valid card
+            with open(os.path.join(tmpdir, "Good.txt"), "w") as f:
+                f.write("Name:Good Card\nTypes:Instant\nOracle:OK.\n")
+            # Write an invalid card (missing Name)
+            with open(os.path.join(tmpdir, "Bad.txt"), "w") as f:
+                f.write("Types:Instant\nOracle:No name.\n")
+
+            db = CardDatabase()
+            loaded = db.load_folder(tmpdir)
+            assert loaded == 1
+            assert db.get_script("Good Card") is not None
+
+
+class TestCardScriptField:
+    """Test that Card.card_script field works correctly."""
+
+    def test_card_script_defaults_none(self):
+        from forge2p.card import Card
+        card = Card(card_id=1, name="Test", owner_id=0)
+        assert card.card_script is None
+
+    def test_card_script_set_via_database(self):
+        db = CardDatabase()
+        script = CardScript(name="Test", mana_cost="1", types=("Creature",), pt=(1, 1))
+        db.load_script(script)
+        card = db.create_card("Test", card_id=1, owner_id=0)
+        assert card.card_script is script
+        assert card.card_script.name == "Test"

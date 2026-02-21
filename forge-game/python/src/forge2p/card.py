@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Set, Tuple, TYPE_CHECKING
+from typing import Any, Dict, List, Optional, Set, Tuple, TYPE_CHECKING
 
 from .zone import ZoneType
 
@@ -61,6 +61,7 @@ class Card:
     kicker_cost: Optional[str] = None
     was_kicked: bool = False
     x_value: int = 0
+    card_script: Optional[Any] = None  # CardScript reference for script-based ability lookup
 
     def get_alternate_costs(self) -> List[AlternateCost]:
         """Return alternate casting costs derived from card attributes."""
