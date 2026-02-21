@@ -256,6 +256,53 @@ def _handle_discard(ctx: AbilityContext) -> None:
         graveyard.add(card)
 
 
+def _handle_destroy(ctx: AbilityContext) -> None:
+    """Handle Destroy: destroy target permanent."""
+    from ..effects import destroy_permanent
+
+    target = ctx.target
+    if target is None:
+        return
+    destroy_permanent(ctx.game, target)
+
+
+def _handle_destroy_all(ctx: AbilityContext) -> None:
+    """Handle DestroyAll: destroy all cards matching ValidCards$."""
+    from ..effects import destroy_permanent
+
+    valid_cards = ctx.params.get("ValidCards$", "Creature")
+    targets = _collect_valid_cards(ctx, valid_cards)
+    for card in list(targets):  # copy since zone changes during iteration
+        destroy_permanent(ctx.game, card)
+
+
+def _handle_sacrifice(ctx: AbilityContext) -> None:
+    """Handle Sacrifice: controller sacrifices permanents matching SacValid$."""
+    from ..effects import sacrifice_permanent
+    from ..zone import ZoneType
+
+    player = _resolve_defined_player(ctx)
+    if player is None:
+        return
+    amount = int(ctx.params.get("Amount$", "1"))
+    sac_valid = ctx.params.get("SacValid$", "Creature").lower()
+
+    battlefield = player.zone(ZoneType.BATTLEFIELD)
+    candidates = [c for c in battlefield if sac_valid in [t.lower() for t in c.types]]
+    for card in candidates[:amount]:
+        sacrifice_permanent(ctx.game, card)
+
+
+def _handle_counter(ctx: AbilityContext) -> None:
+    """Handle Counter: counter target spell on the stack."""
+    from ..effects import counter_spell
+
+    target = ctx.target
+    if target is None:
+        return
+    counter_spell(ctx.game, target)
+
+
 def _collect_valid_cards(ctx: AbilityContext, valid_cards: str) -> list:
     """Collect cards matching a ValidCards$ filter string."""
     from ..zone import ZoneType
@@ -294,6 +341,10 @@ def build_default_engine() -> AbilityEngine:
     engine.register_handler(ApiType.Draw, _handle_draw)
     engine.register_handler(ApiType.Mill, _handle_mill)
     engine.register_handler(ApiType.Discard, _handle_discard)
+    engine.register_handler(ApiType.Destroy, _handle_destroy)
+    engine.register_handler(ApiType.DestroyAll, _handle_destroy_all)
+    engine.register_handler(ApiType.Sacrifice, _handle_sacrifice)
+    engine.register_handler(ApiType.Counter, _handle_counter)
     return engine
 
 

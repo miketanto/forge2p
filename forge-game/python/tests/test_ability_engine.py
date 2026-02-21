@@ -381,3 +381,134 @@ class TestDiscardHandler:
 
         assert len(p2.zone(ZoneType.HAND)) == hand_before - 1
         assert len(p2.zone(ZoneType.GRAVEYARD)) == gy_before + 1
+
+
+# ---------------------------------------------------------------------------
+# Phase 5: Destruction + Counter Effects
+# ---------------------------------------------------------------------------
+
+class TestDestroyHandler:
+    def test_destroy_target_creature(self):
+        """Destroy target creature — moves to graveyard."""
+        game = build_game()
+        engine = build_default_engine()
+        p1 = game.players[0]
+        p2 = game.players[1]
+
+        from forge2p.zone import ZoneType
+        creature = Card(card_id=9050, name="Bear", owner_id=2,
+                        types=("Creature",), power=2, toughness=2)
+        creature.controller_id = 2
+        bf2 = p2.zone(ZoneType.BATTLEFIELD)
+        bf2.add(creature)
+
+        source = Card(card_id=9051, name="Murder", owner_id=1,
+                      types=("Instant",))
+        params = {"api_type": "Destroy", "ValidTgts$": "Creature"}
+        engine.execute(params, game, p1, source, target=creature)
+
+        assert creature not in bf2
+        assert creature in p2.zone(ZoneType.GRAVEYARD)
+
+
+class TestDestroyAllHandler:
+    def test_wrath_of_god(self):
+        """DestroyAll: SP$ DestroyAll | ValidCards$ Creature → wrath."""
+        game = build_game()
+        engine = build_default_engine()
+        p1 = game.players[0]
+        p2 = game.players[1]
+
+        from forge2p.zone import ZoneType
+        c1 = Card(card_id=9052, name="Bear", owner_id=1,
+                  types=("Creature",), power=2, toughness=2)
+        c1.controller_id = 1
+        p1.zone(ZoneType.BATTLEFIELD).add(c1)
+
+        c2 = Card(card_id=9053, name="Goblin", owner_id=2,
+                  types=("Creature",), power=1, toughness=1)
+        c2.controller_id = 2
+        p2.zone(ZoneType.BATTLEFIELD).add(c2)
+
+        source = Card(card_id=9054, name="Wrath of God", owner_id=1,
+                      types=("Sorcery",))
+        params = {"api_type": "DestroyAll", "ValidCards$": "Creature"}
+        engine.execute(params, game, p1, source)
+
+        assert c1 not in p1.zone(ZoneType.BATTLEFIELD)
+        assert c2 not in p2.zone(ZoneType.BATTLEFIELD)
+        assert c1 in p1.zone(ZoneType.GRAVEYARD)
+        assert c2 in p2.zone(ZoneType.GRAVEYARD)
+
+    def test_destroy_all_opponent_creatures(self):
+        """DestroyAll with ValidCards$ Creature.OppCtrl — only opponent's."""
+        game = build_game()
+        engine = build_default_engine()
+        p1 = game.players[0]
+        p2 = game.players[1]
+
+        from forge2p.zone import ZoneType
+        my_creature = Card(card_id=9055, name="My Bear", owner_id=1,
+                           types=("Creature",), power=2, toughness=2)
+        my_creature.controller_id = 1
+        p1.zone(ZoneType.BATTLEFIELD).add(my_creature)
+
+        opp_creature = Card(card_id=9056, name="Opp Goblin", owner_id=2,
+                            types=("Creature",), power=1, toughness=1)
+        opp_creature.controller_id = 2
+        p2.zone(ZoneType.BATTLEFIELD).add(opp_creature)
+
+        source = Card(card_id=9057, name="Mass Removal", owner_id=1,
+                      types=("Sorcery",))
+        params = {"api_type": "DestroyAll", "ValidCards$": "Creature.OppCtrl"}
+        engine.execute(params, game, p1, source)
+
+        # My creature survives
+        assert my_creature in p1.zone(ZoneType.BATTLEFIELD)
+        # Opponent's creature destroyed
+        assert opp_creature not in p2.zone(ZoneType.BATTLEFIELD)
+        assert opp_creature in p2.zone(ZoneType.GRAVEYARD)
+
+
+class TestSacrificeHandler:
+    def test_sacrifice_a_creature(self):
+        """Sacrifice a creature."""
+        game = build_game()
+        engine = build_default_engine()
+        p1 = game.players[0]
+
+        from forge2p.zone import ZoneType
+        creature = Card(card_id=9060, name="Doomed Creature", owner_id=1,
+                        types=("Creature",), power=1, toughness=1)
+        creature.controller_id = 1
+        p1.zone(ZoneType.BATTLEFIELD).add(creature)
+
+        source = Card(card_id=9061, name="Sac Source", owner_id=1,
+                      types=("Sorcery",))
+        params = {"api_type": "Sacrifice", "SacValid$": "Creature",
+                  "Amount$": "1", "Defined$": "You"}
+        engine.execute(params, game, p1, source)
+
+        assert creature not in p1.zone(ZoneType.BATTLEFIELD)
+        assert creature in p1.zone(ZoneType.GRAVEYARD)
+
+
+class TestCounterHandler:
+    def test_counter_target_spell(self):
+        """Counter target spell — remove from stack to graveyard."""
+        game = build_game()
+        engine = build_default_engine()
+        p1 = game.players[0]
+
+        target_spell = Card(card_id=9070, name="Lightning Bolt", owner_id=2,
+                            types=("Instant",), mana_cost="R")
+        game.stack.add(target_spell)
+
+        source = Card(card_id=9071, name="Cancel", owner_id=1,
+                      types=("Instant",), mana_cost="1UU")
+        params = {"api_type": "Counter", "TargetType$": "Spell"}
+        engine.execute(params, game, p1, source, target=target_spell)
+
+        assert target_spell not in game.stack
+        from forge2p.zone import ZoneType
+        assert target_spell in game.players[1].zone(ZoneType.GRAVEYARD)
