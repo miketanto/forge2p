@@ -2,7 +2,9 @@
 
 import pytest
 from forge2p.card import Card
+from forge2p.events import EventType
 from forge2p.card_script.filters import parse_valid_card_filter, parse_valid_tgts_filter
+from forge2p.card_script.trigger_parser import map_trigger_mode, ParsedTrigger
 
 
 # ---------------------------------------------------------------------------
@@ -277,3 +279,132 @@ class TestValidTgtsFilter:
         assert f(creature, None, 0)
         assert not f(land, None, 0)
         assert f.allows_player
+
+
+# ---------------------------------------------------------------------------
+# Phase 2: Trigger Mode Mapping Tests
+# ---------------------------------------------------------------------------
+
+class TestTriggerModeMapping:
+    """Test map_trigger_mode maps Forge Mode$ to EventType."""
+
+    def test_creature_enters_battlefield(self):
+        """ChangesZone + Destination$ Battlefield + ValidCard$ Creature -> CREATURE_ENTERS"""
+        t = ParsedTrigger(params={
+            "Mode": "ChangesZone",
+            "Destination": "Battlefield",
+            "ValidCard": "Creature.Other",
+        })
+        assert map_trigger_mode(t) == EventType.CREATURE_ENTERS
+
+    def test_creature_dies(self):
+        """ChangesZone + Origin$ Battlefield + Destination$ Graveyard -> CREATURE_DIES"""
+        t = ParsedTrigger(params={
+            "Mode": "ChangesZone",
+            "Origin": "Battlefield",
+            "Destination": "Graveyard",
+        })
+        assert map_trigger_mode(t) == EventType.CREATURE_DIES
+
+    def test_permanent_leaves(self):
+        """ChangesZone + Origin$ Battlefield + Destination$ Any -> PERMANENT_LEAVES"""
+        t = ParsedTrigger(params={
+            "Mode": "ChangesZone",
+            "Origin": "Battlefield",
+            "Destination": "Any",
+        })
+        assert map_trigger_mode(t) == EventType.PERMANENT_LEAVES
+
+    def test_land_enters(self):
+        """ChangesZone + Destination$ Battlefield + ValidCard$ Land -> LAND_PLAYED"""
+        t = ParsedTrigger(params={
+            "Mode": "ChangesZone",
+            "Destination": "Battlefield",
+            "ValidCard": "Land",
+        })
+        assert map_trigger_mode(t) == EventType.LAND_PLAYED
+
+    def test_noncreature_cast(self):
+        """SpellCast + ValidCard$ nonCreature -> NONCREATURE_CAST"""
+        t = ParsedTrigger(params={
+            "Mode": "SpellCast",
+            "ValidCard": "Card.nonCreature",
+        })
+        assert map_trigger_mode(t) == EventType.NONCREATURE_CAST
+
+    def test_spell_cast_instant(self):
+        """SpellCast + ValidCard$ Instant -> NONCREATURE_CAST"""
+        t = ParsedTrigger(params={
+            "Mode": "SpellCast",
+            "ValidCard": "Instant",
+        })
+        assert map_trigger_mode(t) == EventType.NONCREATURE_CAST
+
+    def test_spell_cast_sorcery(self):
+        """SpellCast + ValidCard$ Sorcery -> NONCREATURE_CAST"""
+        t = ParsedTrigger(params={
+            "Mode": "SpellCast",
+            "ValidCard": "Sorcery",
+        })
+        assert map_trigger_mode(t) == EventType.NONCREATURE_CAST
+
+    def test_spell_cast_any(self):
+        """SpellCast with no type restriction -> CARD_CAST"""
+        t = ParsedTrigger(params={
+            "Mode": "SpellCast",
+        })
+        assert map_trigger_mode(t) == EventType.CARD_CAST
+
+    def test_damage_done(self):
+        """DamageDone -> DAMAGE_DEALT"""
+        t = ParsedTrigger(params={
+            "Mode": "DamageDone",
+        })
+        assert map_trigger_mode(t) == EventType.DAMAGE_DEALT
+
+    def test_attackers_declared(self):
+        """AttackersDeclared -> ATTACK_DECLARED"""
+        t = ParsedTrigger(params={
+            "Mode": "AttackersDeclared",
+        })
+        assert map_trigger_mode(t) == EventType.ATTACK_DECLARED
+
+    def test_life_gained(self):
+        """LifeGained -> LIFE_GAINED"""
+        t = ParsedTrigger(params={
+            "Mode": "LifeGained",
+        })
+        assert map_trigger_mode(t) == EventType.LIFE_GAINED
+
+    def test_life_lost(self):
+        """LifeLost -> LIFE_LOST"""
+        t = ParsedTrigger(params={
+            "Mode": "LifeLost",
+        })
+        assert map_trigger_mode(t) == EventType.LIFE_LOST
+
+    def test_phase_upkeep(self):
+        """Phase + Phase$ Upkeep -> PHASE_CHANGED"""
+        t = ParsedTrigger(params={
+            "Mode": "Phase",
+            "Phase": "Upkeep",
+        })
+        assert map_trigger_mode(t) == EventType.PHASE_CHANGED
+
+    def test_changes_zone_creature_default(self):
+        """ChangesZone + Destination$ Battlefield with Creature in ValidCard -> CREATURE_ENTERS"""
+        t = ParsedTrigger(params={
+            "Mode": "ChangesZone",
+            "Origin": "Any",
+            "Destination": "Battlefield",
+            "ValidCard": "Creature",
+        })
+        assert map_trigger_mode(t) == EventType.CREATURE_ENTERS
+
+    def test_changes_zone_enters_no_type(self):
+        """ChangesZone + Destination$ Battlefield without specific type -> CREATURE_ENTERS (default)"""
+        t = ParsedTrigger(params={
+            "Mode": "ChangesZone",
+            "Destination": "Battlefield",
+        })
+        assert map_trigger_mode(t) == EventType.CREATURE_ENTERS
