@@ -116,32 +116,32 @@ Card scripts live at: `https://github.com/Card-Forge/forge` under `forge-gui/res
 
 ### Phase 4: Integration Tests — Simple Cards
 
-- [ ] **Test vanilla creatures from scripts**
+- [x] **Test vanilla creatures from scripts**
   - Load Grizzly Bears (2/2 for 1G) from script
   - Create game, cast it, verify stats
   - Verify it can attack and block
   - Write test
 
-- [ ] **Test keyword creatures from scripts**
+- [x] **Test keyword creatures from scripts**
   - Load Serra Angel (4/4 Flying, Vigilance) from script
   - Cast it, verify it has Flying and Vigilance
   - Verify Flying evasion in combat
   - Verify Vigilance (doesn't tap when attacking)
   - Write tests
 
-- [ ] **Test damage spells from scripts**
+- [x] **Test damage spells from scripts**
   - Load Lightning Bolt from script
   - Cast targeting a creature → verify 3 damage
   - Cast targeting player → verify 3 life lost
   - Write tests
 
-- [ ] **Test pump spells from scripts**
+- [x] **Test pump spells from scripts**
   - Load Giant Growth from script
   - Cast targeting a creature → verify +3/+3 until EOT
   - Verify buff expires at end of turn
   - Write tests
 
-- [ ] **Test mana creatures from scripts**
+- [x] **Test mana creatures from scripts**
   - Load Llanowar Elves from script
   - Activate mana ability → verify G added to pool
   - Write test

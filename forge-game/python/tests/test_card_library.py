@@ -7,8 +7,61 @@ from pathlib import Path
 
 import pytest
 
+from forge2p.card import Card
 from forge2p.card_script.token_scripts import parse_token_script_name, create_token_from_script
+from forge2p.card_script.card_library import load_card_from_script, load_card_by_name
+from forge2p.game import Game
+from forge2p.phase import PhaseType
+from forge2p.player import Player
+from forge2p.rules import GameRules
+from forge2p.zone import ZoneType
 from tools.card_coverage import analyze_card_script, analyze_cardsfolder, generate_report
+
+CARDSFOLDER = Path(__file__).parent.parent / "cardsfolder"
+
+
+def _build_game() -> Game:
+    """Build a game with two players and empty libraries."""
+    players = []
+    for pid in [1, 2]:
+        p = Player(player_id=pid, name=f"P{pid}")
+        p.ensure_zones()
+        # Add some filler cards to library so draw doesn't fail
+        lib = p.zone(ZoneType.LIBRARY)
+        for i in range(20):
+            lib.add(Card(card_id=pid * 1000 + i, name=f"Filler {i}", owner_id=pid, mana_cost="2"))
+        players.append(p)
+    game = Game(players=players, rules=GameRules())
+    game.start()
+    return game
+
+
+def _advance_to_phase(game: Game, target: PhaseType) -> None:
+    for _ in range(30):
+        if game.phase_handler.current_phase == target:
+            break
+        game.advance_phase()
+
+
+def _add_lands(player: Player, color: str, count: int, start_id: int) -> list[Card]:
+    """Add basic lands to a player's battlefield (untapped)."""
+    land_names = {"W": "Plains", "U": "Island", "B": "Swamp", "R": "Mountain", "G": "Forest"}
+    land_name = land_names.get(color, "Wastes")
+    lands = []
+    bf = player.zone(ZoneType.BATTLEFIELD)
+    for i in range(count):
+        land = Card(
+            card_id=start_id + i,
+            name=land_name,
+            owner_id=player.player_id,
+            types=("Land",),
+            mana_production=color,
+            controller_id=player.player_id,
+            summoning_sick=False,
+        )
+        bf.add(land)
+        lands.append(land)
+    return lands
 
 
 class TestParseTokenScriptName:
@@ -333,3 +386,271 @@ class TestCardCoverageAnalysis:
         result = analyze_card_script(path)
         assert result.name == "Grizzly Bears"
         assert result.status == "SIMPLE"
+
+
+# ==============================================================
+# Phase 4: Integration Tests — Card Library Loading
+# ==============================================================
+
+
+class TestLoadCardFromScript:
+    """Test loading Card objects from downloaded Forge scripts."""
+
+    def test_load_serra_angel(self):
+        path = CARDSFOLDER / "s" / "serra_angel.txt"
+        if not path.exists():
+            pytest.skip("Serra Angel script not downloaded")
+        card = load_card_from_script(path, card_id=5000, owner_id=1)
+        assert card.name == "Serra Angel"
+        assert card.mana_cost == "3WW"
+        assert card.power == 4
+        assert card.toughness == 4
+        assert "Creature" in card.types
+        assert "Angel" in card.subtypes
+        assert card.has_keyword("FLYING")
+        assert card.has_keyword("VIGILANCE")
+
+    def test_load_lightning_bolt(self):
+        path = CARDSFOLDER / "l" / "lightning_bolt.txt"
+        if not path.exists():
+            pytest.skip("Lightning Bolt script not downloaded")
+        card = load_card_from_script(path, card_id=5001, owner_id=1)
+        assert card.name == "Lightning Bolt"
+        assert card.mana_cost == "R"
+        assert "Instant" in card.types
+        assert card.power is None
+        assert card.toughness is None
+
+    def test_load_llanowar_elves(self):
+        path = CARDSFOLDER / "l" / "llanowar_elves.txt"
+        if not path.exists():
+            pytest.skip("Llanowar Elves script not downloaded")
+        card = load_card_from_script(path, card_id=5002, owner_id=1)
+        assert card.name == "Llanowar Elves"
+        assert card.mana_cost == "G"
+        assert card.power == 1
+        assert card.toughness == 1
+        assert "Creature" in card.types
+        assert "Elf" in card.subtypes
+        assert card.mana_production == "G"
+
+    def test_load_giant_growth(self):
+        path = CARDSFOLDER / "g" / "giant_growth.txt"
+        if not path.exists():
+            pytest.skip("Giant Growth script not downloaded")
+        card = load_card_from_script(path, card_id=5003, owner_id=1)
+        assert card.name == "Giant Growth"
+        assert card.mana_cost == "G"
+        assert "Instant" in card.types
+
+    def test_load_vampire_nighthawk(self):
+        path = CARDSFOLDER / "v" / "vampire_nighthawk.txt"
+        if not path.exists():
+            pytest.skip("Vampire Nighthawk script not downloaded")
+        card = load_card_from_script(path, card_id=5004, owner_id=1)
+        assert card.name == "Vampire Nighthawk"
+        assert card.power == 2
+        assert card.toughness == 3
+        assert card.has_keyword("FLYING")
+        assert card.has_keyword("DEATHTOUCH")
+        assert card.has_keyword("LIFELINK")
+
+    def test_load_day_of_judgment(self):
+        path = CARDSFOLDER / "d" / "day_of_judgment.txt"
+        if not path.exists():
+            pytest.skip("Day of Judgment script not downloaded")
+        card = load_card_from_script(path, card_id=5005, owner_id=1)
+        assert card.name == "Day of Judgment"
+        assert card.mana_cost == "2WW"
+        assert "Sorcery" in card.types
+
+    def test_load_savannah_lions(self):
+        path = CARDSFOLDER / "s" / "savannah_lions.txt"
+        if not path.exists():
+            pytest.skip("Savannah Lions script not downloaded")
+        card = load_card_from_script(path, card_id=5006, owner_id=1)
+        assert card.name == "Savannah Lions"
+        assert card.power == 2
+        assert card.toughness == 1
+        assert "Creature" in card.types
+
+    def test_load_card_by_name(self):
+        if not (CARDSFOLDER / "l" / "lightning_bolt.txt").exists():
+            pytest.skip("Card scripts not downloaded")
+        card = load_card_by_name("Lightning Bolt", CARDSFOLDER, card_id=5010, owner_id=0)
+        assert card.name == "Lightning Bolt"
+        assert card.mana_cost == "R"
+
+
+class TestScriptCreatureGameplay:
+    """Integration tests: cast script-loaded creatures and verify gameplay."""
+
+    def test_cast_vanilla_creature(self):
+        """Load Savannah Lions from script, cast it, verify stats."""
+        path = CARDSFOLDER / "s" / "savannah_lions.txt"
+        if not path.exists():
+            pytest.skip("Savannah Lions script not downloaded")
+
+        game = _build_game()
+        _advance_to_phase(game, PhaseType.MAIN_PRECOMBAT)
+        player = game.active_player
+
+        lions = load_card_from_script(path, card_id=6000, owner_id=player.player_id)
+        player.zone(ZoneType.HAND).add(lions)
+        _add_lands(player, "W", 1, 6100)
+
+        game.action.cast_spell(lions, player)
+        game.action.resolve_top_of_stack()
+
+        bf = player.zone(ZoneType.BATTLEFIELD)
+        assert lions in bf.cards
+        assert lions.effective_power == 2
+        assert lions.effective_toughness == 1
+
+    def test_cast_keyword_creature(self):
+        """Load Serra Angel from script, cast it, verify keywords."""
+        path = CARDSFOLDER / "s" / "serra_angel.txt"
+        if not path.exists():
+            pytest.skip("Serra Angel script not downloaded")
+
+        game = _build_game()
+        _advance_to_phase(game, PhaseType.MAIN_PRECOMBAT)
+        player = game.active_player
+
+        angel = load_card_from_script(path, card_id=6001, owner_id=player.player_id)
+        player.zone(ZoneType.HAND).add(angel)
+        _add_lands(player, "W", 5, 6200)
+
+        game.action.cast_spell(angel, player)
+        game.action.resolve_top_of_stack()
+
+        bf = player.zone(ZoneType.BATTLEFIELD)
+        assert angel in bf.cards
+        assert angel.has_keyword("FLYING")
+        assert angel.has_keyword("VIGILANCE")
+        assert angel.effective_power == 4
+        assert angel.effective_toughness == 4
+
+    def test_creature_can_attack(self):
+        """Cast Savannah Lions, wait a turn, verify it can attack."""
+        path = CARDSFOLDER / "s" / "savannah_lions.txt"
+        if not path.exists():
+            pytest.skip("Savannah Lions script not downloaded")
+
+        game = _build_game()
+        _advance_to_phase(game, PhaseType.MAIN_PRECOMBAT)
+        player = game.active_player
+
+        lions = load_card_from_script(path, card_id=6010, owner_id=player.player_id)
+        lions.controller_id = player.player_id
+        bf = player.zone(ZoneType.BATTLEFIELD)
+        bf.add(lions)
+        lions.summoning_sick = False
+
+        assert lions.can_attack()
+
+    def test_vigilance_keyword_present(self):
+        """Serra Angel loaded from script has Vigilance keyword."""
+        path = CARDSFOLDER / "s" / "serra_angel.txt"
+        if not path.exists():
+            pytest.skip("Serra Angel script not downloaded")
+
+        angel = load_card_from_script(path, card_id=6020, owner_id=1)
+        angel.controller_id = 1
+        angel.summoning_sick = False
+
+        assert angel.can_attack()
+        assert angel.has_keyword("VIGILANCE")
+        assert angel.has_keyword("FLYING")
+
+
+class TestScriptSpellGameplay:
+    """Integration tests: cast script-loaded spells and verify effects."""
+
+    def test_lightning_bolt_creature(self):
+        """Load Lightning Bolt, cast targeting creature, verify 3 damage."""
+        bolt_path = CARDSFOLDER / "l" / "lightning_bolt.txt"
+        if not bolt_path.exists():
+            pytest.skip("Lightning Bolt script not downloaded")
+
+        game = _build_game()
+        _advance_to_phase(game, PhaseType.MAIN_PRECOMBAT)
+        player = game.active_player
+        opponent = game.opponents(player.player_id)[0]
+
+        # Place a creature on opponent's battlefield
+        creature = Card(
+            card_id=7000, name="Test Creature", owner_id=opponent.player_id,
+            mana_cost="1", types=("Creature",), power=3, toughness=4,
+            controller_id=opponent.player_id,
+        )
+        opponent.zone(ZoneType.BATTLEFIELD).add(creature)
+
+        bolt = load_card_from_script(bolt_path, card_id=7001, owner_id=player.player_id)
+        # Lightning Bolt needs target_types set from script
+        bolt.target_types = ("Player", "Creature")
+        player.zone(ZoneType.HAND).add(bolt)
+        player.add_mana("R", 1)
+
+        game.action.cast_spell(bolt, player, target=creature)
+        game.action.resolve_top_of_stack()
+
+        assert creature.damage_marked == 3
+
+    def test_lightning_bolt_player(self):
+        """Load Lightning Bolt, cast targeting player, verify 3 life lost."""
+        bolt_path = CARDSFOLDER / "l" / "lightning_bolt.txt"
+        if not bolt_path.exists():
+            pytest.skip("Lightning Bolt script not downloaded")
+
+        game = _build_game()
+        _advance_to_phase(game, PhaseType.MAIN_PRECOMBAT)
+        player = game.active_player
+        opponent = game.opponents(player.player_id)[0]
+
+        bolt = load_card_from_script(bolt_path, card_id=7010, owner_id=player.player_id)
+        bolt.target_types = ("Player", "Creature")
+        player.zone(ZoneType.HAND).add(bolt)
+        player.add_mana("R", 1)
+
+        initial_life = opponent.life
+        game.action.cast_spell(bolt, player, target=opponent)
+        game.action.resolve_top_of_stack()
+
+        assert opponent.life == initial_life - 3
+
+
+class TestScriptManaCreature:
+    """Integration tests: script-loaded mana creatures."""
+
+    def test_llanowar_elves_mana_production(self):
+        """Load Llanowar Elves from script, verify mana_production field."""
+        path = CARDSFOLDER / "l" / "llanowar_elves.txt"
+        if not path.exists():
+            pytest.skip("Llanowar Elves script not downloaded")
+
+        card = load_card_from_script(path, card_id=8000, owner_id=1)
+        assert card.mana_production == "G"
+        assert card.produces_mana()
+
+    def test_llanowar_elves_tap_for_mana(self):
+        """Load Llanowar Elves, put on battlefield, tap for mana."""
+        path = CARDSFOLDER / "l" / "llanowar_elves.txt"
+        if not path.exists():
+            pytest.skip("Llanowar Elves script not downloaded")
+
+        game = _build_game()
+        _advance_to_phase(game, PhaseType.MAIN_PRECOMBAT)
+        player = game.active_player
+
+        elves = load_card_from_script(path, card_id=8001, owner_id=player.player_id)
+        elves.controller_id = player.player_id
+        bf = player.zone(ZoneType.BATTLEFIELD)
+        bf.add(elves)
+        elves.summoning_sick = False
+
+        initial_green = player.mana_pool._pool.get("G", 0)
+        game.action.tap_for_mana(elves, player)
+
+        assert player.mana_pool._pool.get("G", 0) == initial_green + 1
+        assert elves.tapped
