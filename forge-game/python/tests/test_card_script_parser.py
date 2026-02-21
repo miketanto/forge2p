@@ -5,6 +5,7 @@ import tempfile
 
 import pytest
 
+from forge2p.card import Card
 from forge2p.card_script.card_database import CardDatabase
 from forge2p.card_script.parser import (
     CardScript,
@@ -1040,3 +1041,87 @@ class TestCardScriptField:
         card = db.create_card("Test", card_id=1, owner_id=0)
         assert card.card_script is script
         assert card.card_script.name == "Test"
+
+
+# ── Phase 8: Game Integration ───────────────────────────────────────────────
+
+
+class TestGameIntegration:
+    """Test CardDatabase integration with Game class."""
+
+    def _make_game(self, card_database=None):
+        from forge2p.player import Player
+        from forge2p.game import Game
+        p1 = Player(player_id=0, name="P1")
+        p2 = Player(player_id=1, name="P2")
+        return Game(players=[p1, p2], card_database=card_database)
+
+    def test_create_card_from_db(self):
+        db = CardDatabase()
+        script = CardScript(
+            name="Serra Angel",
+            mana_cost="3 W W",
+            types=("Creature",),
+            subtypes=("Angel",),
+            pt=(4, 4),
+            keywords=frozenset({"Flying", "Vigilance"}),
+        )
+        db.load_script(script)
+        game = self._make_game(card_database=db)
+        card = game.create_card_from_db("Serra Angel", owner_id=0)
+        assert card.name == "Serra Angel"
+        assert card.power == 4
+        assert card.toughness == 4
+        assert card.has_keyword("FLYING")
+        assert card.has_keyword("VIGILANCE")
+        assert card.card_script is script
+
+    def test_create_card_from_db_no_database(self):
+        game = self._make_game()
+        with pytest.raises(RuntimeError, match="No CardDatabase"):
+            game.create_card_from_db("Serra Angel", owner_id=0)
+
+    def test_create_card_from_db_card_not_found(self):
+        db = CardDatabase()
+        game = self._make_game(card_database=db)
+        with pytest.raises(KeyError, match="Nonexistent"):
+            game.create_card_from_db("Nonexistent", owner_id=0)
+
+    def test_game_without_database_still_works(self):
+        """Backward compatibility: Game works fine without CardDatabase."""
+        game = self._make_game()
+        assert game.card_database is None
+        # Manual card creation still works
+        card = Card(card_id=1, name="Test Bear", owner_id=0,
+                    types=("Creature",), subtypes=("Bear",),
+                    power=2, toughness=2)
+        assert card.name == "Test Bear"
+
+    def test_mix_manual_and_script_cards(self):
+        """Both manual and script-created cards coexist in the same game."""
+        db = CardDatabase()
+        db.load_script(CardScript(
+            name="Bolt", mana_cost="R", types=("Instant",),
+        ))
+        game = self._make_game(card_database=db)
+
+        # Create a script-based card
+        script_card = game.create_card_from_db("Bolt", owner_id=0)
+        # Create a manual card
+        manual_card = Card(card_id=99, name="Manual Bear", owner_id=0,
+                           types=("Creature",), power=2, toughness=2)
+
+        assert script_card.card_script is not None
+        assert manual_card.card_script is None
+        assert script_card.name == "Bolt"
+        assert manual_card.name == "Manual Bear"
+
+    def test_card_ids_increment(self):
+        """create_card_from_db generates unique card IDs."""
+        db = CardDatabase()
+        db.load_script(CardScript(name="A", mana_cost="1", types=("Instant",)))
+        db.load_script(CardScript(name="B", mana_cost="2", types=("Sorcery",)))
+        game = self._make_game(card_database=db)
+        card_a = game.create_card_from_db("A", owner_id=0)
+        card_b = game.create_card_from_db("B", owner_id=0)
+        assert card_a.card_id != card_b.card_id
