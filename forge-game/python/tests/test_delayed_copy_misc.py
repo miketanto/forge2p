@@ -1017,3 +1017,70 @@ class TestKeywordCoverage:
         card = Card(card_id=701, name="Progenitus", owner_id=0, types=("Creature",))
         card.keywords.add("PROTECTION")
         assert card.has_keyword("PROTECTION")
+
+
+# ---------------------------------------------------------------------------
+# Phase 7: Missing Statics + Trigger Modes
+# ---------------------------------------------------------------------------
+
+
+class TestNewTriggerModes:
+    """Test new trigger modes map to EventTypes."""
+
+    def test_untaps_mode(self):
+        from forge2p.card_script.trigger_parser import map_trigger_mode, ParsedTrigger
+        pt = ParsedTrigger(params={"Mode": "Untaps"})
+        event_type = map_trigger_mode(pt)
+        # Untaps should map to PHASE_CHANGED (untap step) or a relevant event
+        assert event_type is not None
+
+    def test_always_mode(self):
+        from forge2p.card_script.trigger_parser import map_trigger_mode, ParsedTrigger
+        pt = ParsedTrigger(params={"Mode": "Always"})
+        event_type = map_trigger_mode(pt)
+        assert event_type is not None
+
+    def test_damage_dealt_once_mode(self):
+        from forge2p.card_script.trigger_parser import map_trigger_mode, ParsedTrigger
+        pt = ParsedTrigger(params={"Mode": "DamageDealtOnce"})
+        event_type = map_trigger_mode(pt)
+        assert event_type is not None
+
+
+class TestNewStaticModes:
+    """Test new static modes are handled by static parser."""
+
+    def test_cant_gain_life_in_coverage(self):
+        from tools.card_coverage import SUPPORTED_STATIC_MODES
+        assert "CantGainLife" in SUPPORTED_STATIC_MODES
+
+    def test_cast_with_flash_in_coverage(self):
+        from tools.card_coverage import SUPPORTED_STATIC_MODES
+        assert "CastWithFlash" in SUPPORTED_STATIC_MODES
+
+    def test_cant_be_activated_in_coverage(self):
+        from tools.card_coverage import SUPPORTED_STATIC_MODES
+        assert "CantBeActivated" in SUPPORTED_STATIC_MODES
+
+    def test_mana_convert_in_coverage(self):
+        from tools.card_coverage import SUPPORTED_STATIC_MODES
+        assert "ManaConvert" in SUPPORTED_STATIC_MODES
+
+    def test_alternative_cost_in_coverage(self):
+        from tools.card_coverage import SUPPORTED_STATIC_MODES
+        assert "AlternativeCost" in SUPPORTED_STATIC_MODES
+
+    def test_new_trigger_modes_in_coverage(self):
+        from tools.card_coverage import SUPPORTED_TRIGGER_MODES
+        assert "Untaps" in SUPPORTED_TRIGGER_MODES
+        assert "Always" in SUPPORTED_TRIGGER_MODES
+        assert "DamageDealtOnce" in SUPPORTED_TRIGGER_MODES
+
+
+class TestMayEffectFromOpeningHand:
+    """Test MayEffectFromOpeningHand (leyline) keyword recognition."""
+
+    def test_keyword_in_supported_set(self):
+        from tools.card_coverage import SUPPORTED_KEYWORDS
+        kw_bases = {k.split(":")[0] for k in SUPPORTED_KEYWORDS}
+        assert "MayEffectFromOpeningHand" in kw_bases
