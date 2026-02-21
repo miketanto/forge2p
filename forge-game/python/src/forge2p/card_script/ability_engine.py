@@ -82,6 +82,9 @@ class AbilityEngine:
         svars: Optional[Dict[str, str]] = None,
     ) -> None:
         """Execute an ability and follow SubAbility$ chains using SVars."""
+        # Inject svars into params so Charm handler can access them
+        if svars and params.get("api_type") == "Charm":
+            params["_svars"] = svars  # type: ignore[assignment]
         self.execute(params, game, controller, card, target)
 
         # Follow SubAbility$ chain
@@ -89,6 +92,49 @@ class AbilityEngine:
         if sub_key and svars and sub_key in svars:
             sub_params = _parse_svar_string(svars[sub_key])
             self.execute_with_svars(sub_params, game, controller, card, target, svars)
+
+    def execute_charm(
+        self,
+        params: Dict[str, str],
+        game: Any,
+        controller: Any,
+        card: Any,
+        target: Any = None,
+        svars: Optional[Dict[str, str]] = None,
+        chosen_mode: Optional[int] = None,
+    ) -> None:
+        """Execute a Charm ability, picking the chosen mode's SVar.
+
+        Parameters
+        ----------
+        params : dict
+            Parsed ability params including CharmNum$, CharmChoice1$, etc.
+        svars : dict
+            SVar name → ability string mapping for the card.
+        chosen_mode : int or None
+            1-indexed mode to pick. If None, auto-picks mode 1.
+        """
+        charm_num = int(params.get("CharmNum$", "1"))
+        # Collect available mode SVar names
+        modes: list[str] = []
+        for i in range(1, 10):
+            key = f"CharmChoice{i}$"
+            if key in params:
+                modes.append(params[key])
+            else:
+                break
+
+        if not modes or not svars:
+            return
+
+        # Pick mode(s)
+        mode_idx = (chosen_mode or 1) - 1  # convert to 0-indexed
+        mode_idx = max(0, min(mode_idx, len(modes) - 1))
+
+        svar_name = modes[mode_idx]
+        svar_value = svars.get(svar_name, "")
+        if svar_value:
+            self.resolve_svar(svar_value, game, controller, card, target)
 
     def resolve_svar(
         self,
@@ -393,6 +439,63 @@ def _handle_token(ctx: AbilityContext) -> None:
     )
 
 
+def _handle_charm(ctx: AbilityContext) -> None:
+    """Handle Charm: modal spell that auto-picks mode 1.
+
+    For full RL interaction (mode selection via action slots), use
+    ``engine.execute_charm()`` directly.  When called through the
+    standard ``execute()`` path (e.g. via ``execute_with_svars``),
+    this auto-picks mode 1.
+    """
+    # When called through the standard execute() path we need SVars.
+    # The execute_with_svars caller passes them on the context params
+    # under the special key ``_svars``.  If not present we pull them
+    # from the card's script.
+    svars: Dict[str, str] = ctx.params.get("_svars") or {}  # type: ignore[assignment]
+
+    if not svars and ctx.card and hasattr(ctx.card, "script") and ctx.card.script:
+        svars = getattr(ctx.card.script, "svars", {}) or {}
+
+    charm_num = int(ctx.params.get("CharmNum$", "1"))
+    modes: list[str] = []
+    for i in range(1, 10):
+        key = f"CharmChoice{i}$"
+        if key in ctx.params:
+            modes.append(ctx.params[key])
+        else:
+            break
+
+    if not modes or not svars:
+        return
+
+    # Auto-pick mode 1
+    svar_name = modes[0]
+    svar_value = svars.get(svar_name, "")
+    if svar_value:
+        from .ability_engine import _parse_svar_string
+        sub_params = _parse_svar_string(svar_value)
+        # Build a new context for the sub-ability and dispatch
+        from .ability_engine import AbilityContext as _AC
+        sub_ctx = _AC(
+            game=ctx.game,
+            controller=ctx.controller,
+            card=ctx.card,
+            target=ctx.target,
+            params=sub_params,
+        )
+        # Resolve using the engine — we need to get the engine instance.
+        # Since handlers don't have a reference back to the engine,
+        # we use the module-level resolve helper.
+        _resolve_sub_params(sub_params, ctx)
+
+
+def _resolve_sub_params(sub_params: Dict[str, str], parent_ctx: AbilityContext) -> None:
+    """Execute parsed sub-ability params using a fresh default engine."""
+    engine = build_default_engine()
+    engine.execute(sub_params, parent_ctx.game, parent_ctx.controller,
+                   parent_ctx.card, parent_ctx.target)
+
+
 def _collect_valid_cards(ctx: AbilityContext, valid_cards: str) -> list:
     """Collect cards matching a ValidCards$ filter string."""
     from ..zone import ZoneType
@@ -476,6 +579,7 @@ def build_default_engine() -> AbilityEngine:
     engine.register_handler(ApiType.Mana, _handle_mana)
     engine.register_handler(ApiType.PutCounter, _handle_put_counter)
     engine.register_handler(ApiType.Token, _handle_token)
+    engine.register_handler(ApiType.Charm, _handle_charm)
     return engine
 
 

@@ -48,3 +48,6 @@ class ApiType(Enum):
 
     # Token creation
     Token = "Token"
+
+    # Modal spells
+    Charm = "Charm"
