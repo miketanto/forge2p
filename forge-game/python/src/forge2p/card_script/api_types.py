@@ -51,3 +51,4 @@ class ApiType(Enum):
 
     # Library search
     Dig = "Dig"
+    Surveil = "Surveil"

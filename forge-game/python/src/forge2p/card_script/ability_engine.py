@@ -37,6 +37,15 @@ class PendingDig:
     controller: Any = None    # Player who controls the dig
 
 
+@dataclass
+class PendingSurveil:
+    """State for an in-progress Surveil selection (used by RL env)."""
+
+    revealed: List[Any]       # All revealed cards (removed from library)
+    to_graveyard: List[Any] = field(default_factory=list)  # Cards selected for graveyard
+    controller: Any = None
+
+
 HandlerFn = Callable[[AbilityContext], None]
 
 
@@ -510,6 +519,62 @@ def _dig_zone_type(zone_str: str):
     return mapping.get(zone_str.lower())
 
 
+def _handle_surveil(ctx: AbilityContext) -> None:
+    """Handle Surveil: look at top N, choose which to mill, rest stay on top.
+
+    Params:
+        SurveilNum$: number of cards to look at
+    """
+    from ..zone import ZoneType
+
+    surveil_num = int(ctx.params.get("SurveilNum$", "1"))
+    library = ctx.controller.zone(ZoneType.LIBRARY)
+
+    # Remove top SurveilNum$ cards from library
+    actual = min(surveil_num, len(library))
+    revealed: list = []
+    for _ in range(actual):
+        card = library.cards[-1]
+        library.remove(card)
+        revealed.append(card)
+
+    if not revealed:
+        return
+
+    # Check for interactive mode
+    surveil_callback = getattr(ctx.game, "_surveil_callback", None)
+    if surveil_callback is not None:
+        pending = PendingSurveil(
+            revealed=revealed,
+            controller=ctx.controller,
+        )
+        surveil_callback(pending)
+        return
+
+    # Non-interactive: keep all on top (conservative default)
+    _finalize_surveil(ctx.controller, revealed, to_graveyard=[])
+
+
+def _finalize_surveil(
+    controller: Any,
+    revealed: list,
+    to_graveyard: list,
+) -> None:
+    """Move selected cards to graveyard, put rest back on top of library."""
+    from ..zone import ZoneType
+
+    library = controller.zone(ZoneType.LIBRARY)
+    graveyard = controller.zone(ZoneType.GRAVEYARD)
+
+    for card in to_graveyard:
+        graveyard.add(card)
+
+    # Put remaining cards back on top of library (in original order)
+    remaining = [c for c in revealed if c not in to_graveyard]
+    for card in reversed(remaining):
+        library.add(card)  # appends to end = top of library
+
+
 def _collect_valid_cards(ctx: AbilityContext, valid_cards: str) -> list:
     """Collect cards matching a ValidCards$ filter string."""
     from ..zone import ZoneType
@@ -594,6 +659,7 @@ def build_default_engine() -> AbilityEngine:
     engine.register_handler(ApiType.PutCounter, _handle_put_counter)
     engine.register_handler(ApiType.Token, _handle_token)
     engine.register_handler(ApiType.Dig, _handle_dig)
+    engine.register_handler(ApiType.Surveil, _handle_surveil)
     return engine
 
 

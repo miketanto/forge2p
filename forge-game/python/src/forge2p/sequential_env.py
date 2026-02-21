@@ -30,6 +30,7 @@ class InteractionState(Enum):
     ORDER_BLOCKERS = auto()
     PAY_MANA = auto()
     SELECT_DIG_CARD = auto()
+    SELECT_SURVEIL_CARD = auto()
 
 
 class SequentialForge2PEnv(gym.Env):
@@ -89,10 +90,12 @@ class SequentialForge2PEnv(gym.Env):
         
         self._valid_mask = np.zeros(self.TOTAL_ACTIONS, dtype=bool)
 
-        # Dig card selection state
+        # Dig/Surveil card selection state
         self._pending_dig: Optional[object] = None  # PendingDig from ability_engine
-        # Set up interactive dig callback on game
+        self._pending_surveil: Optional[object] = None  # PendingSurveil from ability_engine
+        # Set up interactive dig/surveil callbacks on game
         game._dig_callback = self._on_dig_callback
+        game._surveil_callback = self._on_surveil_callback
 
         # Phase tracking
         self._last_phase = None
@@ -140,6 +143,8 @@ class SequentialForge2PEnv(gym.Env):
             self._handle_pay_mana_step(action)
         elif self._interaction_state == InteractionState.SELECT_DIG_CARD:
             self._handle_dig_step(action)
+        elif self._interaction_state == InteractionState.SELECT_SURVEIL_CARD:
+            self._handle_surveil_step(action)
 
         # Check Game Over
         if self.game.winner is not None:
@@ -440,6 +445,53 @@ class SequentialForge2PEnv(gym.Env):
                         self._pending_dig = None
                         self._reset_interaction_state()
 
+    def _on_surveil_callback(self, pending_surveil: object) -> None:
+        """Called by the Surveil handler when interactive mode is active."""
+        self._pending_surveil = pending_surveil
+        self._interaction_state = InteractionState.SELECT_SURVEIL_CARD
+
+    def _handle_surveil_step(self, action: int) -> None:
+        """Handle card selection during Surveil.
+
+        Select a card = send to graveyard. Confirm = done (rest stay on top).
+        """
+        from .card_script.ability_engine import _finalize_surveil
+
+        if self._pending_surveil is None:
+            self._reset_interaction_state()
+            return
+
+        pending = self._pending_surveil
+
+        # Confirm = done picking cards to mill
+        if action == self.OFFSET_CONFIRM:
+            _finalize_surveil(
+                pending.controller,
+                pending.revealed,
+                pending.to_graveyard,
+            )
+            self._pending_surveil = None
+            self._reset_interaction_state()
+            return
+
+        # Hand slot selected — mark that card for graveyard
+        if self.OFFSET_HAND <= action < self.OFFSET_HAND + self.HAND_SIZE:
+            slot_idx = action - self.OFFSET_HAND
+            if slot_idx < len(pending.revealed):
+                card = pending.revealed[slot_idx]
+                if card not in pending.to_graveyard:
+                    pending.to_graveyard.append(card)
+
+                    # If all cards have been selected for graveyard, auto-finalize
+                    if len(pending.to_graveyard) >= len(pending.revealed):
+                        _finalize_surveil(
+                            pending.controller,
+                            pending.revealed,
+                            pending.to_graveyard,
+                        )
+                        self._pending_surveil = None
+                        self._reset_interaction_state()
+
     def _check_manual_mana(self, source: Union[Card, Tuple[Card, str]], target: Optional[object] = None) -> bool:
         if not self.manual_mana_tapping:
             return False
@@ -541,6 +593,8 @@ class SequentialForge2PEnv(gym.Env):
             self._mask_pay_mana_targets()
         elif self._interaction_state == InteractionState.SELECT_DIG_CARD:
             self._mask_dig_targets()
+        elif self._interaction_state == InteractionState.SELECT_SURVEIL_CARD:
+            self._mask_surveil_targets()
 
     def _mask_pay_mana_targets(self):
         # Mask all untapped mana sources on my board
@@ -568,6 +622,22 @@ class SequentialForge2PEnv(gym.Env):
         remaining_valid = [c for c in pending.valid_picks if c not in pending.picked]
         if pending.picked or not remaining_valid:
             self._valid_mask[self.OFFSET_CONFIRM] = True
+
+    def _mask_surveil_targets(self):
+        """Mask for SELECT_SURVEIL_CARD: all revealed cards + confirm."""
+        if self._pending_surveil is None:
+            return
+
+        pending = self._pending_surveil
+        for i, card in enumerate(pending.revealed):
+            if i >= self.HAND_SIZE:
+                break
+            # Cards not yet selected for graveyard are selectable
+            if card not in pending.to_graveyard:
+                self._valid_mask[self.OFFSET_HAND + i] = True
+
+        # Confirm is always available (player can keep all on top)
+        self._valid_mask[self.OFFSET_CONFIRM] = True
 
     def _mask_ordering_targets(self):
         # We are ordering blockers for a specific attacker (self._pending_source)

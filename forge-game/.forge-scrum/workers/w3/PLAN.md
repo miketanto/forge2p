@@ -119,10 +119,10 @@ Currently in the ability engine: 17 handlers. You'll add Dig, DigUntil, Surveil,
 
 ### Phase 4: Surveil ApiType
 
-- [ ] **Add `Surveil` to ApiType enum**
+- [x] **Add `Surveil` to ApiType enum**
   - New enum value: `Surveil = "Surveil"`
 
-- [ ] **Implement `_handle_surveil()` handler**
+- [x] **Implement `_handle_surveil()` handler**
   - Read `SurveilNum$` for how many cards to look at
   - Implementation:
     1. Reveal top `SurveilNum$` cards from library

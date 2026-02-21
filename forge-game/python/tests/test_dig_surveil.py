@@ -7,7 +7,8 @@ import numpy as np
 
 from forge2p.card import Card
 from forge2p.card_script.ability_engine import (
-    AbilityContext, PendingDig, build_default_engine, _finalize_dig,
+    AbilityContext, PendingDig, PendingSurveil,
+    build_default_engine, _finalize_dig, _finalize_surveil,
 )
 from forge2p.card_script.api_types import ApiType
 from forge2p.player import Player
@@ -475,3 +476,127 @@ class TestDigInteractive:
         # Dig state should be cleared
         assert env._pending_dig is None
         assert env._interaction_state == InteractionState.NEUTRAL
+
+
+# ---------------------------------------------------------------------------
+# Phase 4: Surveil handler tests
+# ---------------------------------------------------------------------------
+
+
+class TestSurveilBasic:
+    """Surveil: look at top N, choose which to mill, rest stay on top."""
+
+    def test_surveil_2_auto_keeps_all(self):
+        """Surveil 2 in non-interactive mode: auto-keep all on top."""
+        p1 = _make_player(1)
+        p2 = _make_player(2)
+        library = p1.zone(ZoneType.LIBRARY)
+
+        card_a = _make_creature(301, "Bear A", 1)
+        card_b = _make_land(302, "Plains B", 1)
+        library.add(card_a)  # bottom
+        library.add(card_b)  # top
+
+        game = _make_game(p1, p2)
+        engine = build_default_engine()
+        source = Card(card_id=999, name="Surveiler", owner_id=1)
+
+        engine.execute(
+            params={"api_type": "Surveil", "SurveilNum$": "2"},
+            game=game, controller=p1, card=source,
+        )
+
+        # Both cards should still be in library (auto-keep)
+        assert len(library) == 2
+        assert len(p1.zone(ZoneType.GRAVEYARD)) == 0
+
+    def test_surveil_more_than_library(self):
+        """Surveil more than library size — only reveals what's available."""
+        p1 = _make_player(1)
+        p2 = _make_player(2)
+        library = p1.zone(ZoneType.LIBRARY)
+
+        card = _make_creature(310, "Lone Bear", 1)
+        library.add(card)
+
+        game = _make_game(p1, p2)
+        engine = build_default_engine()
+        source = Card(card_id=999, name="Big Surveil", owner_id=1)
+
+        engine.execute(
+            params={"api_type": "Surveil", "SurveilNum$": "5"},
+            game=game, controller=p1, card=source,
+        )
+
+        assert len(library) == 1  # card stays on top
+        assert card in library.cards
+
+    def test_surveil_empty_library(self):
+        """Surveil with empty library — no crash."""
+        p1 = _make_player(1)
+        p2 = _make_player(2)
+
+        game = _make_game(p1, p2)
+        engine = build_default_engine()
+        source = Card(card_id=999, name="Empty Surveil", owner_id=1)
+
+        engine.execute(
+            params={"api_type": "Surveil", "SurveilNum$": "2"},
+            game=game, controller=p1, card=source,
+        )
+        assert len(p1.zone(ZoneType.LIBRARY)) == 0
+
+
+class TestSurveilInteractive:
+    """Surveil with interactive selection (RL env)."""
+
+    def test_surveil_callback_stores_pending(self):
+        """When _surveil_callback is set, handler stores PendingSurveil."""
+        p1 = _make_player(1)
+        p2 = _make_player(2)
+        library = p1.zone(ZoneType.LIBRARY)
+
+        card_a = _make_creature(320, "Bear", 1)
+        card_b = _make_land(321, "Plains", 1)
+        library.add(card_a)
+        library.add(card_b)  # top
+
+        game = _make_game(p1, p2)
+        stored = []
+        game._surveil_callback = lambda pending: stored.append(pending)
+
+        engine = build_default_engine()
+        source = Card(card_id=999, name="Surveiler", owner_id=1)
+
+        engine.execute(
+            params={"api_type": "Surveil", "SurveilNum$": "2"},
+            game=game, controller=p1, card=source,
+        )
+
+        assert len(stored) == 1
+        pending = stored[0]
+        assert isinstance(pending, PendingSurveil)
+        assert len(pending.revealed) == 2
+        assert pending.to_graveyard == []
+
+    def test_finalize_surveil_mills_selected(self):
+        """_finalize_surveil puts selected cards in graveyard, rest on top."""
+        p1 = _make_player(1)
+        library = p1.zone(ZoneType.LIBRARY)
+
+        card_a = _make_creature(330, "Bear", 1)
+        card_b = _make_land(331, "Plains", 1)
+        card_c = _make_instant(332, "Bolt", 1)
+
+        # Simulate: 3 cards revealed, player mills card_a and card_c
+        revealed = [card_c, card_b, card_a]  # order from top
+        to_graveyard = [card_a, card_c]
+
+        _finalize_surveil(p1, revealed, to_graveyard)
+
+        graveyard = p1.zone(ZoneType.GRAVEYARD)
+        assert card_a in graveyard.cards
+        assert card_c in graveyard.cards
+        # card_b stays on top of library
+        assert card_b in library.cards
+        assert len(library) == 1
