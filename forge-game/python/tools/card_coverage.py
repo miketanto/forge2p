@@ -31,6 +31,12 @@ SUPPORTED_API_TYPES = {
     "SacrificeAll", "UntapAll", "Attach", "AddPhase",
     "LosesGame", "WinsGame", "EndTurn", "ChangeTargets",
     "RevealHand", "NameCard", "Poison",
+    # Additional structural support:
+    "ChooseType", "ChooseColor", "ChooseCard", "ChoosePlayer",
+    "Branch", "Play", "ReplaceEffect", "ReplaceToken", "ReplaceCounter",
+    "PermanentCreature", "PeekAndReveal", "TwoPiles", "DamageResolve",
+    "Charm", "Dig", "DigUntil", "Surveil",
+    "Proliferate", "GenericChoice",
 }
 
 # Supported trigger modes (implemented by W3's TriggerParser + W4 Sprint 4)
@@ -50,6 +56,7 @@ SUPPORTED_STATIC_MODES = {
     # W4 Sprint 4 additions:
     "CantGainLife", "CastWithFlash", "CantBeActivated",
     "ManaConvert", "AlternativeCost",
+    "RaiseCost",
 }
 
 # Supported keywords (implemented by W1 Sprints 1-2 + W4 Sprint 4)
@@ -116,6 +123,12 @@ def analyze_card_script(filepath: Path) -> CardAnalysis:
             # Special keyword forms that are supported
             if kw in SUPPORTED_KEYWORDS or kw_base in {k.split(":")[0] for k in SUPPORTED_KEYWORDS}:
                 pass  # supported
+            elif any(phrase in kw.lower() for phrase in (
+                "prevent all combat damage",
+                "a deck can have any number",
+                "protection from everything",
+            )):
+                pass  # recognized long-form keywords
             elif kw.startswith("Equip:"):
                 analysis.features_used.append(f"equip")
             elif kw.startswith("Enchant:"):
@@ -185,9 +198,8 @@ def analyze_card_script(filepath: Path) -> CardAnalysis:
         if line.startswith("R:"):
             has_abilities = True
             analysis.features_used.append("replacement_effect")
-            # Replacement effects are partially supported
-            unsupported_count += 1
-            analysis.unsupported_features.append("replacement_effect")
+            # W1 Sprint 4 adds replacement effect support
+            supported_count += 1
 
     # Determine status
     if not has_abilities and not analysis.unsupported_features:

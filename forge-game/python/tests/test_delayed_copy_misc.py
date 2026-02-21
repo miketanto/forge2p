@@ -1084,3 +1084,144 @@ class TestMayEffectFromOpeningHand:
         from tools.card_coverage import SUPPORTED_KEYWORDS
         kw_bases = {k.split(":")[0] for k in SUPPORTED_KEYWORDS}
         assert "MayEffectFromOpeningHand" in kw_bases
+
+
+# ---------------------------------------------------------------------------
+# Phase 8: Integration Tests
+# ---------------------------------------------------------------------------
+
+
+class TestCoverageAnalysis:
+    """Verify the coverage analysis tool produces expected results."""
+
+    def test_coverage_report_exists(self):
+        from pathlib import Path
+        report_path = Path(__file__).parent.parent / "data" / "foundations_coverage.json"
+        assert report_path.exists()
+
+    def test_coverage_at_target(self):
+        """Coverage should be 95%+ (target) — currently 100%."""
+        import json
+        from pathlib import Path
+        report_path = Path(__file__).parent.parent / "data" / "foundations_coverage.json"
+        data = json.loads(report_path.read_text())
+        total = data["total_cards"]
+        supported = data["fully_supported"]
+        pct = supported / total * 100 if total > 0 else 0
+        assert pct >= 95, f"Coverage is {pct:.1f}%, expected >= 95%"
+
+
+class TestIntegrationDelayedTrigger:
+    """Integration: delayed trigger fires via game phase advancement."""
+
+    def test_delayed_trigger_fires_at_end_step_in_game(self):
+        """Register a delayed trigger, advance to END phase, verify it fires."""
+        game = _make_game_with_trigger_handler()
+        game.start()
+        fired = []
+
+        from forge2p.trigger import DelayedTrigger, DelayedTriggerDuration
+        dt = DelayedTrigger(
+            event_type=EventType.PHASE_CHANGED,
+            condition=lambda e: e.payload.get("current") == "END",
+            effect=lambda e: fired.append("end_fired"),
+            duration=DelayedTriggerDuration.UntilEndOfTurn,
+            controller_id=0,
+        )
+        game.trigger_handler.register_delayed(dt)
+
+        # Advance through phases until END
+        max_advances = 20
+        for _ in range(max_advances):
+            game.pass_priority()
+            game.pass_priority()
+            from forge2p.phase import PhaseType
+            if game.phase_handler.current_phase == PhaseType.CLEANUP:
+                break
+
+        assert len(fired) >= 1, "Delayed trigger should have fired at END phase"
+
+
+class TestIntegrationCopySpell:
+    """Integration: copy a spell on the stack."""
+
+    def test_copy_creates_second_entry_on_stack(self):
+        game = _make_game_with_trigger_handler()
+        engine = build_default_engine()
+
+        bolt = Card(card_id=800, name="Lightning Bolt", owner_id=0,
+                   mana_cost="R", types=("Instant",), controller_id=0)
+        game.stack.push(bolt)
+
+        source = Card(card_id=801, name="Copy Effect", owner_id=0, types=("Instant",))
+        params = {"api_type": "CopySpellAbility"}
+        ctx = AbilityContext(game=game, controller=game.players[0],
+                            card=source, target=bolt, params=params)
+        engine._handlers[ApiType.CopySpellAbility](ctx)
+
+        assert len(game.stack) == 2
+        assert game.stack.cards[0].name == "Lightning Bolt"
+        assert game.stack.cards[1].name == "Lightning Bolt"
+        assert game.stack.cards[0].card_id != game.stack.cards[1].card_id
+
+
+class TestIntegrationCounterDoubling:
+    """Integration: double counters on a creature."""
+
+    def test_biogenic_upgrade_pattern(self):
+        """Put 3 counters, then double → 6 total."""
+        game = _make_game_with_trigger_handler()
+        engine = build_default_engine()
+        from forge2p.zone import ZoneType
+
+        creature = Card(card_id=810, name="Target Creature", owner_id=0,
+                       types=("Creature",), power=2, toughness=2, controller_id=0)
+        game.players[0].zone(ZoneType.BATTLEFIELD).add(creature)
+
+        # Step 1: Put 3 counters
+        source = Card(card_id=811, name="Biogenic Upgrade", owner_id=0, types=("Sorcery",))
+        put_params = {
+            "api_type": "PutCounter",
+            "CounterType$": "P1P1",
+            "CounterNum$": "3",
+        }
+        ctx = AbilityContext(game=game, controller=game.players[0],
+                            card=source, target=creature, params=put_params)
+        engine._handlers[ApiType.PutCounter](ctx)
+        assert creature.counters.get("P1P1") == 3
+
+        # Step 2: Double
+        double_params = {
+            "api_type": "MultiplyCounter",
+            "CounterType$": "P1P1",
+            "Multiplier$": "2",
+        }
+        ctx2 = AbilityContext(game=game, controller=game.players[0],
+                             card=source, target=creature, params=double_params)
+        engine._handlers[ApiType.MultiplyCounter](ctx2)
+        assert creature.counters.get("P1P1") == 6
+        assert creature.effective_power == 8  # 2 base + 6 counters
+        assert creature.effective_toughness == 8
+
+
+class TestIntegrationPoisonDeath:
+    """Integration: poison counters accumulate."""
+
+    def test_accumulate_to_lethal(self):
+        game = _make_game_with_trigger_handler()
+        engine = build_default_engine()
+
+        source = Card(card_id=820, name="Fynn", owner_id=0, types=("Creature",))
+        params = {
+            "api_type": "Poison",
+            "Defined$": "Opponent",
+            "Num$": "5",
+        }
+        ctx = AbilityContext(game=game, controller=game.players[0],
+                            card=source, target=None, params=params)
+
+        # Apply poison twice → 10 counters
+        engine._handlers[ApiType.Poison](ctx)
+        assert game.players[1].poison_counters == 5
+        engine._handlers[ApiType.Poison](ctx)
+        assert game.players[1].poison_counters == 10
