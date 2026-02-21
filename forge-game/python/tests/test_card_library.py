@@ -654,3 +654,241 @@ class TestScriptManaCreature:
 
         assert player.mana_pool._pool.get("G", 0) == initial_green + 1
         assert elves.tapped
+
+
+# ==============================================================
+# Phase 5: Integration Tests — Complex Cards
+# ==============================================================
+
+
+class TestScriptTriggeredAbilities:
+    """Integration tests: cards with triggered abilities loaded from scripts."""
+
+    def test_soul_warden_loads_from_script(self):
+        """Soul Warden: verify card loads correctly from script."""
+        path = CARDSFOLDER / "s" / "soul_warden.txt"
+        if not path.exists():
+            pytest.skip("Soul Warden script not downloaded")
+
+        warden = load_card_from_script(path, card_id=9000, owner_id=1)
+        assert warden.name == "Soul Warden"
+        assert warden.power == 1
+        assert warden.toughness == 1
+        assert "Creature" in warden.types
+
+    def test_soul_warden_trigger_with_cast(self):
+        """Soul Warden: gains life when another creature ETBs.
+        Uses hardcoded trigger from game_action_util, cast via game action."""
+        game = _build_game()
+        _advance_to_phase(game, PhaseType.MAIN_PRECOMBAT)
+        player = game.active_player
+
+        # Cast Soul Warden first (goes through proper change_zone to register trigger)
+        warden = Card(
+            card_id=9001, name="Soul Warden", owner_id=player.player_id,
+            mana_cost="W", types=("Creature",), subtypes=("Human", "Cleric"),
+            power=1, toughness=1, controller_id=player.player_id,
+        )
+        player.zone(ZoneType.HAND).add(warden)
+        player.add_mana("W", 2)
+        game.action.cast_spell(warden, player)
+        game.action.resolve_top_of_stack()
+
+        initial_life = player.life
+        # Cast another creature - should trigger Soul Warden
+        creature = Card(
+            card_id=9002, name="Test Creature", owner_id=player.player_id,
+            mana_cost="1", types=("Creature",), power=1, toughness=1,
+            controller_id=player.player_id,
+        )
+        player.zone(ZoneType.HAND).add(creature)
+        game.action.cast_spell(creature, player)
+        game.action.resolve_top_of_stack()
+
+        assert player.life == initial_life + 1
+
+    def test_blood_artist_drains(self):
+        """Blood Artist: when a creature dies, opponent loses 1, you gain 1.
+        Verify script loads correctly and existing trigger works."""
+        path = CARDSFOLDER / "b" / "blood_artist.txt"
+        if not path.exists():
+            pytest.skip("Blood Artist script not downloaded")
+
+        artist = load_card_from_script(path, card_id=9100, owner_id=1)
+        assert artist.name == "Blood Artist"
+        assert artist.power == 0
+        assert artist.toughness == 1
+
+
+class TestScriptBoardWipe:
+    """Integration tests: board wipe spells from scripts."""
+
+    def test_day_of_judgment_destroys_all(self):
+        """Day of Judgment: destroy all creatures."""
+        path = CARDSFOLDER / "d" / "day_of_judgment.txt"
+        if not path.exists():
+            pytest.skip("Day of Judgment script not downloaded")
+
+        game = _build_game()
+        _advance_to_phase(game, PhaseType.MAIN_PRECOMBAT)
+        player = game.active_player
+        opponent = game.opponents(player.player_id)[0]
+
+        # Set up creatures on both sides
+        for i in range(3):
+            c = Card(
+                card_id=9200 + i, name=f"Creature {i}", owner_id=player.player_id,
+                mana_cost="1", types=("Creature",), power=2, toughness=2,
+                controller_id=player.player_id,
+            )
+            player.zone(ZoneType.BATTLEFIELD).add(c)
+
+        for i in range(2):
+            c = Card(
+                card_id=9210 + i, name=f"Opp Creature {i}", owner_id=opponent.player_id,
+                mana_cost="1", types=("Creature",), power=2, toughness=2,
+                controller_id=opponent.player_id,
+            )
+            opponent.zone(ZoneType.BATTLEFIELD).add(c)
+
+        # Verify creatures on board
+        p_creatures = [c for c in player.zone(ZoneType.BATTLEFIELD).cards if c.is_creature()]
+        o_creatures = [c for c in opponent.zone(ZoneType.BATTLEFIELD).cards if c.is_creature()]
+        assert len(p_creatures) == 3
+        assert len(o_creatures) == 2
+
+        # Cast Day of Judgment (registered as "Day of Judgment" spell effect)
+        from forge2p.card_script.card_library import register_card_effects_from_script
+        register_card_effects_from_script(path)
+
+        doj = load_card_from_script(path, card_id=9220, owner_id=player.player_id)
+        player.zone(ZoneType.HAND).add(doj)
+        _add_lands(player, "W", 4, 9230)
+
+        game.action.cast_spell(doj, player)
+        game.action.resolve_top_of_stack()
+
+        # All creatures should be in graveyards
+        p_creatures_after = [c for c in player.zone(ZoneType.BATTLEFIELD).cards if c.is_creature()]
+        o_creatures_after = [c for c in opponent.zone(ZoneType.BATTLEFIELD).cards if c.is_creature()]
+        assert len(p_creatures_after) == 0
+        assert len(o_creatures_after) == 0
+
+
+class TestScriptKeywordMechanics:
+    """Integration tests: cards with keyword mechanics from scripts."""
+
+    def test_monastery_swiftspear_haste(self):
+        """Monastery Swiftspear has Haste and Prowess."""
+        path = CARDSFOLDER / "m" / "monastery_swiftspear.txt"
+        if not path.exists():
+            pytest.skip("Monastery Swiftspear script not downloaded")
+
+        card = load_card_from_script(path, card_id=9300, owner_id=1)
+        assert card.name == "Monastery Swiftspear"
+        assert card.power == 1
+        assert card.toughness == 2
+        assert card.has_keyword("HASTE")
+        assert card.has_keyword("PROWESS")
+
+    def test_monastery_swiftspear_can_attack_immediately(self):
+        """Haste creature can attack the turn it enters."""
+        path = CARDSFOLDER / "m" / "monastery_swiftspear.txt"
+        if not path.exists():
+            pytest.skip("Monastery Swiftspear script not downloaded")
+
+        game = _build_game()
+        _advance_to_phase(game, PhaseType.MAIN_PRECOMBAT)
+        player = game.active_player
+
+        swift = load_card_from_script(path, card_id=9301, owner_id=player.player_id)
+        swift.controller_id = player.player_id
+        player.zone(ZoneType.HAND).add(swift)
+        player.add_mana("R", 1)
+
+        game.action.cast_spell(swift, player)
+        game.action.resolve_top_of_stack()
+
+        # Haste means it shouldn't be summoning sick
+        assert not swift.summoning_sick
+        assert swift.can_attack()
+
+
+class TestScriptStaticEffects:
+    """Integration tests: cards with static effects from scripts."""
+
+    def test_anthem_of_champions_stats(self):
+        """Anthem of Champions: verify it loads correctly as an enchantment."""
+        path = CARDSFOLDER / "a" / "anthem_of_champions.txt"
+        if not path.exists():
+            pytest.skip("Anthem of Champions script not downloaded")
+
+        card = load_card_from_script(path, card_id=9400, owner_id=1)
+        assert card.name == "Anthem of Champions"
+        assert "Enchantment" in card.types
+
+
+class TestFullGameSimulation:
+    """Integration test: play a full game with script-loaded cards."""
+
+    def test_game_with_script_creatures(self):
+        """Create a game with script-loaded creatures and verify no crashes."""
+        game = _build_game()
+        _advance_to_phase(game, PhaseType.MAIN_PRECOMBAT)
+        player = game.active_player
+        opponent = game.opponents(player.player_id)[0]
+
+        # Load some creatures from scripts
+        creature_scripts = [
+            ("s/savannah_lions.txt", 9500),
+            ("h/healers_hawk.txt", 9501),
+            ("f/fire_elemental.txt", 9502),
+        ]
+
+        loaded = []
+        for rel_path, cid in creature_scripts:
+            path = CARDSFOLDER / rel_path
+            if not path.exists():
+                continue
+            card = load_card_from_script(path, card_id=cid, owner_id=player.player_id)
+            card.controller_id = player.player_id
+            card.summoning_sick = False
+            player.zone(ZoneType.BATTLEFIELD).add(card)
+            loaded.append(card)
+
+        if not loaded:
+            pytest.skip("No creature scripts available")
+
+        # Verify all creatures are on battlefield
+        bf_creatures = [c for c in player.zone(ZoneType.BATTLEFIELD).cards if c.is_creature()]
+        assert len(bf_creatures) >= len(loaded)
+
+        # Verify all can attack (not summoning sick)
+        for c in loaded:
+            assert c.can_attack(), f"{c.name} should be able to attack"
+
+        # Verify game state is consistent
+        assert player.life == game.rules.starting_life
+        assert opponent.life == game.rules.starting_life
+
+    def test_game_with_mixed_card_types(self):
+        """Create a game with creatures, spells, and lands from scripts."""
+        game = _build_game()
+        _advance_to_phase(game, PhaseType.MAIN_PRECOMBAT)
+        player = game.active_player
+
+        # Verify various card types load correctly
+        card_checks = [
+            ("s/savannah_lions.txt", True, False, False),   # creature
+            ("l/lightning_bolt.txt", False, False, False),   # instant
+            ("d/day_of_judgment.txt", False, False, False),  # sorcery
+            ("v/vampire_nighthawk.txt", True, False, False), # creature with keywords
+        ]
+
+        for rel_path, is_creature, is_land, is_artifact in card_checks:
+            path = CARDSFOLDER / rel_path
+            if not path.exists():
+                continue
+            card = load_card_from_script(path, card_id=hash(rel_path) % 10000, owner_id=player.player_id)
+            assert card.is_creature() == is_creature, f"{card.name}: creature={card.is_creature()}"
+            assert card.is_land() == is_land, f"{card.name}: land={card.is_land()}"

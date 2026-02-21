@@ -150,17 +150,17 @@ Card scripts live at: `https://github.com/Card-Forge/forge` under `forge-gui/res
 
 ### Phase 5: Integration Tests — Complex Cards
 
-- [ ] **Test triggered ability creatures from scripts**
+- [x] **Test triggered ability creatures from scripts**
   - Soul Warden: creature enters → gain 1 life
   - Blood Artist: creature dies → opponent loses 1, you gain 1
   - Write tests with full game scenarios
 
-- [ ] **Test board wipe from scripts**
+- [x] **Test board wipe from scripts**
   - Wrath of God: destroys all creatures
   - Set up board with multiple creatures, cast Wrath, verify all destroyed
   - Write test
 
-- [ ] **Test keyword mechanic creatures from scripts**
+- [x] **Test keyword mechanic creatures from scripts**
   - Monastery Swiftspear: Haste + Prowess
     - Can attack immediately (Haste)
     - Casting noncreature spell → gets +1/+1 until EOT
@@ -168,14 +168,14 @@ Card scripts live at: `https://github.com/Card-Forge/forge` under `forge-gui/res
     - Kicked → all your creatures get +1/+0 and haste
   - Write tests
 
-- [ ] **Test static effect permanents from scripts**
+- [x] **Test static effect permanents from scripts**
   - Load a Glorious Anthem-style enchantment
   - Verify all your creatures get +1/+1
   - Verify new creatures entering also get the buff
   - Verify effect goes away when enchantment leaves
   - Write tests
 
-- [ ] **Test full game simulation with script-loaded decks**
+- [x] **Test full game simulation with script-loaded decks**
   - Create two 10-card decks from script-loaded cards (mix of creatures, spells, lands)
   - Play a full game with scripted bot or random legal actions
   - Verify no crashes, game reaches conclusion

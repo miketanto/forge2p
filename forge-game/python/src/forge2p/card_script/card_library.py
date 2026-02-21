@@ -271,13 +271,17 @@ def register_card_effects_from_script(filepath: Path) -> None:
 
 
 def _deal_damage_effect(ctx, target, amount: int):
-    """Apply DealDamage effect."""
-    from forge2p.action import deal_damage
-    deal_damage(ctx, target, amount)
+    """Apply DealDamage effect. ctx is a SpellContext dataclass."""
+    if hasattr(target, "mark_damage"):
+        # Target is a creature Card
+        target.mark_damage(amount)
+    elif hasattr(target, "life"):
+        # Target is a Player
+        target.life -= amount
 
 
 def _pump_effect(ctx, target, att: int, def_: int):
-    """Apply Pump effect (temporary +X/+Y)."""
+    """Apply Pump effect (temporary +X/+Y). ctx is a SpellContext."""
     from forge2p.card import TemporaryEffect
     if hasattr(target, "temporary_effects"):
         target.temporary_effects.append(
@@ -285,30 +289,29 @@ def _pump_effect(ctx, target, att: int, def_: int):
         )
 
 
-def _destroy_all_effect(ctx):
-    """Apply DestroyAll effect (destroy all creatures)."""
+def _destroy_all_effect(ctx, _target=None):
+    """Apply DestroyAll effect (destroy all creatures). ctx is a SpellContext."""
     from forge2p.zone import ZoneType
-    game = ctx["game"]
+    game = ctx.game
     for player in game.players:
-        bf = player.get_zone(ZoneType.BATTLEFIELD)
+        bf = player.zone(ZoneType.BATTLEFIELD)
         creatures = [c for c in bf.cards if c.is_creature()]
         for c in creatures:
-            gy = player.get_zone(ZoneType.GRAVEYARD)
+            gy = player.zone(ZoneType.GRAVEYARD)
             c.move_to(gy)
 
 
 def _destroy_effect(ctx, target):
-    """Apply Destroy effect on a single target."""
+    """Apply Destroy effect on a single target. ctx is a SpellContext."""
     from forge2p.zone import ZoneType
     if hasattr(target, "owner_id"):
-        game = ctx["game"]
+        game = ctx.game
         owner = game.players[target.owner_id]
-        gy = owner.get_zone(ZoneType.GRAVEYARD)
+        gy = owner.zone(ZoneType.GRAVEYARD)
         target.move_to(gy)
 
 
 def _mana_effect(ctx, produced: str):
-    """Add mana to player's pool."""
-    game = ctx["game"]
-    player = game.players[ctx["card"].controller_id or ctx["card"].owner_id]
-    player.mana_pool.add(produced)
+    """Add mana to player's pool. ctx is an ActivatedAbilityContext."""
+    controller = ctx.controller
+    controller.mana_pool.add(produced)
