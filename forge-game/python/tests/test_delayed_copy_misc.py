@@ -532,3 +532,177 @@ class TestCopySpellAbility:
         copy = game.stack.cards[-1]
         # Should copy the top of stack (growth), not the bottom (bolt)
         assert copy.name == "Giant Growth"
+
+
+# ---------------------------------------------------------------------------
+# Phase 3: Counter Manipulation APIs
+# ---------------------------------------------------------------------------
+
+
+def _make_creature_with_counters(card_id, name, owner_id, counter_type, count, game=None):
+    """Helper: create a creature and optionally add to a game's battlefield."""
+    from forge2p.zone import ZoneType
+    card = Card(
+        card_id=card_id, name=name, owner_id=owner_id,
+        types=("Creature",), power=2, toughness=2,
+        controller_id=owner_id,
+    )
+    card.add_counters(counter_type, count)
+    if game is not None:
+        game.players[owner_id].zone(ZoneType.BATTLEFIELD).add(card)
+    return card
+
+
+class TestMultiplyCounter:
+    """Test MultiplyCounter ApiType: double/multiply counters on a permanent."""
+
+    def test_api_type_exists(self):
+        assert ApiType.MultiplyCounter.value == "MultiplyCounter"
+
+    def test_double_counters(self):
+        game = _make_game_with_trigger_handler()
+        engine = build_default_engine()
+
+        creature = _make_creature_with_counters(400, "Target", 0, "P1P1", 3, game)
+        source = Card(card_id=401, name="Doubler", owner_id=0, types=("Instant",))
+
+        params = {
+            "api_type": "MultiplyCounter",
+            "CounterType$": "P1P1",
+            "Multiplier$": "2",
+        }
+        ctx = AbilityContext(game=game, controller=game.players[0],
+                            card=source, target=creature, params=params)
+        engine._handlers[ApiType.MultiplyCounter](ctx)
+        assert creature.counters.get("P1P1") == 6
+
+    def test_multiply_zero_counters(self):
+        game = _make_game_with_trigger_handler()
+        engine = build_default_engine()
+
+        creature = Card(card_id=402, name="Empty", owner_id=0,
+                       types=("Creature",), power=1, toughness=1, controller_id=0)
+        from forge2p.zone import ZoneType
+        game.players[0].zone(ZoneType.BATTLEFIELD).add(creature)
+
+        source = Card(card_id=403, name="Doubler", owner_id=0, types=("Instant",))
+        params = {
+            "api_type": "MultiplyCounter",
+            "CounterType$": "P1P1",
+        }
+        ctx = AbilityContext(game=game, controller=game.players[0],
+                            card=source, target=creature, params=params)
+        engine._handlers[ApiType.MultiplyCounter](ctx)
+        assert creature.counters.get("P1P1", 0) == 0
+
+    def test_triple_counters(self):
+        game = _make_game_with_trigger_handler()
+        engine = build_default_engine()
+
+        creature = _make_creature_with_counters(404, "Target", 0, "P1P1", 2, game)
+        source = Card(card_id=405, name="Tripler", owner_id=0, types=("Instant",))
+
+        params = {
+            "api_type": "MultiplyCounter",
+            "CounterType$": "P1P1",
+            "Multiplier$": "3",
+        }
+        ctx = AbilityContext(game=game, controller=game.players[0],
+                            card=source, target=creature, params=params)
+        engine._handlers[ApiType.MultiplyCounter](ctx)
+        assert creature.counters.get("P1P1") == 6
+
+
+class TestPutCounterAll:
+    """Test PutCounterAll ApiType: put counters on all matching cards."""
+
+    def test_api_type_exists(self):
+        assert ApiType.PutCounterAll.value == "PutCounterAll"
+
+    def test_put_counter_on_all_your_creatures(self):
+        game = _make_game_with_trigger_handler()
+        engine = build_default_engine()
+        from forge2p.zone import ZoneType
+
+        c1 = Card(card_id=410, name="Bear", owner_id=0, types=("Creature",),
+                  power=2, toughness=2, controller_id=0)
+        c2 = Card(card_id=411, name="Elk", owner_id=0, types=("Creature",),
+                  power=3, toughness=3, controller_id=0)
+        c3 = Card(card_id=412, name="Opp Bear", owner_id=1, types=("Creature",),
+                  power=2, toughness=2, controller_id=1)
+        game.players[0].zone(ZoneType.BATTLEFIELD).add(c1)
+        game.players[0].zone(ZoneType.BATTLEFIELD).add(c2)
+        game.players[1].zone(ZoneType.BATTLEFIELD).add(c3)
+
+        source = Card(card_id=413, name="Source", owner_id=0, types=("Enchantment",))
+        params = {
+            "api_type": "PutCounterAll",
+            "ValidCards$": "Creature.YouCtrl",
+            "CounterType$": "P1P1",
+            "CounterNum$": "1",
+        }
+        ctx = AbilityContext(game=game, controller=game.players[0],
+                            card=source, target=None, params=params)
+        engine._handlers[ApiType.PutCounterAll](ctx)
+        assert c1.counters.get("P1P1") == 1
+        assert c2.counters.get("P1P1") == 1
+        assert c3.counters.get("P1P1", 0) == 0  # opponent's creature unaffected
+
+    def test_put_multiple_counters(self):
+        game = _make_game_with_trigger_handler()
+        engine = build_default_engine()
+        from forge2p.zone import ZoneType
+
+        c1 = Card(card_id=414, name="Bear", owner_id=0, types=("Creature",),
+                  power=2, toughness=2, controller_id=0)
+        game.players[0].zone(ZoneType.BATTLEFIELD).add(c1)
+
+        source = Card(card_id=415, name="Source", owner_id=0, types=("Sorcery",))
+        params = {
+            "api_type": "PutCounterAll",
+            "ValidCards$": "Creature",
+            "CounterType$": "P1P1",
+            "CounterNum$": "3",
+        }
+        ctx = AbilityContext(game=game, controller=game.players[0],
+                            card=source, target=None, params=params)
+        engine._handlers[ApiType.PutCounterAll](ctx)
+        assert c1.counters.get("P1P1") == 3
+
+
+class TestRemoveCounterHandler:
+    """Test RemoveCounter handler improvements."""
+
+    def test_remove_counter_from_target(self):
+        game = _make_game_with_trigger_handler()
+        engine = build_default_engine()
+
+        creature = _make_creature_with_counters(420, "Target", 0, "P1P1", 5, game)
+        source = Card(card_id=421, name="Source", owner_id=0, types=("Instant",))
+
+        params = {
+            "api_type": "RemoveCounter",
+            "CounterType$": "P1P1",
+            "CounterNum$": "2",
+        }
+        ctx = AbilityContext(game=game, controller=game.players[0],
+                            card=source, target=creature, params=params)
+        engine._handlers[ApiType.RemoveCounter](ctx)
+        assert creature.counters.get("P1P1") == 3
+
+    def test_remove_all_counters(self):
+        game = _make_game_with_trigger_handler()
+        engine = build_default_engine()
+
+        creature = _make_creature_with_counters(422, "Target", 0, "P1P1", 2, game)
+        source = Card(card_id=423, name="Source", owner_id=0, types=("Instant",))
+
+        params = {
+            "api_type": "RemoveCounter",
+            "CounterType$": "P1P1",
+            "CounterNum$": "5",  # more than available
+        }
+        ctx = AbilityContext(game=game, controller=game.players[0],
+                            card=source, target=creature, params=params)
+        engine._handlers[ApiType.RemoveCounter](ctx)
+        assert creature.counters.get("P1P1", 0) == 0

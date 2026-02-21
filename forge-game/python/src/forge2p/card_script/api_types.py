@@ -57,3 +57,7 @@ class ApiType(Enum):
 
     # Spell copying
     CopySpellAbility = "CopySpellAbility"
+
+    # Counter manipulation (extended)
+    MultiplyCounter = "MultiplyCounter"
+    PutCounterAll = "PutCounterAll"

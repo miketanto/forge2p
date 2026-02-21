@@ -453,6 +453,50 @@ def _handle_delayed_trigger(ctx: AbilityContext) -> None:
     ctx.game.trigger_handler.register_delayed(dt)
 
 
+def _handle_multiply_counter(ctx: AbilityContext) -> None:
+    """Handle MultiplyCounter: multiply counters on a target permanent."""
+    target = ctx.target
+    if target is None:
+        defined = ctx.params.get("Defined$")
+        if defined:
+            target = _resolve_defined_target(ctx, defined)
+    if target is None:
+        return
+
+    counter_type = ctx.params.get("CounterType$", "P1P1")
+    multiplier = int(ctx.params.get("Multiplier$", "2"))
+    current = target.counters.get(counter_type, 0)
+    if current > 0:
+        additional = current * (multiplier - 1)
+        target.add_counters(counter_type, additional)
+
+
+def _handle_put_counter_all(ctx: AbilityContext) -> None:
+    """Handle PutCounterAll: put counters on all cards matching ValidCards$."""
+    counter_type = ctx.params.get("CounterType$", "P1P1")
+    counter_num = int(ctx.params.get("CounterNum$", "1"))
+    valid_cards = ctx.params.get("ValidCards$", "Creature")
+
+    targets = _collect_valid_cards(ctx, valid_cards)
+    for card in targets:
+        card.add_counters(counter_type, counter_num)
+
+
+def _handle_remove_counter(ctx: AbilityContext) -> None:
+    """Handle RemoveCounter: remove counters from target."""
+    target = ctx.target
+    if target is None:
+        defined = ctx.params.get("Defined$")
+        if defined:
+            target = _resolve_defined_target(ctx, defined)
+    if target is None:
+        return
+
+    counter_type = ctx.params.get("CounterType$", "P1P1")
+    counter_num = int(ctx.params.get("CounterNum$", "1"))
+    target.remove_counters(counter_type, counter_num)
+
+
 def _handle_copy_spell_ability(ctx: AbilityContext) -> None:
     """Handle CopySpellAbility: copy a spell on the stack.
 
@@ -590,6 +634,9 @@ def build_default_engine() -> AbilityEngine:
     engine.register_handler(ApiType.DelayedTrigger, _handle_delayed_trigger)
     engine.register_handler(ApiType.ImmediateTrigger, _handle_immediate_trigger)
     engine.register_handler(ApiType.CopySpellAbility, _handle_copy_spell_ability)
+    engine.register_handler(ApiType.MultiplyCounter, _handle_multiply_counter)
+    engine.register_handler(ApiType.PutCounterAll, _handle_put_counter_all)
+    engine.register_handler(ApiType.RemoveCounter, _handle_remove_counter)
     return engine
 
 
