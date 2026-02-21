@@ -969,3 +969,250 @@ class TestRegisterCardReplacements:
         })
         result = handler.apply(event)
         assert result.payload["to"] == "GRAVEYARD"
+
+
+# ---------------------------------------------------------------------------
+# Phase 7: Comprehensive Integration Tests
+# ---------------------------------------------------------------------------
+
+class TestIntegrationSoulWarden:
+    """End-to-end: Soul Warden from script data."""
+
+    def test_soul_warden_full_pipeline(self):
+        """Parse Soul Warden trigger data → register → creature enters → effect fires."""
+        from forge2p.trigger import TriggerHandler
+
+        handler = TriggerHandler()
+        soul_warden = _make_card(card_id=10, name="Soul Warden", controller_id=0)
+
+        # Soul Warden's T: line data
+        triggers = [ParsedTrigger(params={
+            "Mode": "ChangesZone",
+            "Origin": "Any",
+            "Destination": "Battlefield",
+            "ValidCard": "Creature.Other",
+            "TriggerZones": "Battlefield",
+            "Execute": "TrigGainLife",
+            "TriggerDescription": "Whenever another creature enters, you gain 1 life.",
+        })]
+        svars = {"TrigGainLife": "DB$ GainLife | Defined$ You | LifeAmount$ 1"}
+
+        # Track effect calls
+        effect_calls = []
+        def resolver(db_str, src, game, event):
+            effect_calls.append({"db": db_str, "source": src.name, "event_card": event.payload.get("card_name")})
+
+        registered = register_card_triggers(
+            soul_warden, triggers, svars, handler, None, effect_resolver=resolver,
+        )
+        assert len(registered) == 1
+
+        # Another creature enters — trigger fires
+        handler.dispatch(Event(EventType.CREATURE_ENTERS, {
+            "card_id": 20, "card_name": "Grizzly Bears", "controller_id": 0,
+        }))
+        assert len(effect_calls) == 1
+        assert effect_calls[0]["db"] == "DB$ GainLife | Defined$ You | LifeAmount$ 1"
+        assert effect_calls[0]["source"] == "Soul Warden"
+        assert effect_calls[0]["event_card"] == "Grizzly Bears"
+
+        # Soul Warden itself enters — trigger does NOT fire
+        handler.dispatch(Event(EventType.CREATURE_ENTERS, {
+            "card_id": 10, "card_name": "Soul Warden", "controller_id": 0,
+        }))
+        assert len(effect_calls) == 1  # still 1, didn't fire again
+
+    def test_soul_warden_multiple_creatures(self):
+        """Soul Warden triggers for each creature that enters."""
+        from forge2p.trigger import TriggerHandler
+
+        handler = TriggerHandler()
+        soul_warden = _make_card(card_id=10, name="Soul Warden", controller_id=0)
+
+        triggers = [ParsedTrigger(params={
+            "Mode": "ChangesZone",
+            "Destination": "Battlefield",
+            "ValidCard": "Creature.Other",
+            "Execute": "TrigGainLife",
+        })]
+        svars = {"TrigGainLife": "DB$ GainLife | Defined$ You | LifeAmount$ 1"}
+
+        calls = []
+        register_card_triggers(
+            soul_warden, triggers, svars, handler, None,
+            effect_resolver=lambda db, src, g, e: calls.append(1),
+        )
+
+        # 3 creatures enter
+        for i in range(3):
+            handler.dispatch(Event(EventType.CREATURE_ENTERS, {
+                "card_id": 20 + i, "card_name": f"Bear {i}", "controller_id": 0,
+            }))
+        assert len(calls) == 3
+
+
+class TestIntegrationBloodArtist:
+    """End-to-end: Blood Artist from script data."""
+
+    def test_blood_artist_any_creature_dies(self):
+        """Blood Artist triggers when any creature dies (self or other)."""
+        from forge2p.trigger import TriggerHandler
+
+        handler = TriggerHandler()
+        blood_artist = _make_card(card_id=10, name="Blood Artist", controller_id=0)
+
+        triggers = [ParsedTrigger(params={
+            "Mode": "ChangesZone",
+            "Origin": "Battlefield",
+            "Destination": "Graveyard",
+            "ValidCard": "Creature",
+            "TriggerZones": "Battlefield",
+            "Execute": "TrigDrainLife",
+        })]
+        svars = {"TrigDrainLife": "DB$ LoseLife | Defined$ Opponent | LifeAmount$ 1"}
+
+        calls = []
+        register_card_triggers(
+            blood_artist, triggers, svars, handler, None,
+            effect_resolver=lambda db, src, g, e: calls.append(e.payload.get("card_name")),
+        )
+
+        # Another creature dies
+        handler.dispatch(Event(EventType.CREATURE_DIES, {
+            "card_id": 20, "card_name": "Bear", "controller_id": 0,
+        }))
+        assert len(calls) == 1
+        assert calls[0] == "Bear"
+
+        # Blood Artist itself dies
+        handler.dispatch(Event(EventType.CREATURE_DIES, {
+            "card_id": 10, "card_name": "Blood Artist", "controller_id": 0,
+        }))
+        assert len(calls) == 2
+        assert calls[1] == "Blood Artist"
+
+
+class TestIntegrationGloriousAnthem:
+    """End-to-end: Glorious Anthem static effect from script data."""
+
+    def test_anthem_pumps_your_creatures(self):
+        """Glorious Anthem: all your creatures get +1/+1."""
+        from forge2p.static_effects import StaticEffects
+
+        static_effects = StaticEffects()
+        anthem = _make_card(card_id=100, name="Glorious Anthem",
+                           types=("Enchantment",), power=None, toughness=None,
+                           controller_id=0)
+
+        statics = [ParsedStatic(params={
+            "Mode": "Continuous",
+            "Affected": "Creature.YouCtrl",
+            "AddPower": "1",
+            "AddToughness": "1",
+            "Description": "Creatures you control get +1/+1.",
+        })]
+
+        bear1 = _make_card(card_id=1, name="Bear", controller_id=0, power=2, toughness=2)
+        bear2 = _make_card(card_id=2, name="Bear 2", controller_id=0, power=3, toughness=3)
+        opp_bear = _make_card(card_id=3, name="Opp Bear", controller_id=1, power=2, toughness=2)
+        all_cards = [bear1, bear2, opp_bear]
+
+        register_card_statics(anthem, statics, static_effects, all_cards)
+        static_effects.apply_all()
+
+        assert bear1.power == 3 and bear1.toughness == 3
+        assert bear2.power == 4 and bear2.toughness == 4
+        assert opp_bear.power == 2 and opp_bear.toughness == 2  # unaffected
+
+
+class TestIntegrationProwess:
+    """End-to-end: Prowess trigger from script data."""
+
+    def test_prowess_triggers_on_noncreature(self):
+        """Prowess: whenever you cast a noncreature spell, this creature gets +1/+1 until EOT."""
+        from forge2p.trigger import TriggerHandler
+
+        handler = TriggerHandler()
+        swiftspear = _make_card(card_id=10, name="Monastery Swiftspear", controller_id=0)
+
+        triggers = [ParsedTrigger(params={
+            "Mode": "SpellCast",
+            "ValidCard": "Card.nonCreature",
+            "TriggerZones": "Battlefield",
+            "Execute": "TrigProwess",
+        })]
+        svars = {"TrigProwess": "DB$ Pump | Defined$ Self | NumAtt$ 1 | NumDef$ 1"}
+
+        calls = []
+        register_card_triggers(
+            swiftspear, triggers, svars, handler, None,
+            effect_resolver=lambda db, src, g, e: calls.append(db),
+        )
+
+        # Cast a noncreature spell
+        handler.dispatch(Event(EventType.NONCREATURE_CAST, {
+            "card_id": 30, "card_name": "Lightning Bolt", "controller_id": 0,
+        }))
+        assert len(calls) == 1
+        assert "Pump" in calls[0]
+
+
+class TestIntegrationBushwhacker:
+    """End-to-end: Goblin Bushwhacker kicked ETB from script data."""
+
+    def test_bushwhacker_kicked_enters(self):
+        """When Goblin Bushwhacker enters kicked, pump your creatures."""
+        from forge2p.trigger import TriggerHandler
+
+        handler = TriggerHandler()
+        bushwhacker = _make_card(card_id=10, name="Goblin Bushwhacker",
+                                controller_id=0, was_kicked=True)
+
+        triggers = [ParsedTrigger(params={
+            "Mode": "ChangesZone",
+            "Destination": "Battlefield",
+            "ValidCard": "Card.Self+kicked",
+            "TriggerZones": "Battlefield",
+            "Execute": "TrigPump",
+        })]
+        svars = {"TrigPump": "DB$ PumpAll | ValidTgts$ Creature.YouCtrl | NumAtt$ 1 | NumDef$ 0"}
+
+        calls = []
+        register_card_triggers(
+            bushwhacker, triggers, svars, handler, None,
+            effect_resolver=lambda db, src, g, e: calls.append(db),
+        )
+
+        # Self enters kicked
+        handler.dispatch(Event(EventType.CREATURE_ENTERS, {
+            "card_id": 10, "card_name": "Goblin Bushwhacker", "controller_id": 0,
+        }))
+        assert len(calls) == 1
+        assert "PumpAll" in calls[0]
+
+    def test_bushwhacker_not_kicked_no_trigger(self):
+        """When Goblin Bushwhacker enters NOT kicked, no pump."""
+        from forge2p.trigger import TriggerHandler
+
+        handler = TriggerHandler()
+        bushwhacker = _make_card(card_id=10, name="Goblin Bushwhacker",
+                                controller_id=0, was_kicked=False)
+
+        triggers = [ParsedTrigger(params={
+            "Mode": "ChangesZone",
+            "Destination": "Battlefield",
+            "ValidCard": "Card.Self+kicked",
+            "Execute": "TrigPump",
+        })]
+        svars = {"TrigPump": "DB$ PumpAll | ValidTgts$ Creature.YouCtrl | NumAtt$ 1 | NumDef$ 0"}
+
+        calls = []
+        register_card_triggers(
+            bushwhacker, triggers, svars, handler, None,
+            effect_resolver=lambda db, src, g, e: calls.append(1),
+        )
+
+        handler.dispatch(Event(EventType.CREATURE_ENTERS, {
+            "card_id": 10, "card_name": "Goblin Bushwhacker", "controller_id": 0,
+        }))
+        assert len(calls) == 0  # not kicked, no trigger
