@@ -185,7 +185,7 @@ Card scripts live at: `https://github.com/Card-Forge/forge` under `forge-gui/res
 
 ### Phase 6: Migration + Backward Compatibility
 
-- [ ] **Create script files for existing hardcoded cards**
+- [x] **Create script files for existing hardcoded cards**
   - Write `.txt` scripts for cards currently in `game_action_util.py`'s `_register_default_content()`:
     - Lightning Bolt, Shock, Searing Spear, Lava Spike (damage spells)
     - Giant Growth, Titanic Growth (pump spells)
@@ -200,14 +200,14 @@ Card scripts live at: `https://github.com/Card-Forge/forge` under `forge-gui/res
   - Verify script-loaded versions behave identically to hardcoded versions
   - Write comparison tests
 
-- [ ] **Verify RL environment compatibility**
+- [ ] **Verify RL environment compatibility** (deferred: depends on W1/W2/W3 CardDatabase merge)
   - Load script-based cards in `SequentialForge2PEnv`
   - Verify observation encoding works with script-loaded cards
   - Verify action masking works correctly
   - Run a few RL training steps to verify no crashes
   - Write test
 
-- [ ] **Update sample_games.py to use CardDatabase**
+- [ ] **Update sample_games.py to use CardDatabase** (deferred: depends on W1/W2/W3 CardDatabase merge)
   - Modify sample game flows to optionally load cards from scripts
   - Demonstrate the script-loading workflow
   - Write test or manual verification

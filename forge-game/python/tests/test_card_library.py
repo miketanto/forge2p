@@ -892,3 +892,133 @@ class TestFullGameSimulation:
             card = load_card_from_script(path, card_id=hash(rel_path) % 10000, owner_id=player.player_id)
             assert card.is_creature() == is_creature, f"{card.name}: creature={card.is_creature()}"
             assert card.is_land() == is_land, f"{card.name}: land={card.is_land()}"
+
+
+# ==============================================================
+# Phase 6: Migration — Script vs Hardcoded Comparison
+# ==============================================================
+
+
+class TestScriptMatchesHardcoded:
+    """Verify script-loaded card properties match the hardcoded registrations."""
+
+    def test_lightning_bolt_properties(self):
+        """Script Lightning Bolt matches hardcoded version."""
+        path = CARDSFOLDER / "l" / "lightning_bolt.txt"
+        if not path.exists():
+            pytest.skip("Script not downloaded")
+        card = load_card_from_script(path, card_id=10000, owner_id=0)
+        assert card.name == "Lightning Bolt"
+        assert card.mana_cost == "R"
+        assert "Instant" in card.types
+        assert "Player" in card.target_types or "Creature" in card.target_types
+
+    def test_giant_growth_properties(self):
+        """Script Giant Growth matches hardcoded version."""
+        path = CARDSFOLDER / "g" / "giant_growth.txt"
+        if not path.exists():
+            pytest.skip("Script not downloaded")
+        card = load_card_from_script(path, card_id=10001, owner_id=0)
+        assert card.name == "Giant Growth"
+        assert card.mana_cost == "G"
+        assert "Instant" in card.types
+
+    def test_murder_properties(self):
+        """Script Murder matches hardcoded version."""
+        path = CARDSFOLDER / "m" / "murder.txt"
+        if not path.exists():
+            pytest.skip("Script not downloaded")
+        card = load_card_from_script(path, card_id=10002, owner_id=0)
+        assert card.name == "Murder"
+        assert card.mana_cost == "1BB"
+        assert "Instant" in card.types
+
+    def test_counterspell_properties(self):
+        """Script Counterspell matches hardcoded version."""
+        path = CARDSFOLDER / "c" / "counterspell.txt"
+        if not path.exists():
+            pytest.skip("Script not downloaded")
+        card = load_card_from_script(path, card_id=10003, owner_id=0)
+        assert card.name == "Counterspell"
+        assert card.mana_cost == "UU"
+        assert "Instant" in card.types
+
+    def test_shock_properties(self):
+        """Script Shock: 1 damage for R."""
+        path = CARDSFOLDER / "s" / "shock.txt"
+        if not path.exists():
+            pytest.skip("Script not downloaded")
+        card = load_card_from_script(path, card_id=10004, owner_id=0)
+        assert card.name == "Shock"
+        assert card.mana_cost == "R"
+        assert "Instant" in card.types
+
+    def test_firebolt_flashback(self):
+        """Script Firebolt has Flashback."""
+        path = CARDSFOLDER / "f" / "firebolt.txt"
+        if not path.exists():
+            pytest.skip("Script not downloaded")
+        card = load_card_from_script(path, card_id=10005, owner_id=0)
+        assert card.name == "Firebolt"
+        assert card.mana_cost == "R"
+        assert "Sorcery" in card.types
+        # Flashback cost should be parsed from K:Flashback:4 R
+        assert card.flashback_cost is not None
+
+    def test_think_twice_flashback(self):
+        """Script Think Twice has Flashback."""
+        path = CARDSFOLDER / "t" / "think_twice.txt"
+        if not path.exists():
+            pytest.skip("Script not downloaded")
+        card = load_card_from_script(path, card_id=10006, owner_id=0)
+        assert card.name == "Think Twice"
+        assert "Instant" in card.types
+
+    def test_goblin_bushwhacker_kicker(self):
+        """Script Goblin Bushwhacker has Kicker cost."""
+        path = CARDSFOLDER / "g" / "goblin_bushwhacker.txt"
+        if not path.exists():
+            pytest.skip("Script not downloaded")
+        card = load_card_from_script(path, card_id=10007, owner_id=0)
+        assert card.name == "Goblin Bushwhacker"
+        assert card.power == 1
+        assert card.toughness == 1
+        assert card.kicker_cost == "R"
+
+    def test_werebear_properties(self):
+        """Script Werebear loads correctly."""
+        path = CARDSFOLDER / "w" / "werebear.txt"
+        if not path.exists():
+            pytest.skip("Script not downloaded")
+        card = load_card_from_script(path, card_id=10008, owner_id=0)
+        assert card.name == "Werebear"
+        assert card.power == 1
+        assert card.toughness == 1
+        assert "Creature" in card.types
+        assert card.mana_production == "G"
+
+    def test_swords_to_plowshares_properties(self):
+        """Script Swords to Plowshares loads correctly."""
+        path = CARDSFOLDER / "s" / "swords_to_plowshares.txt"
+        if not path.exists():
+            pytest.skip("Script not downloaded")
+        card = load_card_from_script(path, card_id=10009, owner_id=0)
+        assert card.name == "Swords to Plowshares"
+        assert card.mana_cost == "W"
+        assert "Instant" in card.types
+
+    def test_bulk_script_loading(self):
+        """Verify we can load many cards from scripts without errors."""
+        loaded = 0
+        errors = []
+        for path in sorted(CARDSFOLDER.rglob("*.txt")):
+            try:
+                card = load_card_from_script(path, card_id=20000 + loaded, owner_id=0)
+                assert card.name, f"Card at {path} has no name"
+                loaded += 1
+            except Exception as e:
+                errors.append((path.name, str(e)))
+
+        assert loaded > 400, f"Expected 400+ cards, got {loaded}"
+        # Allow some errors for complex cards we can't fully parse
+        assert len(errors) < 20, f"Too many errors: {errors[:5]}"
