@@ -653,3 +653,93 @@ class TestTokenHandler:
         assert token.power == 3
         assert token.toughness == 3
         assert token.is_creature()
+
+
+# ---------------------------------------------------------------------------
+# Phase 7: Sub-ability Chaining + Cost Parsing
+# ---------------------------------------------------------------------------
+
+class TestSubAbilityChaining:
+    def test_blood_artist_chain(self):
+        """Blood Artist: LoseLife → GainLife via SubAbility$ chaining."""
+        game = build_game()
+        engine = build_default_engine()
+        p1 = game.players[0]
+        p2 = game.players[1]
+        source = Card(card_id=9090, name="Blood Artist", owner_id=1,
+                      types=("Creature",), power=0, toughness=1)
+
+        p1_life_before = p1.life
+        p2_life_before = p2.life
+
+        # Simulate: LoseLife on opponent, then SubAbility$ → GainLife for controller
+        # The SVar strings Blood Artist uses:
+        # SVar:TrigLoseLife:DB$ LoseLife | Defined$ Opponent | LifeAmount$ 1 | SubAbility$ DBGainLife
+        # SVar:DBGainLife:DB$ GainLife | Defined$ You | LifeAmount$ 1
+        svars = {
+            "DBGainLife": "DB$ GainLife | Defined$ You | LifeAmount$ 1",
+        }
+        params = {
+            "api_type": "LoseLife",
+            "Defined$": "Opponent",
+            "LifeAmount$": "1",
+            "SubAbility$": "DBGainLife",
+        }
+        engine.execute_with_svars(params, game, p1, source, svars=svars)
+
+        assert p2.life == p2_life_before - 1
+        assert p1.life == p1_life_before + 1
+
+    def test_resolve_svar_string(self):
+        """resolve_svar parses and executes a DB$ string."""
+        game = build_game()
+        engine = build_default_engine()
+        p1 = game.players[0]
+        source = Card(card_id=9091, name="Test Source", owner_id=1,
+                      types=("Creature",), power=1, toughness=1)
+
+        p1_life_before = p1.life
+        engine.resolve_svar(
+            "DB$ GainLife | Defined$ You | LifeAmount$ 3",
+            game, p1, source,
+        )
+        assert p1.life == p1_life_before + 3
+
+
+class TestCostParsing:
+    def test_tap_cost(self):
+        """Parse Cost$ T → tap cost."""
+        from forge2p.card_script.ability_engine import parse_cost_string
+        cost = parse_cost_string("T")
+        assert cost.tap is True
+        assert cost.mana_cost is None
+        assert cost.sacrifice_self is False
+
+    def test_mana_cost(self):
+        """Parse Cost$ 1 R → 1 generic + 1 red."""
+        from forge2p.card_script.ability_engine import parse_cost_string
+        cost = parse_cost_string("1 R")
+        assert cost.tap is False
+        assert cost.mana_cost == "1R"
+
+    def test_tap_plus_mana(self):
+        """Parse Cost$ 1 R T → tap + mana."""
+        from forge2p.card_script.ability_engine import parse_cost_string
+        cost = parse_cost_string("1 R T")
+        assert cost.tap is True
+        assert cost.mana_cost == "1R"
+
+    def test_sacrifice_self(self):
+        """Parse Cost$ Sac<1/CARDNAME> → sacrifice self."""
+        from forge2p.card_script.ability_engine import parse_cost_string
+        cost = parse_cost_string("Sac<1/CARDNAME>")
+        assert cost.sacrifice_self is True
+        assert cost.tap is False
+
+    def test_combined_cost(self):
+        """Parse Cost$ 2 T Sac<1/CARDNAME> → tap + mana + sac."""
+        from forge2p.card_script.ability_engine import parse_cost_string
+        cost = parse_cost_string("2 T Sac<1/CARDNAME>")
+        assert cost.tap is True
+        assert cost.sacrifice_self is True
+        assert cost.mana_cost == "2"

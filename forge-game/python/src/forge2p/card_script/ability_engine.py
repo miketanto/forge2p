@@ -72,6 +72,24 @@ class AbilityEngine:
         )
         handler(ctx)
 
+    def execute_with_svars(
+        self,
+        params: Dict[str, str],
+        game: Any,
+        controller: Any,
+        card: Any,
+        target: Any = None,
+        svars: Optional[Dict[str, str]] = None,
+    ) -> None:
+        """Execute an ability and follow SubAbility$ chains using SVars."""
+        self.execute(params, game, controller, card, target)
+
+        # Follow SubAbility$ chain
+        sub_key = params.get("SubAbility$")
+        if sub_key and svars and sub_key in svars:
+            sub_params = _parse_svar_string(svars[sub_key])
+            self.execute_with_svars(sub_params, game, controller, card, target, svars)
+
     def resolve_svar(
         self,
         svar_value: str,
@@ -445,3 +463,58 @@ def _parse_svar_string(svar_value: str) -> Dict[str, str]:
             else:
                 params[f"{key}$"] = value
     return params
+
+
+# ---------------------------------------------------------------------------
+# Cost$ parsing
+# ---------------------------------------------------------------------------
+
+@dataclass
+class ParsedCost:
+    """Parsed representation of a Forge Cost$ string."""
+
+    tap: bool = False
+    mana_cost: Optional[str] = None
+    sacrifice_self: bool = False
+
+
+import re as _re
+
+_SAC_PATTERN = _re.compile(r"Sac<[^>]*>")
+
+
+def parse_cost_string(cost_str: str) -> ParsedCost:
+    """Parse a Forge Cost$ string into a ParsedCost.
+
+    Examples::
+
+        "T"             → tap=True
+        "1 R"           → mana_cost="1R"
+        "1 R T"         → tap=True, mana_cost="1R"
+        "Sac<1/CARDNAME>" → sacrifice_self=True
+        "2 T Sac<1/CARDNAME>" → tap=True, mana_cost="2", sacrifice_self=True
+    """
+    result = ParsedCost()
+    remaining = cost_str.strip()
+
+    # Extract sacrifice patterns first
+    sac_match = _SAC_PATTERN.search(remaining)
+    if sac_match:
+        result.sacrifice_self = True
+        remaining = remaining[:sac_match.start()] + remaining[sac_match.end():]
+
+    tokens = remaining.split()
+    mana_parts = []
+    for tok in tokens:
+        tok = tok.strip()
+        if not tok:
+            continue
+        if tok == "T":
+            result.tap = True
+        else:
+            mana_parts.append(tok)
+
+    if mana_parts:
+        result.mana_cost = "".join(mana_parts)
+
+    return result
