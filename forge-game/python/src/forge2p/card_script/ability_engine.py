@@ -88,6 +88,92 @@ class AbilityEngine:
         self.execute(params, game, controller, card, target)
 
 
+def _resolve_defined_target(ctx: AbilityContext, defined: str) -> Any:
+    """Resolve a Defined$ value to the actual target object."""
+    defined_lower = defined.lower()
+    if defined_lower == "you":
+        return ctx.controller
+    if defined_lower == "opponent":
+        opponents = ctx.game.opponents(ctx.controller.player_id)
+        return opponents[0] if opponents else None
+    if defined_lower == "self":
+        return ctx.card
+    if defined_lower == "triggeredcard":
+        return ctx.target
+    return ctx.target
+
+
+# ---------------------------------------------------------------------------
+# ApiType Handlers
+# ---------------------------------------------------------------------------
+
+def _handle_deal_damage(ctx: AbilityContext) -> None:
+    """Handle DealDamage: deal NumDmg$ damage to target or Defined$ entity."""
+    from ..game_action_util import deal_damage
+
+    amount = int(ctx.params.get("NumDmg$", "0"))
+    target = ctx.target
+
+    # If no explicit target, resolve via Defined$
+    if target is None:
+        defined = ctx.params.get("Defined$")
+        if defined:
+            target = _resolve_defined_target(ctx, defined)
+
+    if target is None:
+        return
+
+    source_id = ctx.card.card_id if ctx.card else None
+    deal_damage(target, amount, source_id=source_id, game=ctx.game)
+
+
+def _handle_damage_all(ctx: AbilityContext) -> None:
+    """Handle DamageAll: deal NumDmg$ to all cards matching ValidCards$."""
+    from ..game_action_util import deal_damage
+
+    amount = int(ctx.params.get("NumDmg$", "0"))
+    valid_cards = ctx.params.get("ValidCards$", "Creature")
+    source_id = ctx.card.card_id if ctx.card else None
+
+    targets = _collect_valid_cards(ctx, valid_cards)
+    for card in targets:
+        deal_damage(card, amount, source_id=source_id, game=ctx.game)
+
+
+def _collect_valid_cards(ctx: AbilityContext, valid_cards: str) -> list:
+    """Collect cards matching a ValidCards$ filter string."""
+    from ..zone import ZoneType
+
+    parts = valid_cards.split(".")
+    base_type = parts[0].lower() if parts else ""
+    qualifier = parts[1].lower() if len(parts) > 1 else ""
+
+    results = []
+    for player in ctx.game.players:
+        battlefield = player.zone(ZoneType.BATTLEFIELD)
+        for card in battlefield:
+            if base_type == "creature" and not card.is_creature():
+                continue
+            if qualifier == "youctrl" and card.controller_id != ctx.controller.player_id:
+                continue
+            if qualifier == "oppctrl" and card.controller_id == ctx.controller.player_id:
+                continue
+            results.append(card)
+    return results
+
+
+# ---------------------------------------------------------------------------
+# Default engine factory
+# ---------------------------------------------------------------------------
+
+def build_default_engine() -> AbilityEngine:
+    """Create an AbilityEngine pre-loaded with all implemented handlers."""
+    engine = AbilityEngine()
+    engine.register_handler(ApiType.DealDamage, _handle_deal_damage)
+    engine.register_handler(ApiType.DamageAll, _handle_damage_all)
+    return engine
+
+
 def _parse_svar_string(svar_value: str) -> Dict[str, str]:
     """Parse a pipe-delimited ability string into a params dict.
 

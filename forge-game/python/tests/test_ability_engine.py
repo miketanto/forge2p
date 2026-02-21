@@ -2,8 +2,10 @@
 
 import pytest
 
+from forge2p.card import Card
 from forge2p.card_script.api_types import ApiType
-from forge2p.card_script.ability_engine import AbilityEngine, AbilityContext
+from forge2p.card_script.ability_engine import AbilityEngine, AbilityContext, build_default_engine
+from .helpers import build_game
 
 
 # ---------------------------------------------------------------------------
@@ -94,3 +96,90 @@ class TestAbilityEngine:
         engine.register_handler(ApiType.Pump, lambda ctx: None)
         engine.register_handler(ApiType.GainLife, lambda ctx: None)
         assert len(engine._handlers) == 3
+
+
+# ---------------------------------------------------------------------------
+# Phase 2: Damage Effects
+# ---------------------------------------------------------------------------
+
+class TestDealDamageHandler:
+    """Test the DealDamage ApiType handler."""
+
+    def _make_creature(self, owner_id: int, name: str = "Bear",
+                       power: int = 2, toughness: int = 2) -> Card:
+        return Card(card_id=9000, name=name, owner_id=owner_id,
+                    types=("Creature",), power=power, toughness=toughness)
+
+    def test_deal_damage_to_creature(self):
+        """Lightning Bolt: SP$ DealDamage | NumDmg$ 3 → deal 3 to creature."""
+        game = build_game()
+        engine = build_default_engine()
+        creature = self._make_creature(2)
+        p1 = game.players[0]
+        bolt = Card(card_id=9001, name="Lightning Bolt", owner_id=1,
+                    types=("Instant",), mana_cost="R")
+
+        params = {"api_type": "DealDamage", "NumDmg$": "3", "ValidTgts$": "Any"}
+        engine.execute(params, game, p1, bolt, target=creature)
+        assert creature.damage_marked == 3
+
+    def test_deal_damage_to_player(self):
+        """Lightning Bolt: deal 3 to player."""
+        game = build_game()
+        engine = build_default_engine()
+        p1 = game.players[0]
+        p2 = game.players[1]
+        bolt = Card(card_id=9001, name="Lightning Bolt", owner_id=1,
+                    types=("Instant",), mana_cost="R")
+
+        starting_life = p2.life
+        params = {"api_type": "DealDamage", "NumDmg$": "3", "ValidTgts$": "Any"}
+        engine.execute(params, game, p1, bolt, target=p2)
+        assert p2.life == starting_life - 3
+
+    def test_deal_damage_with_defined_opponent(self):
+        """Damage with Defined$ Opponent — deals to opponent."""
+        game = build_game()
+        engine = build_default_engine()
+        p1 = game.players[0]
+        p2 = game.players[1]
+        source = Card(card_id=9002, name="Shock Effect", owner_id=1,
+                      types=("Instant",))
+
+        starting_life = p2.life
+        params = {"api_type": "DealDamage", "NumDmg$": "2", "Defined$": "Opponent"}
+        engine.execute(params, game, p1, source, target=None)
+        assert p2.life == starting_life - 2
+
+
+class TestDamageAllHandler:
+    """Test the DamageAll ApiType handler."""
+
+    def test_damage_all_creatures(self):
+        """Deal 2 damage to all creatures."""
+        game = build_game()
+        engine = build_default_engine()
+        p1 = game.players[0]
+        p2 = game.players[1]
+
+        # Put creatures on battlefield
+        c1 = Card(card_id=9010, name="Bear", owner_id=1,
+                  types=("Creature",), power=2, toughness=3)
+        c1.controller_id = 1
+        from forge2p.zone import ZoneType
+        bf1 = p1.zone(ZoneType.BATTLEFIELD)
+        bf1.add(c1)
+
+        c2 = Card(card_id=9011, name="Goblin", owner_id=2,
+                  types=("Creature",), power=1, toughness=2)
+        c2.controller_id = 2
+        bf2 = p2.zone(ZoneType.BATTLEFIELD)
+        bf2.add(c2)
+
+        source = Card(card_id=9012, name="Pyroclasm", owner_id=1,
+                      types=("Sorcery",))
+
+        params = {"api_type": "DamageAll", "NumDmg$": "2", "ValidCards$": "Creature"}
+        engine.execute(params, game, p1, source)
+        assert c1.damage_marked == 2
+        assert c2.damage_marked == 2
