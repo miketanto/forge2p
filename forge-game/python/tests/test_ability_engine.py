@@ -743,3 +743,106 @@ class TestCostParsing:
         assert cost.tap is True
         assert cost.sacrifice_self is True
         assert cost.mana_cost == "2"
+
+
+# ---------------------------------------------------------------------------
+# Phase 8: Targeting + Integration
+# ---------------------------------------------------------------------------
+
+class TestValidTgtsFiltering:
+    def test_filter_any_includes_creatures_and_players(self):
+        """ValidTgts$ Any should include creatures and players."""
+        from forge2p.card_script.ability_engine import get_valid_targets
+        game = build_game()
+        p1 = game.players[0]
+        p2 = game.players[1]
+
+        from forge2p.zone import ZoneType
+        creature = Card(card_id=9100, name="Bear", owner_id=2,
+                        types=("Creature",), power=2, toughness=2)
+        creature.controller_id = 2
+        p2.zone(ZoneType.BATTLEFIELD).add(creature)
+
+        targets = get_valid_targets(game, p1, "Any")
+        assert p1 in targets
+        assert p2 in targets
+        assert creature in targets
+
+    def test_filter_creature_only(self):
+        """ValidTgts$ Creature only returns creatures."""
+        from forge2p.card_script.ability_engine import get_valid_targets
+        game = build_game()
+        p1 = game.players[0]
+        p2 = game.players[1]
+
+        from forge2p.zone import ZoneType
+        creature = Card(card_id=9101, name="Bear", owner_id=2,
+                        types=("Creature",), power=2, toughness=2)
+        creature.controller_id = 2
+        p2.zone(ZoneType.BATTLEFIELD).add(creature)
+
+        targets = get_valid_targets(game, p1, "Creature")
+        assert creature in targets
+        assert p1 not in targets
+        assert p2 not in targets
+
+    def test_filter_player_only(self):
+        """ValidTgts$ Player only returns players."""
+        from forge2p.card_script.ability_engine import get_valid_targets
+        game = build_game()
+        p1 = game.players[0]
+
+        targets = get_valid_targets(game, p1, "Player")
+        assert p1 in targets
+        assert game.players[1] in targets
+
+    def test_filter_creature_opp_ctrl(self):
+        """ValidTgts$ Creature.OppCtrl only returns opponent's creatures."""
+        from forge2p.card_script.ability_engine import get_valid_targets
+        game = build_game()
+        p1 = game.players[0]
+        p2 = game.players[1]
+
+        from forge2p.zone import ZoneType
+        my_creature = Card(card_id=9102, name="My Bear", owner_id=1,
+                           types=("Creature",), power=2, toughness=2)
+        my_creature.controller_id = 1
+        p1.zone(ZoneType.BATTLEFIELD).add(my_creature)
+
+        opp_creature = Card(card_id=9103, name="Opp Goblin", owner_id=2,
+                            types=("Creature",), power=1, toughness=1)
+        opp_creature.controller_id = 2
+        p2.zone(ZoneType.BATTLEFIELD).add(opp_creature)
+
+        targets = get_valid_targets(game, p1, "Creature.OppCtrl")
+        assert opp_creature in targets
+        assert my_creature not in targets
+
+
+class TestScriptBasedResolution:
+    def test_script_lightning_bolt_via_engine(self):
+        """Execute a Lightning Bolt effect purely through the AbilityEngine."""
+        game = build_game()
+        engine = build_default_engine()
+        p1 = game.players[0]
+        p2 = game.players[1]
+
+        bolt = Card(card_id=9110, name="Lightning Bolt", owner_id=1,
+                    types=("Instant",), mana_cost="R")
+
+        starting_life = p2.life
+        params = {"api_type": "DealDamage", "NumDmg$": "3", "ValidTgts$": "Any"}
+        engine.execute(params, game, p1, bolt, target=p2)
+
+        assert p2.life == starting_life - 3
+
+    def test_parse_svar_string(self):
+        """_parse_svar_string correctly parses a full ability line."""
+        from forge2p.card_script.ability_engine import _parse_svar_string
+        result = _parse_svar_string(
+            "SP$ DealDamage | ValidTgts$ Any | NumDmg$ 3 | SpellDescription$ deals 3 damage"
+        )
+        assert result["api_type"] == "DealDamage"
+        assert result["ValidTgts$"] == "Any"
+        assert result["NumDmg$"] == "3"
+        assert result["SpellDescription$"] == "deals 3 damage"

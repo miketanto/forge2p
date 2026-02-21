@@ -416,6 +416,43 @@ def _collect_valid_cards(ctx: AbilityContext, valid_cards: str) -> list:
 
 
 # ---------------------------------------------------------------------------
+# Targeting
+# ---------------------------------------------------------------------------
+
+def get_valid_targets(game: Any, controller: Any, valid_tgts: str) -> list:
+    """Return valid targets based on a ValidTgts$ string.
+
+    Supports: Any, Creature, Player, Creature.YouCtrl, Creature.OppCtrl,
+    Permanent, Permanent.nonLand, etc.
+    """
+    from ..zone import ZoneType
+
+    parts = valid_tgts.split(".")
+    base = parts[0].lower() if parts else ""
+    qualifier = parts[1].lower() if len(parts) > 1 else ""
+    results: list = []
+
+    if base in ("any", "creature", "permanent"):
+        for player in game.players:
+            battlefield = player.zone(ZoneType.BATTLEFIELD)
+            for card in battlefield:
+                if base == "creature" and not card.is_creature():
+                    continue
+                if qualifier == "youctrl" and card.controller_id != controller.player_id:
+                    continue
+                if qualifier == "oppctrl" and card.controller_id == controller.player_id:
+                    continue
+                if qualifier == "nonland" and card.is_land():
+                    continue
+                results.append(card)
+
+    if base in ("any", "player"):
+        results.extend(game.players)
+
+    return results
+
+
+# ---------------------------------------------------------------------------
 # Default engine factory
 # ---------------------------------------------------------------------------
 
