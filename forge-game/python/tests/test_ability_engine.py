@@ -183,3 +183,102 @@ class TestDamageAllHandler:
         engine.execute(params, game, p1, source)
         assert c1.damage_marked == 2
         assert c2.damage_marked == 2
+
+
+# ---------------------------------------------------------------------------
+# Phase 3: Pump Effects
+# ---------------------------------------------------------------------------
+
+class TestPumpHandler:
+    """Test the Pump ApiType handler."""
+
+    def test_pump_target_creature(self):
+        """Giant Growth: SP$ Pump | NumAtt$ +3 | NumDef$ +3 → +3/+3 until EOT."""
+        game = build_game()
+        engine = build_default_engine()
+        p1 = game.players[0]
+        creature = Card(card_id=9020, name="Bear", owner_id=1,
+                        types=("Creature",), power=2, toughness=2)
+
+        params = {"api_type": "Pump", "NumAtt$": "+3", "NumDef$": "+3"}
+        engine.execute(params, game, p1, creature, target=creature)
+
+        assert creature.effective_power == 5    # 2 + 3
+        assert creature.effective_toughness == 5  # 2 + 3
+        # Should use temporary effects (clears at cleanup)
+        assert len(creature.temporary_effects) == 1
+
+    def test_pump_with_keyword_grant(self):
+        """Pump with KW$ Haste — grants keyword until EOT."""
+        game = build_game()
+        engine = build_default_engine()
+        p1 = game.players[0]
+        creature = Card(card_id=9021, name="Bear", owner_id=1,
+                        types=("Creature",), power=2, toughness=2)
+
+        params = {"api_type": "Pump", "NumAtt$": "+1", "NumDef$": "+0",
+                  "KW$": "Haste"}
+        engine.execute(params, game, p1, creature, target=creature)
+
+        assert creature.effective_power == 3
+        assert creature.has_keyword("HASTE")
+
+    def test_pump_self_via_defined(self):
+        """Pump self: Defined$ Self | NumAtt$ +1 | NumDef$ +1."""
+        game = build_game()
+        engine = build_default_engine()
+        p1 = game.players[0]
+        creature = Card(card_id=9022, name="Pumping Creature", owner_id=1,
+                        types=("Creature",), power=1, toughness=1)
+
+        params = {"api_type": "Pump", "NumAtt$": "+1", "NumDef$": "+1",
+                  "Defined$": "Self"}
+        engine.execute(params, game, p1, creature, target=None)
+
+        assert creature.effective_power == 2
+        assert creature.effective_toughness == 2
+
+
+class TestPumpAllHandler:
+    """Test the PumpAll ApiType handler."""
+
+    def test_pump_all_your_creatures(self):
+        """All your creatures get +1/+0 and haste (Goblin Bushwhacker style)."""
+        game = build_game()
+        engine = build_default_engine()
+        p1 = game.players[0]
+        p2 = game.players[1]
+
+        from forge2p.zone import ZoneType
+        bf1 = p1.zone(ZoneType.BATTLEFIELD)
+        bf2 = p2.zone(ZoneType.BATTLEFIELD)
+
+        c1 = Card(card_id=9030, name="Goblin A", owner_id=1,
+                  types=("Creature",), power=1, toughness=1)
+        c1.controller_id = 1
+        bf1.add(c1)
+
+        c2 = Card(card_id=9031, name="Goblin B", owner_id=1,
+                  types=("Creature",), power=2, toughness=1)
+        c2.controller_id = 1
+        bf1.add(c2)
+
+        opp_creature = Card(card_id=9032, name="Opp Bear", owner_id=2,
+                            types=("Creature",), power=2, toughness=2)
+        opp_creature.controller_id = 2
+        bf2.add(opp_creature)
+
+        source = Card(card_id=9033, name="Bushwhacker", owner_id=1,
+                      types=("Creature",), power=1, toughness=1)
+
+        params = {"api_type": "PumpAll", "NumAtt$": "+1", "NumDef$": "+0",
+                  "KW$": "Haste", "ValidCards$": "Creature.YouCtrl"}
+        engine.execute(params, game, p1, source)
+
+        assert c1.effective_power == 2  # 1 + 1
+        assert c2.effective_power == 3  # 2 + 1
+        assert c1.has_keyword("HASTE")
+        assert c2.has_keyword("HASTE")
+        # Opponent's creature should NOT be affected
+        assert opp_creature.effective_power == 2
+        assert not opp_creature.has_keyword("HASTE")

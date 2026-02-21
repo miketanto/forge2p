@@ -140,6 +140,54 @@ def _handle_damage_all(ctx: AbilityContext) -> None:
         deal_damage(card, amount, source_id=source_id, game=ctx.game)
 
 
+def _parse_pump_value(s: str) -> int:
+    """Parse a pump value like '+3', '-1', or '3' to an int."""
+    s = s.strip()
+    if s.startswith("+"):
+        return int(s[1:])
+    return int(s)
+
+
+def _handle_pump(ctx: AbilityContext) -> None:
+    """Handle Pump: apply power/toughness modification and optional keywords."""
+    from ..card import TemporaryEffect
+
+    att = _parse_pump_value(ctx.params.get("NumAtt$", "0"))
+    def_ = _parse_pump_value(ctx.params.get("NumDef$", "0"))
+    kw_str = ctx.params.get("KW$", "")
+    keywords = {k.strip().upper() for k in kw_str.split(",") if k.strip()} if kw_str else set()
+
+    target = ctx.target
+    if target is None:
+        defined = ctx.params.get("Defined$")
+        if defined:
+            target = _resolve_defined_target(ctx, defined)
+
+    if target is None:
+        return
+
+    target.temporary_effects.append(TemporaryEffect(
+        power_mod=att, toughness_mod=def_, keywords_granted=keywords,
+    ))
+
+
+def _handle_pump_all(ctx: AbilityContext) -> None:
+    """Handle PumpAll: apply pump to all matching cards."""
+    from ..card import TemporaryEffect
+
+    att = _parse_pump_value(ctx.params.get("NumAtt$", "0"))
+    def_ = _parse_pump_value(ctx.params.get("NumDef$", "0"))
+    kw_str = ctx.params.get("KW$", "")
+    keywords = {k.strip().upper() for k in kw_str.split(",") if k.strip()} if kw_str else set()
+    valid_cards = ctx.params.get("ValidCards$", "Creature")
+
+    targets = _collect_valid_cards(ctx, valid_cards)
+    for card in targets:
+        card.temporary_effects.append(TemporaryEffect(
+            power_mod=att, toughness_mod=def_, keywords_granted=keywords,
+        ))
+
+
 def _collect_valid_cards(ctx: AbilityContext, valid_cards: str) -> list:
     """Collect cards matching a ValidCards$ filter string."""
     from ..zone import ZoneType
@@ -171,6 +219,8 @@ def build_default_engine() -> AbilityEngine:
     engine = AbilityEngine()
     engine.register_handler(ApiType.DealDamage, _handle_deal_damage)
     engine.register_handler(ApiType.DamageAll, _handle_damage_all)
+    engine.register_handler(ApiType.Pump, _handle_pump)
+    engine.register_handler(ApiType.PumpAll, _handle_pump_all)
     return engine
 
 
