@@ -57,3 +57,7 @@ class ApiType(Enum):
     ChooseColor = "ChooseColor"
     ChooseCard = "ChooseCard"
     ChoosePlayer = "ChoosePlayer"
+
+    # Conditional / branching
+    Branch = "Branch"
+    GenericChoice = "GenericChoice"

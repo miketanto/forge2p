@@ -571,6 +571,70 @@ def _handle_choose_player(ctx: AbilityContext) -> None:
             ctx.params["_chosen_player"] = opponents[0]
 
 
+def _handle_branch(ctx: AbilityContext) -> None:
+    """Handle Branch: conditional if/else that executes one of two SVars.
+
+    Checks ``BranchConditionSVar$`` against ``BranchConditionSVarCompare$``.
+    Executes ``TrueSubAbility$`` or ``FalseSubAbility$`` accordingly.
+    """
+    svars: Dict[str, str] = ctx.params.get("_svars") or {}  # type: ignore[assignment]
+    if not svars and ctx.card and hasattr(ctx.card, "card_script") and ctx.card.card_script:
+        svars = getattr(ctx.card.card_script, "svars", {}) or {}
+
+    # Evaluate condition
+    condition_svar = ctx.params.get("BranchConditionSVar$", "")
+    compare = ctx.params.get("BranchConditionSVarCompare$", "GE1")
+    true_key = ctx.params.get("TrueSubAbility$", "")
+    false_key = ctx.params.get("FalseSubAbility$", "")
+
+    # Simple condition evaluation: check if SVar resolves to >= 1
+    condition_met = False
+    if condition_svar:
+        svar_value = svars.get(condition_svar, "")
+        # Try to parse as a number
+        try:
+            val = int(svar_value)
+            if compare == "GE1":
+                condition_met = val >= 1
+            elif compare.startswith("GE"):
+                threshold = int(compare[2:])
+                condition_met = val >= threshold
+            else:
+                condition_met = val >= 1
+        except (ValueError, TypeError):
+            # If SVar is not a number, treat as false
+            condition_met = False
+
+    branch_key = true_key if condition_met else false_key
+    if branch_key and svars and branch_key in svars:
+        _resolve_sub_params(_parse_svar_string(svars[branch_key]), ctx)
+
+
+def _handle_generic_choice(ctx: AbilityContext) -> None:
+    """Handle GenericChoice: player makes a choice from options.
+
+    For non-RL contexts, auto-picks the fallback ability if available,
+    otherwise picks the first choice.
+    """
+    svars: Dict[str, str] = ctx.params.get("_svars") or {}  # type: ignore[assignment]
+    if not svars and ctx.card and hasattr(ctx.card, "card_script") and ctx.card.card_script:
+        svars = getattr(ctx.card.card_script, "svars", {}) or {}
+
+    fallback = ctx.params.get("FallbackAbility$", "")
+    choices_str = ctx.params.get("Choices$", "")
+
+    # Auto-pick: use fallback if available
+    if fallback and fallback in svars:
+        _resolve_sub_params(_parse_svar_string(svars[fallback]), ctx)
+        return
+
+    # Otherwise pick first choice
+    if choices_str:
+        choices = [c.strip() for c in choices_str.split(",") if c.strip()]
+        if choices and choices[0] in svars:
+            _resolve_sub_params(_parse_svar_string(svars[choices[0]]), ctx)
+
+
 def _collect_valid_cards(ctx: AbilityContext, valid_cards: str) -> list:
     """Collect cards matching a ValidCards$ filter string."""
     from ..zone import ZoneType
@@ -659,6 +723,8 @@ def build_default_engine() -> AbilityEngine:
     engine.register_handler(ApiType.ChooseColor, _handle_choose_color)
     engine.register_handler(ApiType.ChooseCard, _handle_choose_card)
     engine.register_handler(ApiType.ChoosePlayer, _handle_choose_player)
+    engine.register_handler(ApiType.Branch, _handle_branch)
+    engine.register_handler(ApiType.GenericChoice, _handle_generic_choice)
     return engine
 
 

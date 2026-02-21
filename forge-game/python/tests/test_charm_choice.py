@@ -746,3 +746,146 @@ class TestChoosePlayerApi:
         engine.execute(params, game, p1, card)
 
         assert params.get("_chosen_player") == p2
+
+
+# ---------------------------------------------------------------------------
+# Phase 6: Branch + GenericChoice APIs
+# ---------------------------------------------------------------------------
+
+
+class TestBranchApi:
+    """Test Branch ApiType and handler."""
+
+    def test_branch_enum_exists(self):
+        assert hasattr(ApiType, "Branch")
+        assert ApiType.Branch.value == "Branch"
+
+    def test_branch_registered(self):
+        engine = build_default_engine()
+        assert ApiType.Branch in engine._handlers
+
+    def test_branch_condition_true_executes_true_sub(self):
+        """When condition is true, TrueSubAbility$ fires."""
+        game = build_game()
+        p1 = game.players[0]
+        card = Card(card_id=1400, name="Brancher", owner_id=p1.player_id)
+
+        engine = build_default_engine()
+        params = {
+            "api_type": "Branch",
+            "BranchConditionSVar$": "X",
+            "BranchConditionSVarCompare$": "GE1",
+            "TrueSubAbility$": "DBDraw",
+            "FalseSubAbility$": "DBDamage",
+            "_svars": {
+                "X": "1",  # condition met (1 >= 1)
+                "DBDraw": "DB$ GainLife | Defined$ You | LifeAmount$ 5",
+                "DBDamage": "DB$ GainLife | Defined$ You | LifeAmount$ 1",
+            },
+        }
+
+        starting_life = p1.life
+        engine.execute(params, game, p1, card)
+        assert p1.life == starting_life + 5  # TrueSubAbility fired
+
+    def test_branch_condition_false_executes_false_sub(self):
+        """When condition is false, FalseSubAbility$ fires."""
+        game = build_game()
+        p1 = game.players[0]
+        card = Card(card_id=1401, name="Brancher", owner_id=p1.player_id)
+
+        engine = build_default_engine()
+        params = {
+            "api_type": "Branch",
+            "BranchConditionSVar$": "X",
+            "BranchConditionSVarCompare$": "GE1",
+            "TrueSubAbility$": "DBDraw",
+            "FalseSubAbility$": "DBDamage",
+            "_svars": {
+                "X": "0",  # condition NOT met (0 < 1)
+                "DBDraw": "DB$ GainLife | Defined$ You | LifeAmount$ 5",
+                "DBDamage": "DB$ GainLife | Defined$ You | LifeAmount$ 1",
+            },
+        }
+
+        starting_life = p1.life
+        engine.execute(params, game, p1, card)
+        assert p1.life == starting_life + 1  # FalseSubAbility fired
+
+    def test_branch_ge_threshold(self):
+        """Branch with GE3 threshold: value 2 → false."""
+        game = build_game()
+        p1 = game.players[0]
+        card = Card(card_id=1402, name="Brancher", owner_id=p1.player_id)
+
+        engine = build_default_engine()
+        params = {
+            "api_type": "Branch",
+            "BranchConditionSVar$": "X",
+            "BranchConditionSVarCompare$": "GE3",
+            "TrueSubAbility$": "True",
+            "FalseSubAbility$": "False",
+            "_svars": {
+                "X": "2",  # 2 < 3
+                "True": "DB$ GainLife | Defined$ You | LifeAmount$ 10",
+                "False": "DB$ GainLife | Defined$ You | LifeAmount$ 1",
+            },
+        }
+
+        starting_life = p1.life
+        engine.execute(params, game, p1, card)
+        assert p1.life == starting_life + 1
+
+
+class TestGenericChoiceApi:
+    """Test GenericChoice ApiType and handler."""
+
+    def test_generic_choice_enum_exists(self):
+        assert hasattr(ApiType, "GenericChoice")
+        assert ApiType.GenericChoice.value == "GenericChoice"
+
+    def test_generic_choice_registered(self):
+        engine = build_default_engine()
+        assert ApiType.GenericChoice in engine._handlers
+
+    def test_generic_choice_uses_fallback(self):
+        """Auto-pick should use FallbackAbility$ when available."""
+        game = build_game()
+        p1 = game.players[0]
+        card = Card(card_id=1500, name="Chooser", owner_id=p1.player_id)
+
+        engine = build_default_engine()
+        params = {
+            "api_type": "GenericChoice",
+            "Choices$": "OptionA,OptionB",
+            "FallbackAbility$": "Fallback",
+            "_svars": {
+                "OptionA": "DB$ GainLife | Defined$ You | LifeAmount$ 2",
+                "OptionB": "DB$ GainLife | Defined$ You | LifeAmount$ 3",
+                "Fallback": "DB$ GainLife | Defined$ You | LifeAmount$ 10",
+            },
+        }
+
+        starting_life = p1.life
+        engine.execute(params, game, p1, card)
+        assert p1.life == starting_life + 10  # Fallback used
+
+    def test_generic_choice_picks_first_when_no_fallback(self):
+        """Without fallback, auto-picks first choice."""
+        game = build_game()
+        p1 = game.players[0]
+        card = Card(card_id=1501, name="Chooser", owner_id=p1.player_id)
+
+        engine = build_default_engine()
+        params = {
+            "api_type": "GenericChoice",
+            "Choices$": "OptionA,OptionB",
+            "_svars": {
+                "OptionA": "DB$ GainLife | Defined$ You | LifeAmount$ 7",
+                "OptionB": "DB$ GainLife | Defined$ You | LifeAmount$ 3",
+            },
+        }
+
+        starting_life = p1.life
+        engine.execute(params, game, p1, card)
+        assert p1.life == starting_life + 7
