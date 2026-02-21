@@ -9,6 +9,9 @@ from forge2p.card_script.trigger_parser import (
     map_trigger_mode, build_trigger_condition, build_trigger_effect,
     register_card_triggers, ParsedTrigger,
 )
+from forge2p.card_script.static_parser import (
+    build_static_effect, register_card_statics, ParsedStatic,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -710,3 +713,137 @@ class TestRegisterCardTriggers:
         })
         handler.dispatch(event)
         assert len(calls) == 0
+
+
+# ---------------------------------------------------------------------------
+# Phase 5: Static Effect Parser Tests
+# ---------------------------------------------------------------------------
+
+class TestBuildStaticEffect:
+    """Test build_static_effect creates BoundStaticEffect from parsed S: lines."""
+
+    def test_glorious_anthem_pump(self):
+        """Glorious Anthem: Creatures you control get +1/+1."""
+        source = _make_card(card_id=100, name="Glorious Anthem",
+                           types=("Enchantment",), power=None, toughness=None,
+                           controller_id=0)
+        parsed = ParsedStatic(params={
+            "Mode": "Continuous",
+            "Affected": "Creature.YouCtrl",
+            "AddPower": "1",
+            "AddToughness": "1",
+        })
+
+        # Create some creatures
+        own_creature = _make_card(card_id=1, name="Bear", controller_id=0, power=2, toughness=2)
+        opp_creature = _make_card(card_id=2, name="Opp Bear", controller_id=1, power=2, toughness=2)
+        own_land = _make_card(card_id=3, name="Forest", types=("Land",), power=None, toughness=None,
+                             controller_id=0)
+
+        all_cards = [own_creature, opp_creature, own_land]
+
+        bound = build_static_effect(parsed, source, all_cards)
+        assert bound is not None
+
+        # Apply — should modify own creature only
+        bound.apply()
+        assert own_creature.power == 3  # 2 + 1
+        assert own_creature.toughness == 3
+        assert opp_creature.power == 2  # unchanged
+        assert opp_creature.toughness == 2
+
+    def test_add_keyword(self):
+        """Static effect that grants a keyword to affected creatures."""
+        source = _make_card(card_id=100, name="Archetype of Courage",
+                           types=("Enchantment", "Creature"), power=2, toughness=2,
+                           controller_id=0)
+        parsed = ParsedStatic(params={
+            "Mode": "Continuous",
+            "Affected": "Creature.YouCtrl",
+            "AddKeyword": "First Strike",
+        })
+
+        creature = _make_card(card_id=1, name="Bear", controller_id=0)
+        bound = build_static_effect(parsed, source, [creature])
+        bound.apply()
+        assert creature.has_keyword("FIRST STRIKE")
+
+    def test_pump_only_affects_matching(self):
+        """Static effect should only pump matching cards."""
+        source = _make_card(card_id=100, name="Lord", types=("Creature",),
+                           controller_id=0)
+        parsed = ParsedStatic(params={
+            "Mode": "Continuous",
+            "Affected": "Creature.YouCtrl+Other",
+            "AddPower": "1",
+            "AddToughness": "1",
+        })
+
+        other_own = _make_card(card_id=1, name="Bear", controller_id=0)
+        self_creature = _make_card(card_id=100, name="Lord", controller_id=0)
+        opp = _make_card(card_id=2, name="Opp Bear", controller_id=1)
+
+        bound = build_static_effect(parsed, source, [other_own, self_creature, opp])
+        bound.apply()
+        assert other_own.power == 3  # pumped
+        assert self_creature.power == 2  # not pumped (self = Other excludes)
+        assert opp.power == 2  # not pumped (OppCtrl)
+
+
+class TestRegisterCardStatics:
+    """Test register_card_statics wires S: lines into StaticEffects."""
+
+    def test_register_and_apply(self):
+        """Register a static effect and apply all."""
+        from forge2p.static_effects import StaticEffects
+
+        static_effects = StaticEffects()
+        source = _make_card(card_id=100, name="Anthem", types=("Enchantment",),
+                           power=None, toughness=None, controller_id=0)
+
+        statics_data = [
+            ParsedStatic(params={
+                "Mode": "Continuous",
+                "Affected": "Creature.YouCtrl",
+                "AddPower": "2",
+                "AddToughness": "2",
+            }),
+        ]
+
+        creature = _make_card(card_id=1, name="Bear", controller_id=0)
+        all_cards = [creature]
+
+        effects = register_card_statics(source, statics_data, static_effects, all_cards)
+        assert len(effects) == 1
+
+        static_effects.apply_all()
+        assert creature.power == 4  # 2 + 2
+        assert creature.toughness == 4
+
+    def test_unregister(self):
+        """Returned effects can be removed from StaticEffects."""
+        from forge2p.static_effects import StaticEffects
+
+        static_effects = StaticEffects()
+        source = _make_card(card_id=100, name="Anthem", types=("Enchantment",),
+                           power=None, toughness=None, controller_id=0)
+
+        statics_data = [
+            ParsedStatic(params={
+                "Mode": "Continuous",
+                "Affected": "Creature.YouCtrl",
+                "AddPower": "1",
+            }),
+        ]
+
+        creature = _make_card(card_id=1, name="Bear", controller_id=0)
+        effects = register_card_statics(source, statics_data, static_effects, [creature])
+
+        # Remove the effect
+        for e in effects:
+            static_effects.remove(e)
+
+        # Reset creature stats and apply — should not change
+        creature.power = 2
+        static_effects.apply_all()
+        assert creature.power == 2  # unchanged
