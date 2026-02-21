@@ -669,3 +669,225 @@ Oracle:If a card or token would be put into a graveyard from anywhere, exile it 
         assert r.params["Destination"] == "Graveyard"
         assert r.params["ReplaceWith"] == "Exile"
         assert "exile it instead" in r.description
+
+
+# ── Phase 6: Full End-to-End Script Parser Tests ────────────────────────────
+
+
+class TestFullParseCardScript:
+    """End-to-end tests parsing real Forge card scripts."""
+
+    def test_lightning_bolt_full(self):
+        text = """\
+Name:Lightning Bolt
+ManaCost:R
+Types:Instant
+A:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 3 | SpellDescription$ CARDNAME deals 3 damage to any target.
+Oracle:Lightning Bolt deals 3 damage to any target.
+"""
+        cs = parse_card_script(text)
+        assert cs.name == "Lightning Bolt"
+        assert cs.mana_cost == "R"
+        assert cs.types == ("Instant",)
+        assert cs.pt is None
+        assert len(cs.abilities) == 1
+        assert cs.abilities[0].api_type == "DealDamage"
+
+    def test_giant_growth_full(self):
+        text = """\
+Name:Giant Growth
+ManaCost:G
+Types:Instant
+A:SP$ Pump | ValidTgts$ Creature | NumAtt$ +3 | NumDef$ +3 | SpellDescription$ Target creature gets +3/+3 until end of turn.
+Oracle:Target creature gets +3/+3 until end of turn.
+"""
+        cs = parse_card_script(text)
+        assert cs.name == "Giant Growth"
+        assert cs.types == ("Instant",)
+        assert cs.abilities[0].api_type == "Pump"
+        assert cs.abilities[0].params["NumAtt"] == "+3"
+
+    def test_serra_angel_full(self):
+        text = """\
+Name:Serra Angel
+ManaCost:3 W W
+Types:Creature Angel
+PT:4/4
+K:Flying
+K:Vigilance
+Oracle:Flying, vigilance
+"""
+        cs = parse_card_script(text)
+        assert cs.name == "Serra Angel"
+        assert cs.pt == (4, 4)
+        assert "Flying" in cs.keywords
+        assert "Vigilance" in cs.keywords
+        assert len(cs.keywords) == 2
+
+    def test_soul_warden_full(self):
+        text = """\
+Name:Soul Warden
+ManaCost:W
+Types:Creature Human Cleric
+PT:1/1
+T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.Other | TriggerZones$ Battlefield | Execute$ TrigGainLife | TriggerDescription$ Whenever another creature enters the battlefield, you gain 1 life.
+SVar:TrigGainLife:DB$ GainLife | Defined$ You | LifeAmount$ 1
+Oracle:Whenever another creature enters the battlefield, you gain 1 life.
+"""
+        cs = parse_card_script(text)
+        assert cs.name == "Soul Warden"
+        assert cs.types == ("Creature",)
+        assert cs.subtypes == ("Human", "Cleric")
+        assert cs.pt == (1, 1)
+        assert len(cs.triggers) == 1
+        assert cs.triggers[0].mode == "ChangesZone"
+        assert "TrigGainLife" in cs.svars
+
+    def test_llanowar_elves_full(self):
+        text = """\
+Name:Llanowar Elves
+ManaCost:G
+Types:Creature Elf Druid
+PT:1/1
+A:AB$ Mana | Produced$ G | SpellDescription$ Add {G}.
+Oracle:{T}: Add {G}.
+"""
+        cs = parse_card_script(text)
+        assert cs.name == "Llanowar Elves"
+        assert cs.subtypes == ("Elf", "Druid")
+        assert cs.abilities[0].record_type == "AB"
+        assert cs.abilities[0].api_type == "Mana"
+
+    def test_grizzly_bears_full(self):
+        text = """\
+Name:Grizzly Bears
+ManaCost:1 G
+Types:Creature Bear
+PT:2/2
+Oracle:Grizzly Bears is a simple 2/2 for 1G.
+"""
+        cs = parse_card_script(text)
+        assert cs.name == "Grizzly Bears"
+        assert cs.mana_cost == "1 G"
+        assert cs.pt == (2, 2)
+        assert len(cs.abilities) == 0
+        assert len(cs.keywords) == 0
+
+    def test_blood_artist_full(self):
+        text = """\
+Name:Blood Artist
+ManaCost:1 B
+Types:Creature Vampire
+PT:0/1
+T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature | TriggerZones$ Battlefield | Execute$ TrigDrain | TriggerDescription$ Whenever Blood Artist or another creature dies, target opponent loses 1 life and you gain 1 life.
+SVar:TrigDrain:DB$ LoseLife | Defined$ Targeted | LifeAmount$ 1 | SubAbility$ TrigGain
+SVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ 1
+Oracle:Whenever Blood Artist or another creature dies, target opponent loses 1 life and you gain 1 life.
+"""
+        cs = parse_card_script(text)
+        assert cs.name == "Blood Artist"
+        assert cs.pt == (0, 1)
+        assert len(cs.triggers) == 1
+        assert len(cs.svars) == 2
+
+    def test_monastery_swiftspear_full(self):
+        text = """\
+Name:Monastery Swiftspear
+ManaCost:R
+Types:Creature Human Monk
+PT:1/2
+K:Haste
+K:Prowess
+Oracle:Haste, prowess
+"""
+        cs = parse_card_script(text)
+        assert cs.name == "Monastery Swiftspear"
+        assert "Haste" in cs.keywords
+        assert "Prowess" in cs.keywords
+        assert cs.pt == (1, 2)
+
+    def test_goblin_bushwhacker_full(self):
+        text = """\
+Name:Goblin Bushwhacker
+ManaCost:R
+Types:Creature Goblin Warrior
+PT:1/1
+K:Kicker:R
+T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | TriggerZones$ Battlefield | CheckSVar$ Kicked | SVarCompare$ GE1 | Execute$ TrigPump | TriggerDescription$ When CARDNAME enters the battlefield, if it was kicked, creatures you control get +1/+0 and gain haste until end of turn.
+SVar:TrigPump:DB$ PumpAll | ValidCards$ Creature.YouCtrl | NumAtt$ +1 | NumDef$ +0
+SVar:Kicked:Count$Kicked
+Oracle:Kicker {R}. When Goblin Bushwhacker enters the battlefield, if it was kicked, creatures you control get +1/+0 and gain haste until end of turn.
+"""
+        cs = parse_card_script(text)
+        assert cs.name == "Goblin Bushwhacker"
+        assert "Kicker" in cs.keywords
+        assert cs.keyword_params["Kicker"] == "R"
+        assert len(cs.triggers) == 1
+        assert len(cs.svars) == 2
+
+    def test_wrath_of_god_full(self):
+        text = """\
+Name:Wrath of God
+ManaCost:2 W W
+Types:Sorcery
+A:SP$ DestroyAll | ValidCards$ Creature | SpellDescription$ Destroy all creatures. They can't be regenerated.
+Oracle:Destroy all creatures. They can't be regenerated.
+"""
+        cs = parse_card_script(text)
+        assert cs.name == "Wrath of God"
+        assert cs.types == ("Sorcery",)
+        assert cs.abilities[0].api_type == "DestroyAll"
+
+    def test_alternate_section_skipped(self):
+        text = """\
+Name:Delver of Secrets
+ManaCost:U
+Types:Creature Human Wizard
+PT:1/1
+Oracle:At the beginning of your upkeep, look at the top card of your library. You may reveal that card. If an instant or sorcery card is revealed this way, transform Delver of Secrets.
+ALTERNATE
+Name:Insectile Aberration
+ManaCost:U
+Types:Creature Human Insect
+PT:3/2
+K:Flying
+Oracle:Flying
+"""
+        cs = parse_card_script(text)
+        assert cs.name == "Delver of Secrets"
+        assert cs.pt == (1, 1)
+        # Should NOT pick up the alternate side's properties
+        assert "Flying" not in cs.keywords
+
+    def test_unknown_lines_skipped(self):
+        text = """\
+Name:Test Card
+ManaCost:1
+Types:Instant
+UnknownField:some value
+AnotherWeirdLine
+A:SP$ DealDamage | NumDmg$ 1 | ValidTgts$ Any | SpellDescription$ Deal 1.
+Oracle:Test.
+"""
+        cs = parse_card_script(text)
+        assert cs.name == "Test Card"
+        assert len(cs.abilities) == 1
+
+    def test_missing_name_raises(self):
+        text = """\
+ManaCost:R
+Types:Instant
+Oracle:Test.
+"""
+        with pytest.raises(ValueError, match="Name"):
+            parse_card_script(text)
+
+    def test_no_cost_mana(self):
+        text = """\
+Name:Ancestral Vision
+ManaCost:no cost
+Types:Sorcery
+Oracle:Suspend 4—{U}. Target player draws three cards.
+"""
+        cs = parse_card_script(text)
+        assert cs.mana_cost is None

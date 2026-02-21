@@ -224,9 +224,10 @@ def _parse_svar_line(content: str) -> Tuple[str, str]:
 def parse_card_script(text: str) -> CardScript:
     """Parse a Forge .txt card script into a CardScript dataclass.
 
-    Currently handles header fields (Name, ManaCost, Types, PT, Oracle,
-    Loyalty, DeckHas, DeckHints, Text). K:, A:, T:, S:, R:, SVar: lines
-    are parsed in later phases.
+    Handles all standard line types: Name, ManaCost, Types, PT, Oracle,
+    Loyalty, DeckHas, DeckHints, Text, K:, A:, T:, S:, R:, SVar:.
+    ALTERNATE sections (double-faced cards) are skipped.
+    Unknown lines are ignored gracefully.
     """
     name: Optional[str] = None
     mana_cost: Optional[str] = None
@@ -245,10 +246,18 @@ def parse_card_script(text: str) -> CardScript:
     statics: List[ParsedStatic] = []
     replacements: List[ParsedReplacement] = []
     svars: Dict[str, str] = {}
+    in_alternate = False
 
     for line in text.splitlines():
         line = line.strip()
         if not line:
+            continue
+
+        # Skip ALTERNATE sections (double-faced / split cards)
+        if line == "ALTERNATE":
+            in_alternate = True
+            continue
+        if in_alternate:
             continue
 
         if line.startswith("Name:"):
