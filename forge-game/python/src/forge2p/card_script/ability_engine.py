@@ -453,6 +453,67 @@ def _handle_delayed_trigger(ctx: AbilityContext) -> None:
     ctx.game.trigger_handler.register_delayed(dt)
 
 
+def _handle_loses_game(ctx: AbilityContext) -> None:
+    """Handle LosesGame: target player loses the game."""
+    defined = ctx.params.get("Defined$", "You")
+    player = _resolve_defined_target(ctx, defined)
+    if player is None:
+        return
+    # The opponent wins
+    opponents = ctx.game.opponents(player.player_id)
+    if opponents:
+        ctx.game.finish(opponents[0].player_id)
+
+
+def _handle_wins_game(ctx: AbilityContext) -> None:
+    """Handle WinsGame: target player wins the game."""
+    defined = ctx.params.get("Defined$", "You")
+    player = _resolve_defined_target(ctx, defined)
+    if player is None:
+        return
+    ctx.game.finish(player.player_id)
+
+
+def _handle_end_turn(ctx: AbilityContext) -> None:
+    """Handle EndTurn: end the current turn immediately.
+
+    Structural placeholder. Full implementation would clear the stack
+    and skip to cleanup phase.
+    """
+    pass
+
+
+def _handle_change_targets(ctx: AbilityContext) -> None:
+    """Handle ChangeTargets: redirect a spell's target.
+
+    Structural placeholder. Full implementation would modify the
+    pending target of a spell on the stack.
+    """
+    pass
+
+
+def _handle_reveal_hand(ctx: AbilityContext) -> None:
+    """Handle RevealHand: reveal target player's hand (information effect)."""
+    # Information-only effect — no game state change needed
+    pass
+
+
+def _handle_name_card(ctx: AbilityContext) -> None:
+    """Handle NameCard: name a card for restriction effects."""
+    # Structural placeholder — naming is tracked by the card script system
+    pass
+
+
+def _handle_poison(ctx: AbilityContext) -> None:
+    """Handle Poison: give target player poison counters."""
+    defined = ctx.params.get("Defined$", "Opponent")
+    player = _resolve_defined_target(ctx, defined)
+    if player is None:
+        return
+    amount = int(ctx.params.get("Num$", "1"))
+    player.poison_counters += amount
+
+
 def _handle_sacrifice_all(ctx: AbilityContext) -> None:
     """Handle SacrificeAll: sacrifice all cards matching ValidCards$."""
     from ..effects import sacrifice_permanent
@@ -679,6 +740,13 @@ def build_default_engine() -> AbilityEngine:
     engine.register_handler(ApiType.UntapAll, _handle_untap_all)
     engine.register_handler(ApiType.Attach, _handle_attach)
     engine.register_handler(ApiType.AddPhase, _handle_add_phase)
+    engine.register_handler(ApiType.LosesGame, _handle_loses_game)
+    engine.register_handler(ApiType.WinsGame, _handle_wins_game)
+    engine.register_handler(ApiType.EndTurn, _handle_end_turn)
+    engine.register_handler(ApiType.ChangeTargets, _handle_change_targets)
+    engine.register_handler(ApiType.RevealHand, _handle_reveal_hand)
+    engine.register_handler(ApiType.NameCard, _handle_name_card)
+    engine.register_handler(ApiType.Poison, _handle_poison)
     return engine
 
 

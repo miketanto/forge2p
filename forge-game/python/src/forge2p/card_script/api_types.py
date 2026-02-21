@@ -67,3 +67,12 @@ class ApiType(Enum):
     UntapAll = "UntapAll"
     Attach = "Attach"
     AddPhase = "AddPhase"
+
+    # Game-ending + control
+    LosesGame = "LosesGame"
+    WinsGame = "WinsGame"
+    EndTurn = "EndTurn"
+    ChangeTargets = "ChangeTargets"
+    RevealHand = "RevealHand"
+    NameCard = "NameCard"
+    Poison = "Poison"

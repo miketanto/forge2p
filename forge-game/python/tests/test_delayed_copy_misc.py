@@ -846,3 +846,128 @@ class TestAddPhase:
     def test_handler_registered(self):
         engine = build_default_engine()
         assert ApiType.AddPhase in engine._handlers
+
+
+# ---------------------------------------------------------------------------
+# Phase 5: Game-Ending + Control APIs
+# ---------------------------------------------------------------------------
+
+
+class TestLosesGame:
+    """Test LosesGame ApiType."""
+
+    def test_api_type_exists(self):
+        assert ApiType.LosesGame.value == "LosesGame"
+
+    def test_player_loses_game(self):
+        game = _make_game_with_trigger_handler()
+        engine = build_default_engine()
+
+        source = Card(card_id=600, name="Pact", owner_id=0, types=("Sorcery",))
+        params = {
+            "api_type": "LosesGame",
+            "Defined$": "You",
+        }
+        ctx = AbilityContext(game=game, controller=game.players[0],
+                            card=source, target=None, params=params)
+        engine._handlers[ApiType.LosesGame](ctx)
+        # Game should be over with opponent as winner
+        assert game._game_over is True
+        assert game.winner == 1
+
+
+class TestWinsGame:
+    """Test WinsGame ApiType."""
+
+    def test_api_type_exists(self):
+        assert ApiType.WinsGame.value == "WinsGame"
+
+    def test_player_wins_game(self):
+        game = _make_game_with_trigger_handler()
+        engine = build_default_engine()
+
+        source = Card(card_id=601, name="Maze", owner_id=0, types=("Land",))
+        params = {
+            "api_type": "WinsGame",
+            "Defined$": "You",
+        }
+        ctx = AbilityContext(game=game, controller=game.players[0],
+                            card=source, target=None, params=params)
+        engine._handlers[ApiType.WinsGame](ctx)
+        assert game._game_over is True
+        assert game.winner == 0
+
+
+class TestEndTurn:
+    """Test EndTurn ApiType."""
+
+    def test_api_type_exists(self):
+        assert ApiType.EndTurn.value == "EndTurn"
+
+    def test_handler_registered(self):
+        engine = build_default_engine()
+        assert ApiType.EndTurn in engine._handlers
+
+
+class TestChangeTargets:
+    """Test ChangeTargets ApiType."""
+
+    def test_api_type_exists(self):
+        assert ApiType.ChangeTargets.value == "ChangeTargets"
+
+    def test_handler_registered(self):
+        engine = build_default_engine()
+        assert ApiType.ChangeTargets in engine._handlers
+
+
+class TestRevealHandNameCard:
+    """Test RevealHand and NameCard ApiTypes."""
+
+    def test_reveal_hand_exists(self):
+        assert ApiType.RevealHand.value == "RevealHand"
+
+    def test_name_card_exists(self):
+        assert ApiType.NameCard.value == "NameCard"
+
+    def test_handlers_registered(self):
+        engine = build_default_engine()
+        assert ApiType.RevealHand in engine._handlers
+        assert ApiType.NameCard in engine._handlers
+
+
+class TestPoison:
+    """Test Poison ApiType: give poison counters."""
+
+    def test_api_type_exists(self):
+        assert ApiType.Poison.value == "Poison"
+
+    def test_give_poison_counters(self):
+        game = _make_game_with_trigger_handler()
+        engine = build_default_engine()
+
+        source = Card(card_id=610, name="Fynn", owner_id=0, types=("Creature",))
+        params = {
+            "api_type": "Poison",
+            "Defined$": "Opponent",
+            "Num$": "3",
+        }
+        ctx = AbilityContext(game=game, controller=game.players[0],
+                            card=source, target=None, params=params)
+        engine._handlers[ApiType.Poison](ctx)
+        assert game.players[1].poison_counters == 3
+
+    def test_accumulate_poison(self):
+        game = _make_game_with_trigger_handler()
+        engine = build_default_engine()
+
+        source = Card(card_id=611, name="Fynn", owner_id=0, types=("Creature",))
+        params = {
+            "api_type": "Poison",
+            "Defined$": "Opponent",
+            "Num$": "2",
+        }
+        ctx = AbilityContext(game=game, controller=game.players[0],
+                            card=source, target=None, params=params)
+        engine._handlers[ApiType.Poison](ctx)
+        engine._handlers[ApiType.Poison](ctx)
+        assert game.players[1].poison_counters == 4
