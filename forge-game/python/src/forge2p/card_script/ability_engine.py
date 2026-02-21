@@ -393,6 +393,84 @@ def _handle_token(ctx: AbilityContext) -> None:
     )
 
 
+def _handle_dig(ctx: AbilityContext) -> None:
+    """Handle Dig: reveal top N cards, pick M valid ones, rest to RestDestination.
+
+    Params:
+        DigNum$: number of cards to reveal from top of library
+        ChangeNum$: max number to pick (default 1)
+        ChangeValid$: filter for pickable cards (e.g. "Creature", "Card")
+        DestinationZone$: where picked cards go (Hand, Battlefield, etc.)
+        RestDestination$: where non-picked go (Graveyard, LibraryBottom)
+    """
+    from ..zone import ZoneType
+    from .filters import parse_valid_card_filter
+
+    dig_num = int(ctx.params.get("DigNum$", "1"))
+    change_num = int(ctx.params.get("ChangeNum$", "1"))
+    change_valid_str = ctx.params.get("ChangeValid$", "Card")
+    dest_str = ctx.params.get("DestinationZone$", "Hand")
+    rest_str = ctx.params.get("RestDestination$", "Graveyard")
+
+    library = ctx.controller.zone(ZoneType.LIBRARY)
+
+    # Reveal top DigNum$ cards (top = cards[-1])
+    actual_dig = min(dig_num, len(library))
+    revealed: list = []
+    for _ in range(actual_dig):
+        card = library.cards[-1]
+        library.remove(card)
+        revealed.append(card)
+
+    if not revealed:
+        return
+
+    # Build filter predicate from ChangeValid$
+    card_filter = parse_valid_card_filter(change_valid_str)
+    controller_id = ctx.controller.player_id
+
+    # Find valid picks
+    valid_picks = [c for c in revealed if card_filter(c, ctx.game, controller_id)]
+
+    # Auto-pick first valid card(s) (RL integration later in Phase 2)
+    picked = valid_picks[:change_num]
+
+    # Move picked cards to DestinationZone$
+    dest_zone_type = _dig_zone_type(dest_str)
+    if dest_zone_type is not None:
+        dest_zone = ctx.controller.zone(dest_zone_type)
+        for card in picked:
+            dest_zone.add(card)
+
+    # Move remaining cards to RestDestination$
+    remaining = [c for c in revealed if c not in picked]
+    if rest_str.lower() in ("librarybottom", "library"):
+        # Put at bottom of library (position 0)
+        for card in remaining:
+            library.add(card, position=0)
+    else:
+        rest_zone_type = _dig_zone_type(rest_str)
+        if rest_zone_type is not None:
+            rest_zone = ctx.controller.zone(rest_zone_type)
+            for card in remaining:
+                rest_zone.add(card)
+
+
+def _dig_zone_type(zone_str: str):
+    """Map a Forge zone string to ZoneType."""
+    from ..zone import ZoneType
+
+    mapping = {
+        "hand": ZoneType.HAND,
+        "graveyard": ZoneType.GRAVEYARD,
+        "battlefield": ZoneType.BATTLEFIELD,
+        "exile": ZoneType.EXILE,
+        "library": ZoneType.LIBRARY,
+        "librarybottom": ZoneType.LIBRARY,
+    }
+    return mapping.get(zone_str.lower())
+
+
 def _collect_valid_cards(ctx: AbilityContext, valid_cards: str) -> list:
     """Collect cards matching a ValidCards$ filter string."""
     from ..zone import ZoneType
@@ -476,6 +554,7 @@ def build_default_engine() -> AbilityEngine:
     engine.register_handler(ApiType.Mana, _handle_mana)
     engine.register_handler(ApiType.PutCounter, _handle_put_counter)
     engine.register_handler(ApiType.Token, _handle_token)
+    engine.register_handler(ApiType.Dig, _handle_dig)
     return engine
 
 
