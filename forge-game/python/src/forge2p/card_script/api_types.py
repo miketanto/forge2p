@@ -54,3 +54,6 @@ class ApiType(Enum):
 
     # Immediate trigger (reflexive — fires right away)
     ImmediateTrigger = "ImmediateTrigger"
+
+    # Spell copying
+    CopySpellAbility = "CopySpellAbility"

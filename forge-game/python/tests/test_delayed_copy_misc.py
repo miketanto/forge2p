@@ -415,3 +415,120 @@ class TestImmediateTriggerApiType:
         engine._handlers[ApiType.ImmediateTrigger](ctx)
         # ImmediateTrigger should NOT register a delayed trigger
         assert len(game.trigger_handler._delayed) == initial_delayed_count
+
+
+# ---------------------------------------------------------------------------
+# Phase 2: CopySpellAbility
+# ---------------------------------------------------------------------------
+
+
+class TestCopySpellAbility:
+    """Test the CopySpellAbility ApiType enum and handler."""
+
+    def test_api_type_exists(self):
+        assert ApiType.CopySpellAbility.value == "CopySpellAbility"
+
+    def test_handler_registered_in_default_engine(self):
+        engine = build_default_engine()
+        assert ApiType.CopySpellAbility in engine._handlers
+
+    def test_copy_spell_on_stack(self):
+        """Copy a spell on the stack creates a second copy."""
+        game = _make_game_with_trigger_handler()
+        engine = build_default_engine()
+
+        # Put a Lightning Bolt on the stack
+        bolt = Card(
+            card_id=300, name="Lightning Bolt", owner_id=0,
+            mana_cost="R", types=("Instant",),
+            target_types=("Creature", "Player"),
+            controller_id=0,
+        )
+        game.stack.push(bolt)
+        assert len(game.stack) == 1
+
+        # Copy it
+        source = Card(card_id=301, name="Copy Source", owner_id=0, types=("Instant",))
+        params = {
+            "api_type": "CopySpellAbility",
+            "Defined$": "TriggeredSpellAbility",
+        }
+
+        ctx = AbilityContext(
+            game=game,
+            controller=game.players[0],
+            card=source,
+            target=bolt,
+            params=params,
+        )
+
+        engine._handlers[ApiType.CopySpellAbility](ctx)
+        # Stack should now have 2 items: original + copy
+        assert len(game.stack) == 2
+
+    def test_copy_has_same_name_and_properties(self):
+        """The copy has the same name, types, and stats as the original."""
+        game = _make_game_with_trigger_handler()
+        engine = build_default_engine()
+
+        bolt = Card(
+            card_id=310, name="Lightning Bolt", owner_id=0,
+            mana_cost="R", types=("Instant",),
+            target_types=("Creature", "Player"),
+            controller_id=0,
+        )
+        game.stack.push(bolt)
+
+        source = Card(card_id=311, name="Copy Source", owner_id=0, types=("Instant",))
+        params = {"api_type": "CopySpellAbility"}
+
+        ctx = AbilityContext(
+            game=game,
+            controller=game.players[0],
+            card=source,
+            target=bolt,
+            params=params,
+        )
+
+        engine._handlers[ApiType.CopySpellAbility](ctx)
+        copy = game.stack.cards[-1]  # top of stack = newest
+        assert copy.name == "Lightning Bolt"
+        assert copy.types == ("Instant",)
+        assert copy.mana_cost == "R"
+        assert copy.card_id != bolt.card_id  # different card_id
+        assert copy.is_token  # copies are treated as tokens
+
+    def test_copy_default_targets_top_of_stack(self):
+        """Without explicit target, copies the top spell on the stack."""
+        game = _make_game_with_trigger_handler()
+        engine = build_default_engine()
+
+        bolt = Card(
+            card_id=320, name="Lightning Bolt", owner_id=0,
+            mana_cost="R", types=("Instant",),
+            controller_id=0,
+        )
+        growth = Card(
+            card_id=321, name="Giant Growth", owner_id=0,
+            mana_cost="G", types=("Instant",),
+            controller_id=0,
+        )
+        game.stack.push(bolt)
+        game.stack.push(growth)
+
+        source = Card(card_id=322, name="Copy Source", owner_id=0, types=("Instant",))
+        params = {"api_type": "CopySpellAbility"}
+
+        ctx = AbilityContext(
+            game=game,
+            controller=game.players[0],
+            card=source,
+            target=None,  # no explicit target
+            params=params,
+        )
+
+        engine._handlers[ApiType.CopySpellAbility](ctx)
+        assert len(game.stack) == 3
+        copy = game.stack.cards[-1]
+        # Should copy the top of stack (growth), not the bottom (bolt)
+        assert copy.name == "Giant Growth"

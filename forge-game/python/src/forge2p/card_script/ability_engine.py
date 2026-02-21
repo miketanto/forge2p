@@ -453,6 +453,44 @@ def _handle_delayed_trigger(ctx: AbilityContext) -> None:
     ctx.game.trigger_handler.register_delayed(dt)
 
 
+def _handle_copy_spell_ability(ctx: AbilityContext) -> None:
+    """Handle CopySpellAbility: copy a spell on the stack.
+
+    Creates a copy of the target spell (or top of stack) and pushes it
+    onto the stack. The copy resolves independently.
+    """
+    from ..card import Card
+
+    # Find the spell to copy: explicit target, or top of stack
+    original = ctx.target
+    if original is None and len(ctx.game.stack) > 0:
+        original = ctx.game.stack.cards[-1]
+    if original is None:
+        return
+
+    # Generate a unique card_id for the copy
+    copy_id = ctx.game._next_card_id()
+
+    # Create a copy with the same properties
+    copy = Card(
+        card_id=copy_id,
+        name=original.name,
+        owner_id=original.owner_id,
+        mana_cost=original.mana_cost,
+        types=original.types,
+        subtypes=original.subtypes,
+        power=original.power,
+        toughness=original.toughness,
+        target_types=original.target_types,
+        keywords=set(original.keywords),
+        controller_id=ctx.controller.player_id,
+        is_token=True,  # copies are token-like (not real cards)
+        card_script=original.card_script,
+    )
+
+    ctx.game.stack.push(copy)
+
+
 def _handle_immediate_trigger(ctx: AbilityContext) -> None:
     """Handle ImmediateTrigger: a reflexive trigger that fires immediately.
 
@@ -551,6 +589,7 @@ def build_default_engine() -> AbilityEngine:
     engine.register_handler(ApiType.Token, _handle_token)
     engine.register_handler(ApiType.DelayedTrigger, _handle_delayed_trigger)
     engine.register_handler(ApiType.ImmediateTrigger, _handle_immediate_trigger)
+    engine.register_handler(ApiType.CopySpellAbility, _handle_copy_spell_ability)
     return engine
 
 
