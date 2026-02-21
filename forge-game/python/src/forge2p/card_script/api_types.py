@@ -51,4 +51,8 @@ class ApiType(Enum):
 
     # Library search
     Dig = "Dig"
+    DigUntil = "DigUntil"
     Surveil = "Surveil"
+
+    # Play from non-hand zone
+    Play = "Play"

@@ -600,3 +600,214 @@ class TestSurveilInteractive:
         # card_b stays on top of library
         assert card_b in library.cards
         assert len(library) == 1
+
+
+# ---------------------------------------------------------------------------
+# Phase 5: DigUntil + Play tests
+# ---------------------------------------------------------------------------
+
+
+class TestDigUntil:
+    """DigUntil: reveal cards until a condition is met."""
+
+    def test_dig_until_land(self):
+        """Reveal cards until a land is found; non-lands → graveyard, land → hand."""
+        p1 = _make_player(1)
+        p2 = _make_player(2)
+        library = p1.zone(ZoneType.LIBRARY)
+
+        # Bottom to top: land, creature3, creature2, creature1
+        land = _make_land(401, "Forest", 1)
+        c1 = _make_creature(402, "Bear1", 1)
+        c2 = _make_creature(403, "Bear2", 1)
+        c3 = _make_creature(404, "Bear3", 1)
+        library.add(land)    # bottom — this is the land we'll find
+        library.add(c3)
+        library.add(c2)
+        library.add(c1)      # top — revealed first
+
+        game = _make_game(p1, p2)
+        engine = build_default_engine()
+        source = Card(card_id=999, name="Mill Until", owner_id=1)
+
+        engine.execute(
+            params={
+                "api_type": "DigUntil",
+                "Valid$": "Land",
+                "RevealedDestination$": "Graveyard",
+                "FoundDestination$": "Hand",
+            },
+            game=game, controller=p1, card=source,
+        )
+
+        hand = p1.zone(ZoneType.HAND)
+        graveyard = p1.zone(ZoneType.GRAVEYARD)
+
+        # Land found → hand
+        assert land in hand.cards
+        # 3 creatures → graveyard
+        assert c1 in graveyard.cards
+        assert c2 in graveyard.cards
+        assert c3 in graveyard.cards
+        # Library empty
+        assert len(library) == 0
+
+    def test_dig_until_not_found(self):
+        """DigUntil with no matching card — all go to RevealedDestination."""
+        p1 = _make_player(1)
+        p2 = _make_player(2)
+        library = p1.zone(ZoneType.LIBRARY)
+
+        # No lands in library
+        for i in range(3):
+            library.add(_make_creature(410 + i, f"Bear{i}", 1))
+
+        game = _make_game(p1, p2)
+        engine = build_default_engine()
+        source = Card(card_id=999, name="Failed DigUntil", owner_id=1)
+
+        engine.execute(
+            params={
+                "api_type": "DigUntil",
+                "Valid$": "Land",
+                "RevealedDestination$": "Graveyard",
+                "FoundDestination$": "Hand",
+            },
+            game=game, controller=p1, card=source,
+        )
+
+        assert len(p1.zone(ZoneType.HAND)) == 0
+        assert len(p1.zone(ZoneType.GRAVEYARD)) == 3
+        assert len(library) == 0
+
+    def test_dig_until_empty_library(self):
+        """DigUntil with empty library — no crash."""
+        p1 = _make_player(1)
+        p2 = _make_player(2)
+
+        game = _make_game(p1, p2)
+        engine = build_default_engine()
+        source = Card(card_id=999, name="Empty DigUntil", owner_id=1)
+
+        engine.execute(
+            params={
+                "api_type": "DigUntil",
+                "Valid$": "Land",
+                "RevealedDestination$": "Graveyard",
+                "FoundDestination$": "Hand",
+            },
+            game=game, controller=p1, card=source,
+        )
+        assert len(p1.zone(ZoneType.HAND)) == 0
+
+    def test_dig_until_first_card_matches(self):
+        """DigUntil where the very first card matches — no cards go to graveyard."""
+        p1 = _make_player(1)
+        p2 = _make_player(2)
+        library = p1.zone(ZoneType.LIBRARY)
+
+        land = _make_land(420, "Mountain", 1)
+        library.add(land)  # top
+
+        game = _make_game(p1, p2)
+        engine = build_default_engine()
+        source = Card(card_id=999, name="Lucky DigUntil", owner_id=1)
+
+        engine.execute(
+            params={
+                "api_type": "DigUntil",
+                "Valid$": "Land",
+                "RevealedDestination$": "Graveyard",
+                "FoundDestination$": "Hand",
+            },
+            game=game, controller=p1, card=source,
+        )
+
+        assert land in p1.zone(ZoneType.HAND).cards
+        assert len(p1.zone(ZoneType.GRAVEYARD)) == 0
+
+
+class TestPlay:
+    """Play: cast a card from a non-hand zone."""
+
+    def test_play_from_exile_free(self):
+        """Play a card from exile without paying mana cost."""
+        p1 = _make_player(1)
+        p2 = _make_player(2)
+        exile = p1.zone(ZoneType.EXILE)
+
+        creature = _make_creature(430, "Exiled Bear", 1)
+        exile.add(creature)
+
+        game = _make_game(p1, p2)
+        engine = build_default_engine()
+        source = Card(card_id=999, name="Etali", owner_id=1)
+
+        engine.execute(
+            params={
+                "api_type": "Play",
+                "Origin$": "Exile",
+                "ValidCards$": "Card",
+                "WithoutManaCost$": "True",
+            },
+            game=game, controller=p1, card=source,
+        )
+
+        # Creature should be on battlefield (cast for free)
+        battlefield = p1.zone(ZoneType.BATTLEFIELD)
+        assert creature in battlefield.cards
+        assert creature not in exile.cards
+
+    def test_play_from_exile_no_valid_cards(self):
+        """Play from exile with no matching cards — nothing happens."""
+        p1 = _make_player(1)
+        p2 = _make_player(2)
+        exile = p1.zone(ZoneType.EXILE)
+
+        land = _make_land(440, "Forest", 1)
+        exile.add(land)
+
+        game = _make_game(p1, p2)
+        engine = build_default_engine()
+        source = Card(card_id=999, name="Etali", owner_id=1)
+
+        engine.execute(
+            params={
+                "api_type": "Play",
+                "Origin$": "Exile",
+                "ValidCards$": "Creature",
+                "WithoutManaCost$": "True",
+            },
+            game=game, controller=p1, card=source,
+        )
+
+        # Land doesn't match Creature filter — stays in exile
+        assert land in exile.cards
+        assert len(p1.zone(ZoneType.BATTLEFIELD)) == 0
+
+    def test_play_from_graveyard(self):
+        """Play a card from graveyard for free."""
+        p1 = _make_player(1)
+        p2 = _make_player(2)
+        graveyard = p1.zone(ZoneType.GRAVEYARD)
+
+        creature = _make_creature(450, "Graveyard Bear", 1)
+        graveyard.add(creature)
+
+        game = _make_game(p1, p2)
+        engine = build_default_engine()
+        source = Card(card_id=999, name="Reanimate", owner_id=1)
+
+        engine.execute(
+            params={
+                "api_type": "Play",
+                "Origin$": "Graveyard",
+                "ValidCards$": "Creature",
+                "WithoutManaCost$": "True",
+            },
+            game=game, controller=p1, card=source,
+        )
+
+        battlefield = p1.zone(ZoneType.BATTLEFIELD)
+        assert creature in battlefield.cards
+        assert creature not in graveyard.cards

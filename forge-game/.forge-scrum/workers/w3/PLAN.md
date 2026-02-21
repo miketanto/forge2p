@@ -150,9 +150,9 @@ Currently in the ability engine: 17 handlers. You'll add Dig, DigUntil, Surveil,
 
 ### Phase 5: DigUntil + Play APIs
 
-- [ ] **Add `DigUntil` and `Play` to ApiType enum**
+- [x] **Add `DigUntil` and `Play` to ApiType enum**
 
-- [ ] **Implement `_handle_dig_until()` handler**
+- [x] **Implement `_handle_dig_until()` handler**
   - Reveal cards from the top of library one at a time until a condition is met
   - Read `Valid$` for what to find (e.g., "Land")
   - Read `RevealedDestination$` for where revealed non-matching cards go (default: graveyard)
@@ -162,7 +162,7 @@ Currently in the ability engine: 17 handlers. You'll add Dig, DigUntil, Surveil,
     - DigUntil land: reveal 4 non-lands → graveyard, land → hand
     - DigUntil with empty library: don't crash
 
-- [ ] **Implement `_handle_play()` handler**
+- [x] **Implement `_handle_play()` handler**
   - Cast or play a card from a non-hand zone (exile, top of library, graveyard)
   - Read `Origin$` for source zone
   - Read `ValidCards$` for what can be played

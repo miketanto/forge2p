@@ -575,6 +575,99 @@ def _finalize_surveil(
         library.add(card)  # appends to end = top of library
 
 
+def _handle_dig_until(ctx: AbilityContext) -> None:
+    """Handle DigUntil: reveal cards one by one until a condition is met.
+
+    Params:
+        Valid$: what to find (e.g. "Land", "Creature")
+        RevealedDestination$: where non-matching revealed cards go (default: Graveyard)
+        FoundDestination$: where the found card goes (default: Hand)
+    """
+    from ..zone import ZoneType
+    from .filters import parse_valid_card_filter
+
+    valid_str = ctx.params.get("Valid$", "Card")
+    revealed_dest = ctx.params.get("RevealedDestination$", "Graveyard")
+    found_dest = ctx.params.get("FoundDestination$", "Hand")
+
+    library = ctx.controller.zone(ZoneType.LIBRARY)
+    card_filter = parse_valid_card_filter(valid_str)
+    controller_id = ctx.controller.player_id
+
+    non_matching: list = []
+    found_card = None
+
+    while len(library) > 0:
+        card = library.cards[-1]
+        library.remove(card)
+
+        if card_filter(card, ctx.game, controller_id):
+            found_card = card
+            break
+        else:
+            non_matching.append(card)
+
+    # Move non-matching to RevealedDestination$
+    revealed_zone_type = _dig_zone_type(revealed_dest)
+    if revealed_zone_type is not None:
+        dest = ctx.controller.zone(revealed_zone_type)
+        for card in non_matching:
+            dest.add(card)
+
+    # Move found card to FoundDestination$
+    if found_card is not None:
+        found_zone_type = _dig_zone_type(found_dest)
+        if found_zone_type is not None:
+            dest = ctx.controller.zone(found_zone_type)
+            dest.add(found_card)
+
+
+def _handle_play(ctx: AbilityContext) -> None:
+    """Handle Play: cast or play a card from a non-hand zone.
+
+    Params:
+        Origin$: source zone (Exile, Graveyard, Library)
+        ValidCards$: filter for playable cards (e.g. "Card", "Creature")
+        WithoutManaCost$: if "True", cast for free
+    """
+    from ..zone import ZoneType
+    from .filters import parse_valid_card_filter
+
+    origin_str = ctx.params.get("Origin$", "Exile")
+    valid_str = ctx.params.get("ValidCards$", "Card")
+    free_cast = ctx.params.get("WithoutManaCost$", "").lower() == "true"
+
+    origin_zone_type = _dig_zone_type(origin_str)
+    if origin_zone_type is None:
+        return
+
+    origin_zone = ctx.controller.zone(origin_zone_type)
+    card_filter = parse_valid_card_filter(valid_str)
+    controller_id = ctx.controller.player_id
+
+    # Find the first valid card in the origin zone
+    target_card = None
+    for card in list(origin_zone):
+        if card_filter(card, ctx.game, controller_id):
+            target_card = card
+            break
+
+    if target_card is None:
+        return
+
+    # Move card from origin to battlefield (simplified: direct ETB for free cast)
+    origin_zone.remove(target_card)
+    if free_cast:
+        battlefield = ctx.controller.zone(ZoneType.BATTLEFIELD)
+        battlefield.add(target_card)
+        target_card.controller_id = ctx.controller.player_id
+    else:
+        # TODO: Full cast flow with mana payment
+        battlefield = ctx.controller.zone(ZoneType.BATTLEFIELD)
+        battlefield.add(target_card)
+        target_card.controller_id = ctx.controller.player_id
+
+
 def _collect_valid_cards(ctx: AbilityContext, valid_cards: str) -> list:
     """Collect cards matching a ValidCards$ filter string."""
     from ..zone import ZoneType
@@ -659,7 +752,9 @@ def build_default_engine() -> AbilityEngine:
     engine.register_handler(ApiType.PutCounter, _handle_put_counter)
     engine.register_handler(ApiType.Token, _handle_token)
     engine.register_handler(ApiType.Dig, _handle_dig)
+    engine.register_handler(ApiType.DigUntil, _handle_dig_until)
     engine.register_handler(ApiType.Surveil, _handle_surveil)
+    engine.register_handler(ApiType.Play, _handle_play)
     return engine
 
 
