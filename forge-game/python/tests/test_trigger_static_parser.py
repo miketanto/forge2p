@@ -5,7 +5,10 @@ from forge2p.card import Card
 from forge2p.events import EventType, Event
 from forge2p.zone import ZoneType
 from forge2p.card_script.filters import parse_valid_card_filter, parse_valid_tgts_filter
-from forge2p.card_script.trigger_parser import map_trigger_mode, build_trigger_condition, ParsedTrigger
+from forge2p.card_script.trigger_parser import (
+    map_trigger_mode, build_trigger_condition, build_trigger_effect,
+    register_card_triggers, ParsedTrigger,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -556,3 +559,154 @@ class TestBuildTriggerCondition:
             "card_id": 20, "amount": 3,
         })
         assert condition(event)
+
+
+# ---------------------------------------------------------------------------
+# Phase 4: Trigger Effect Builder + Registration Tests
+# ---------------------------------------------------------------------------
+
+class TestBuildTriggerEffect:
+    """Test build_trigger_effect creates callable effects from trigger params."""
+
+    def test_effect_calls_resolver_with_svar(self):
+        """Execute$ references an SVar; effect should call the resolver with it."""
+        source = _make_card(card_id=10, name="Soul Warden", controller_id=0)
+        parsed = ParsedTrigger(params={
+            "Mode": "ChangesZone",
+            "Execute": "TrigGainLife",
+        })
+        svars = {"TrigGainLife": "DB$ GainLife | Defined$ You | LifeAmount$ 1"}
+
+        # Track resolver calls
+        calls = []
+        def mock_resolver(db_string, src_card, game, event):
+            calls.append((db_string, src_card.name, event.type))
+
+        effect = build_trigger_effect(parsed, svars, source, None, effect_resolver=mock_resolver)
+
+        event = Event(EventType.CREATURE_ENTERS, {
+            "card_id": 20, "card_name": "Bear", "controller_id": 0,
+        })
+        effect(event)
+
+        assert len(calls) == 1
+        assert calls[0][0] == "DB$ GainLife | Defined$ You | LifeAmount$ 1"
+        assert calls[0][1] == "Soul Warden"
+
+    def test_effect_without_execute_is_noop(self):
+        """If no Execute$ param, effect should be a no-op."""
+        source = _make_card(card_id=10)
+        parsed = ParsedTrigger(params={"Mode": "DamageDone"})
+        effect = build_trigger_effect(parsed, {}, source, None)
+        # Should not raise
+        event = Event(EventType.DAMAGE_DEALT, {"card_id": 20, "amount": 3})
+        effect(event)
+
+
+class TestRegisterCardTriggers:
+    """Test register_card_triggers wires T: lines into the TriggerHandler."""
+
+    def test_register_single_trigger(self):
+        """Register a single trigger from parsed data."""
+        from forge2p.trigger import TriggerHandler
+
+        handler = TriggerHandler()
+        source = _make_card(card_id=10, name="Soul Warden", controller_id=0)
+
+        triggers_data = [
+            ParsedTrigger(params={
+                "Mode": "ChangesZone",
+                "Destination": "Battlefield",
+                "ValidCard": "Creature.Other",
+                "TriggerZones": "Battlefield",
+                "Execute": "TrigGainLife",
+            }),
+        ]
+        svars = {"TrigGainLife": "DB$ GainLife | Defined$ You | LifeAmount$ 1"}
+
+        calls = []
+        def mock_resolver(db_string, src_card, game, event):
+            calls.append(db_string)
+
+        triggers = register_card_triggers(
+            source, triggers_data, svars, handler, None, effect_resolver=mock_resolver,
+        )
+
+        assert len(triggers) == 1
+        assert triggers[0].event_type == EventType.CREATURE_ENTERS
+
+        # Dispatch an event — should fire the trigger
+        event = Event(EventType.CREATURE_ENTERS, {
+            "card_id": 20, "card_name": "Bear", "controller_id": 0,
+        })
+        handler.dispatch(event)
+        assert len(calls) == 1
+
+    def test_register_does_not_fire_for_self(self):
+        """Soul Warden trigger should not fire when Soul Warden itself enters."""
+        from forge2p.trigger import TriggerHandler
+
+        handler = TriggerHandler()
+        source = _make_card(card_id=10, name="Soul Warden", controller_id=0)
+
+        triggers_data = [
+            ParsedTrigger(params={
+                "Mode": "ChangesZone",
+                "Destination": "Battlefield",
+                "ValidCard": "Creature.Other",
+                "TriggerZones": "Battlefield",
+                "Execute": "TrigGainLife",
+            }),
+        ]
+        svars = {"TrigGainLife": "DB$ GainLife | Defined$ You | LifeAmount$ 1"}
+
+        calls = []
+        def mock_resolver(db_string, src_card, game, event):
+            calls.append(db_string)
+
+        register_card_triggers(
+            source, triggers_data, svars, handler, None, effect_resolver=mock_resolver,
+        )
+
+        # Self enters — should NOT trigger
+        event_self = Event(EventType.CREATURE_ENTERS, {
+            "card_id": 10, "card_name": "Soul Warden", "controller_id": 0,
+        })
+        handler.dispatch(event_self)
+        assert len(calls) == 0
+
+    def test_unregister_triggers(self):
+        """Returned triggers can be unregistered from the handler."""
+        from forge2p.trigger import TriggerHandler
+
+        handler = TriggerHandler()
+        source = _make_card(card_id=10, name="Soul Warden", controller_id=0)
+
+        triggers_data = [
+            ParsedTrigger(params={
+                "Mode": "ChangesZone",
+                "Destination": "Battlefield",
+                "ValidCard": "Creature.Other",
+                "Execute": "TrigGainLife",
+            }),
+        ]
+        svars = {"TrigGainLife": "DB$ GainLife | Defined$ You | LifeAmount$ 1"}
+
+        calls = []
+        def mock_resolver(db_string, src_card, game, event):
+            calls.append(db_string)
+
+        triggers = register_card_triggers(
+            source, triggers_data, svars, handler, None, effect_resolver=mock_resolver,
+        )
+
+        # Unregister
+        for t in triggers:
+            handler.unregister(t)
+
+        # Dispatch — should NOT fire
+        event = Event(EventType.CREATURE_ENTERS, {
+            "card_id": 20, "card_name": "Bear", "controller_id": 0,
+        })
+        handler.dispatch(event)
+        assert len(calls) == 0

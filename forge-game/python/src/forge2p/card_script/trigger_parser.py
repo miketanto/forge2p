@@ -220,3 +220,94 @@ class _EventCardProxy:
 
     def is_permanent(self) -> bool:
         return self.is_creature() or self.is_enchantment() or self.is_artifact() or self.is_land()
+
+
+# ---------------------------------------------------------------------------
+# Phase 4: Trigger Effect Builder + Registration
+# ---------------------------------------------------------------------------
+
+# Type for the effect resolver callback (W2's AbilityEngine will provide the real one)
+EffectResolver = Callable[[str, "Card", Optional["Game"], Event], None]
+
+
+def _default_effect_resolver(db_string: str, source_card: "Card",
+                             game: Optional["Game"], event: Event) -> None:
+    """Default no-op resolver. Replaced by W2's AbilityEngine at integration time."""
+    pass
+
+
+def build_trigger_effect(
+    parsed: ParsedTrigger,
+    svars: Dict[str, str],
+    source_card: "Card",
+    game: Optional["Game"],
+    effect_resolver: Optional[EffectResolver] = None,
+) -> Callable[[Event], None]:
+    """Build an effect function from trigger parameters.
+
+    Args:
+        parsed: The parsed trigger with Execute$ referencing an SVar.
+        svars: Card's SVar dictionary mapping names to DB$ ability strings.
+        source_card: The card that owns this trigger.
+        game: The game instance (may be None for testing).
+        effect_resolver: Callback that executes a DB$ ability string.
+            Signature: (db_string, source_card, game, event) -> None
+
+    Returns:
+        A function (event) -> None that executes the trigger's effect.
+    """
+    execute_name = parsed.params.get("Execute", "")
+    resolver = effect_resolver or _default_effect_resolver
+
+    if not execute_name:
+        return lambda event: None
+
+    db_string = svars.get(execute_name, "")
+
+    def effect(event: Event) -> None:
+        resolver(db_string, source_card, game, event)
+
+    return effect
+
+
+def register_card_triggers(
+    source_card: "Card",
+    triggers_data: List[ParsedTrigger],
+    svars: Dict[str, str],
+    trigger_handler: "TriggerHandler",
+    game: Optional["Game"],
+    effect_resolver: Optional[EffectResolver] = None,
+) -> List[Trigger]:
+    """Register card script triggers with the game's TriggerHandler.
+
+    For each ParsedTrigger:
+      1. Map trigger mode → EventType
+      2. Build condition function
+      3. Build effect function
+      4. Create Trigger and register
+
+    Args:
+        source_card: The card that owns these triggers.
+        triggers_data: List of ParsedTrigger from the card's T: lines.
+        svars: Card's SVar dictionary.
+        trigger_handler: The game's TriggerHandler to register with.
+        game: The game instance.
+        effect_resolver: Callback for executing DB$ ability strings.
+
+    Returns:
+        List of registered Trigger objects (for later unregistration).
+    """
+    from ..trigger import TriggerHandler
+
+    registered: List[Trigger] = []
+    for parsed in triggers_data:
+        event_type = map_trigger_mode(parsed)
+        condition = build_trigger_condition(parsed, source_card)
+        effect = build_trigger_effect(parsed, svars, source_card, game,
+                                       effect_resolver=effect_resolver)
+        description = parsed.params.get("TriggerDescription", "")
+        trigger = Trigger(event_type, condition, effect, description)
+        trigger_handler.register(trigger)
+        registered.append(trigger)
+
+    return registered
