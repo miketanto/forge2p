@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import pytest
 
+from forge2p.card import Card
+from forge2p.card_script.ability_engine import AbilityContext, build_default_engine
+from forge2p.card_script.api_types import ApiType
 from forge2p.events import Event, EventType
 from forge2p.trigger import (
     DelayedTrigger,
@@ -237,3 +240,136 @@ class TestDelayedTriggerCoexistence:
 
         handler.dispatch(Event(EventType.CARD_CAST, {"card_id": 1}))
         assert fired == []
+
+
+# ---------------------------------------------------------------------------
+# Phase 1 Task 2: DelayedTrigger ApiType Handler
+# ---------------------------------------------------------------------------
+
+
+def _make_game_with_trigger_handler():
+    """Create a minimal game-like object with trigger_handler for testing."""
+    from forge2p.game import Game
+    from forge2p.player import Player
+
+    p0 = Player(player_id=0, name="P0")
+    p1 = Player(player_id=1, name="P1")
+    game = Game(players=[p0, p1], random_seed=42)
+    return game
+
+
+class TestDelayedTriggerApiType:
+    """Test the DelayedTrigger ApiType enum and handler."""
+
+    def test_api_type_exists(self):
+        assert ApiType.DelayedTrigger.value == "DelayedTrigger"
+
+    def test_handler_registered_in_default_engine(self):
+        engine = build_default_engine()
+        assert ApiType.DelayedTrigger in engine._handlers
+
+    def test_phase_end_of_turn_registers_delayed_trigger(self):
+        """Handler creates a delayed trigger that fires at end of turn."""
+        game = _make_game_with_trigger_handler()
+        engine = build_default_engine()
+
+        source = Card(card_id=100, name="Test Card", owner_id=0, types=("Creature",))
+        fired = []
+
+        # The handler should register a delayed trigger
+        # We'll use a simplified Execute$ that we track via a patched resolver
+        params = {
+            "api_type": "DelayedTrigger",
+            "Mode$": "Phase",
+            "Phase$": "End of Turn",
+            "Execute$": "TrigReturn",
+            "TriggerDescription$": "Return at end of turn",
+        }
+
+        ctx = AbilityContext(
+            game=game,
+            controller=game.players[0],
+            card=source,
+            target=None,
+            params=params,
+        )
+
+        # Track that a delayed trigger was registered
+        initial_delayed_count = len(game.trigger_handler._delayed)
+        engine._handlers[ApiType.DelayedTrigger](ctx)
+        assert len(game.trigger_handler._delayed) == initial_delayed_count + 1
+
+        # The delayed trigger should fire on END phase
+        dt = game.trigger_handler._delayed[-1]
+        assert dt.event_type == EventType.PHASE_CHANGED
+        assert dt.controller_id == 0
+
+        # Verify condition matches END phase
+        end_event = Event(EventType.PHASE_CHANGED, {"current": "END"})
+        assert dt.condition(end_event) is True
+
+        # Verify condition doesn't match other phases
+        main_event = Event(EventType.PHASE_CHANGED, {"current": "MAIN_PRECOMBAT"})
+        assert dt.condition(main_event) is False
+
+    def test_spell_cast_mode_registers_delayed_trigger(self):
+        """Handler creates a OneShot delayed trigger for spell cast mode."""
+        game = _make_game_with_trigger_handler()
+        engine = build_default_engine()
+
+        source = Card(card_id=101, name="Teach by Example", owner_id=0, types=("Instant",))
+
+        params = {
+            "api_type": "DelayedTrigger",
+            "Mode$": "SpellCast",
+            "Execute$": "EffTrigCopy",
+            "ThisTurn$": "True",
+            "ValidCard$": "Instant,Sorcery",
+            "ValidActivatingPlayer$": "You",
+        }
+
+        ctx = AbilityContext(
+            game=game,
+            controller=game.players[0],
+            card=source,
+            target=None,
+            params=params,
+        )
+
+        initial_count = len(game.trigger_handler._delayed)
+        engine._handlers[ApiType.DelayedTrigger](ctx)
+        assert len(game.trigger_handler._delayed) == initial_count + 1
+
+        dt = game.trigger_handler._delayed[-1]
+        assert dt.event_type == EventType.CARD_CAST
+        assert dt.duration == DelayedTriggerDuration.OneShot
+
+    def test_delayed_trigger_fires_and_removes_via_dispatch(self):
+        """End-to-end: handler registers trigger, trigger fires at END, then is removed."""
+        game = _make_game_with_trigger_handler()
+        engine = build_default_engine()
+
+        source = Card(card_id=102, name="Flicker", owner_id=0, types=("Instant",))
+
+        params = {
+            "api_type": "DelayedTrigger",
+            "Mode$": "Phase",
+            "Phase$": "End of Turn",
+            "Execute$": "TrigReturn",
+        }
+
+        ctx = AbilityContext(
+            game=game,
+            controller=game.players[0],
+            card=source,
+            target=None,
+            params=params,
+        )
+
+        engine._handlers[ApiType.DelayedTrigger](ctx)
+        assert len(game.trigger_handler._delayed) == 1
+
+        # Fire END phase event
+        game.trigger_handler.dispatch(Event(EventType.PHASE_CHANGED, {"current": "END"}))
+        # Should be auto-removed
+        assert len(game.trigger_handler._delayed) == 0

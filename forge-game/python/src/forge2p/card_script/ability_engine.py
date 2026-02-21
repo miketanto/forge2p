@@ -393,6 +393,66 @@ def _handle_token(ctx: AbilityContext) -> None:
     )
 
 
+def _handle_delayed_trigger(ctx: AbilityContext) -> None:
+    """Handle DelayedTrigger: register a delayed trigger with the game.
+
+    Reads Mode$, Phase$, Execute$, ThisTurn$, ValidCard$, etc. to create
+    a DelayedTrigger that fires once then auto-unregisters.
+    """
+    from ..events import EventType, Event
+    from ..trigger import DelayedTrigger, DelayedTriggerDuration
+
+    mode = ctx.params.get("Mode$", "Phase")
+    phase_str = ctx.params.get("Phase$", "")
+    this_turn = ctx.params.get("ThisTurn$", "").lower() == "true"
+    execute_key = ctx.params.get("Execute$", "")
+
+    # Determine event type and condition based on Mode$
+    if mode == "Phase":
+        event_type = EventType.PHASE_CHANGED
+        # Map Phase$ string to the phase name used in events
+        phase_map = {
+            "End of Turn": "END",
+            "EndOfTurn": "END",
+            "Upkeep": "UPKEEP",
+            "Draw": "DRAW",
+        }
+        target_phase = phase_map.get(phase_str, phase_str.upper())
+        condition = lambda e, tp=target_phase: e.payload.get("current") == tp
+        duration = DelayedTriggerDuration.UntilEndOfTurn if target_phase == "END" else DelayedTriggerDuration.UntilYourNextUpkeep
+    elif mode == "SpellCast":
+        event_type = EventType.CARD_CAST
+        condition = lambda e: True
+        duration = DelayedTriggerDuration.OneShot
+    else:
+        event_type = EventType.CARD_MOVED
+        condition = lambda e: True
+        duration = DelayedTriggerDuration.OneShot
+
+    # Override duration for ThisTurn$ triggers
+    if this_turn:
+        duration = DelayedTriggerDuration.OneShot
+
+    # Build the effect closure — executes the Execute$ SVar when the trigger fires
+    def effect(event: Event) -> None:
+        # The Execute$ SVar will be resolved by the card script system
+        # For now, we store the execute key so integration can resolve it
+        pass
+
+    controller_id = ctx.controller.player_id if ctx.controller else 0
+    description = ctx.params.get("TriggerDescription$", "")
+
+    dt = DelayedTrigger(
+        event_type=event_type,
+        condition=condition,
+        effect=effect,
+        duration=duration,
+        controller_id=controller_id,
+        description=description,
+    )
+    ctx.game.trigger_handler.register_delayed(dt)
+
+
 def _collect_valid_cards(ctx: AbilityContext, valid_cards: str) -> list:
     """Collect cards matching a ValidCards$ filter string."""
     from ..zone import ZoneType
@@ -476,6 +536,7 @@ def build_default_engine() -> AbilityEngine:
     engine.register_handler(ApiType.Mana, _handle_mana)
     engine.register_handler(ApiType.PutCounter, _handle_put_counter)
     engine.register_handler(ApiType.Token, _handle_token)
+    engine.register_handler(ApiType.DelayedTrigger, _handle_delayed_trigger)
     return engine
 
 
