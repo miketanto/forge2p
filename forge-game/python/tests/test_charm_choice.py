@@ -10,6 +10,7 @@ from forge2p.card_script.ability_engine import (
     build_default_engine,
     _parse_svar_string,
 )
+from forge2p.sequential_env import InteractionState
 from forge2p.zone import ZoneType
 from .helpers import build_game
 
@@ -154,3 +155,150 @@ class TestCharmRegisteredInEngine:
         engine.execute_with_svars(params, game, p1, source, target=None, svars=svars)
         # Auto-picks mode 1 → gain 3 life
         assert p1.life == starting_life + 3
+
+
+# ---------------------------------------------------------------------------
+# Phase 2: Charm RL Integration (InteractionState)
+# ---------------------------------------------------------------------------
+
+
+class TestCharmInteractionState:
+    """Test SELECT_CHARM_MODE interaction state in RL env."""
+
+    def test_select_charm_mode_enum_exists(self):
+        """InteractionState should have SELECT_CHARM_MODE."""
+        assert hasattr(InteractionState, "SELECT_CHARM_MODE")
+
+    def test_pending_charm_sets_interaction_state(self):
+        """When game has _pending_charm, env enters SELECT_CHARM_MODE."""
+        game = build_game()
+        p1 = game.players[0]
+
+        # Set up a pending charm on the game
+        game._pending_charm = {
+            "modes": ["M1", "M2"],
+            "svars": {
+                "M1": "DB$ GainLife | Defined$ You | LifeAmount$ 3",
+                "M2": "DB$ GainLife | Defined$ You | LifeAmount$ 5",
+            },
+            "controller": p1,
+            "card": Card(card_id=940, name="Pending Charm", owner_id=p1.player_id),
+            "target": None,
+            "remaining_picks": 1,
+            "chosen_modes": [],
+        }
+
+        from forge2p.sequential_env import SequentialForge2PEnv
+        env = SequentialForge2PEnv(game)
+        env._update_mask()
+
+        assert env._interaction_state == InteractionState.SELECT_CHARM_MODE
+
+    def test_charm_mode_action_mask(self):
+        """In SELECT_CHARM_MODE, only mode hand slots should be valid."""
+        game = build_game()
+        p1 = game.players[0]
+
+        game._pending_charm = {
+            "modes": ["M1", "M2", "M3"],
+            "svars": {
+                "M1": "DB$ GainLife | Defined$ You | LifeAmount$ 3",
+                "M2": "DB$ GainLife | Defined$ You | LifeAmount$ 5",
+                "M3": "DB$ GainLife | Defined$ You | LifeAmount$ 7",
+            },
+            "controller": p1,
+            "card": Card(card_id=941, name="3-Mode Charm", owner_id=p1.player_id),
+            "target": None,
+            "remaining_picks": 1,
+            "chosen_modes": [],
+        }
+
+        from forge2p.sequential_env import SequentialForge2PEnv
+        env = SequentialForge2PEnv(game)
+        env._update_mask()
+
+        # Only hand slots 0, 1, 2 should be valid (3 modes)
+        assert env._valid_mask[0] == True   # mode 1
+        assert env._valid_mask[1] == True   # mode 2
+        assert env._valid_mask[2] == True   # mode 3
+        assert env._valid_mask[3] == False  # no mode 4
+        # All other slots should be masked
+        assert env._valid_mask[env.OFFSET_PASS] == False
+        assert env._valid_mask[env.OFFSET_CONFIRM] == False
+        assert sum(env._valid_mask) == 3
+
+    def test_charm_mode_selection_resolves_effect(self):
+        """Agent picks mode 2 in SELECT_CHARM_MODE → mode 2 effect fires."""
+        game = build_game()
+        p1 = game.players[0]
+
+        game._pending_charm = {
+            "modes": ["M1", "M2"],
+            "svars": {
+                "M1": "DB$ GainLife | Defined$ You | LifeAmount$ 3",
+                "M2": "DB$ GainLife | Defined$ You | LifeAmount$ 10",
+            },
+            "controller": p1,
+            "card": Card(card_id=942, name="Choice Charm", owner_id=p1.player_id),
+            "target": None,
+            "remaining_picks": 1,
+            "chosen_modes": [],
+        }
+
+        from forge2p.sequential_env import SequentialForge2PEnv
+        env = SequentialForge2PEnv(game)
+        env._update_mask()
+
+        assert env._interaction_state == InteractionState.SELECT_CHARM_MODE
+
+        starting_life = p1.life
+        # Pick mode 2 (hand slot 1)
+        env.step(1)
+
+        assert p1.life == starting_life + 10
+        assert not hasattr(game, "_pending_charm") or game._pending_charm is None
+
+    def test_charm_choose_two_modes(self):
+        """CharmNum$ 2 → pick mode 1, then mode 2, both effects fire."""
+        game = build_game()
+        p1 = game.players[0]
+
+        game._pending_charm = {
+            "modes": ["M1", "M2", "M3"],
+            "svars": {
+                "M1": "DB$ GainLife | Defined$ You | LifeAmount$ 3",
+                "M2": "DB$ GainLife | Defined$ You | LifeAmount$ 5",
+                "M3": "DB$ GainLife | Defined$ You | LifeAmount$ 7",
+            },
+            "controller": p1,
+            "card": Card(card_id=943, name="Two-Pick Charm", owner_id=p1.player_id),
+            "target": None,
+            "remaining_picks": 2,
+            "chosen_modes": [],
+        }
+
+        from forge2p.sequential_env import SequentialForge2PEnv
+        env = SequentialForge2PEnv(game)
+        env._update_mask()
+
+        assert env._interaction_state == InteractionState.SELECT_CHARM_MODE
+        assert sum(env._valid_mask) == 3  # all 3 modes available
+
+        starting_life = p1.life
+
+        # Pick mode 1 (hand slot 0)
+        env.step(0)
+        assert p1.life == starting_life + 3
+        # Should still be in SELECT_CHARM_MODE for second pick
+        assert env._interaction_state == InteractionState.SELECT_CHARM_MODE
+        # Mode 1 (slot 0) should now be masked out
+        assert env._valid_mask[0] == False
+        assert env._valid_mask[1] == True
+        assert env._valid_mask[2] == True
+
+        # Pick mode 3 (hand slot 2)
+        env.step(2)
+        assert p1.life == starting_life + 3 + 7
+        # Charm fully resolved
+        assert not hasattr(game, "_pending_charm") or game._pending_charm is None
+        assert env._interaction_state == InteractionState.NEUTRAL

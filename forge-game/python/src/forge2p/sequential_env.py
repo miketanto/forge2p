@@ -29,6 +29,7 @@ class InteractionState(Enum):
     SELECT_ATTACKER_TO_BLOCK = auto()
     ORDER_BLOCKERS = auto()
     PAY_MANA = auto()
+    SELECT_CHARM_MODE = auto()
 
 
 class SequentialForge2PEnv(gym.Env):
@@ -132,7 +133,9 @@ class SequentialForge2PEnv(gym.Env):
             self._handle_ordering_step(action)
         elif self._interaction_state == InteractionState.PAY_MANA:
             self._handle_pay_mana_step(action)
-            
+        elif self._interaction_state == InteractionState.SELECT_CHARM_MODE:
+            self._handle_charm_mode_step(action)
+
         # Check Game Over
         if self.game.winner is not None:
             terminated = True
@@ -384,6 +387,43 @@ class SequentialForge2PEnv(gym.Env):
         # If still not enough, stay in PAY_MANA
         pass
 
+    def _handle_charm_mode_step(self, action: int):
+        """Handle mode selection for a pending Charm spell."""
+        pending = getattr(self.game, "_pending_charm", None)
+        if not pending:
+            self._reset_interaction_state()
+            return
+
+        mode_idx = action - self.OFFSET_HAND  # hand slot 0 = mode 1
+        modes = pending["modes"]
+        if mode_idx < 0 or mode_idx >= len(modes):
+            return
+
+        svar_name = modes[mode_idx]
+        svars = pending["svars"]
+        svar_value = svars.get(svar_name, "")
+
+        if svar_value:
+            from .card_script.ability_engine import build_default_engine
+            engine = build_default_engine()
+            engine.resolve_svar(
+                svar_value,
+                self.game,
+                pending["controller"],
+                pending["card"],
+                pending["target"],
+            )
+
+        # Track chosen mode
+        pending["chosen_modes"].append(mode_idx)
+        pending["remaining_picks"] -= 1
+
+        if pending["remaining_picks"] <= 0:
+            # All modes picked — clear pending charm
+            self.game._pending_charm = None
+            self._reset_interaction_state()
+        # Otherwise stay in SELECT_CHARM_MODE for next pick (mask updates in _update_mask)
+
     def _check_manual_mana(self, source: Union[Card, Tuple[Card, str]], target: Optional[object] = None) -> bool:
         if not self.manual_mana_tapping:
             return False
@@ -473,6 +513,11 @@ class SequentialForge2PEnv(gym.Env):
                 print("Game Over in _update_mask")
             return
 
+        # Check for pending charm before any other state
+        pending = getattr(self.game, "_pending_charm", None)
+        if pending and pending.get("remaining_picks", 0) > 0:
+            self._interaction_state = InteractionState.SELECT_CHARM_MODE
+
         if self._interaction_state == InteractionState.NEUTRAL:
             self._mask_neutral()
         elif self._interaction_state == InteractionState.SELECT_TARGET:
@@ -483,6 +528,8 @@ class SequentialForge2PEnv(gym.Env):
             self._mask_ordering_targets()
         elif self._interaction_state == InteractionState.PAY_MANA:
             self._mask_pay_mana_targets()
+        elif self._interaction_state == InteractionState.SELECT_CHARM_MODE:
+            self._mask_charm_modes()
 
     def _mask_pay_mana_targets(self):
         # Mask all untapped mana sources on my board
@@ -492,6 +539,17 @@ class SequentialForge2PEnv(gym.Env):
             
             if card.produces_mana() and not card.tapped:
                 self._valid_mask[self.OFFSET_MY_BOARD + i] = True
+
+    def _mask_charm_modes(self):
+        """Mask only hand slots corresponding to available charm modes."""
+        pending = getattr(self.game, "_pending_charm", None)
+        if not pending:
+            return
+        modes = pending["modes"]
+        chosen = pending.get("chosen_modes", [])
+        for i in range(len(modes)):
+            if i not in chosen:
+                self._valid_mask[self.OFFSET_HAND + i] = True
 
     def _mask_ordering_targets(self):
         # We are ordering blockers for a specific attacker (self._pending_source)
