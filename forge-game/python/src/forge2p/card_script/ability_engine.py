@@ -453,6 +453,44 @@ def _handle_delayed_trigger(ctx: AbilityContext) -> None:
     ctx.game.trigger_handler.register_delayed(dt)
 
 
+def _handle_sacrifice_all(ctx: AbilityContext) -> None:
+    """Handle SacrificeAll: sacrifice all cards matching ValidCards$."""
+    from ..effects import sacrifice_permanent
+
+    valid_cards = ctx.params.get("ValidCards$", "Creature")
+    targets = _collect_valid_cards(ctx, valid_cards)
+    for card in list(targets):
+        sacrifice_permanent(ctx.game, card)
+
+
+def _handle_untap_all(ctx: AbilityContext) -> None:
+    """Handle UntapAll: untap all cards matching ValidCards$."""
+    valid_cards = ctx.params.get("ValidCards$", "Creature")
+    targets = _collect_valid_cards(ctx, valid_cards)
+    for card in targets:
+        card.tapped = False
+
+
+def _handle_attach(ctx: AbilityContext) -> None:
+    """Handle Attach: auto-attach equipment or aura to a target creature."""
+    target = ctx.target
+    if target is None:
+        return
+    # Attach the source card (self) to the target
+    ctx.card.attached_to = target.card_id
+    if ctx.card.card_id not in target.attachments:
+        target.attachments.append(ctx.card.card_id)
+
+
+def _handle_add_phase(ctx: AbilityContext) -> None:
+    """Handle AddPhase: add an extra combat phase to the current turn.
+
+    This is a structural placeholder. Full implementation would insert
+    additional combat phases into the phase handler's sequence.
+    """
+    pass
+
+
 def _handle_multiply_counter(ctx: AbilityContext) -> None:
     """Handle MultiplyCounter: multiply counters on a target permanent."""
     target = ctx.target
@@ -637,6 +675,10 @@ def build_default_engine() -> AbilityEngine:
     engine.register_handler(ApiType.MultiplyCounter, _handle_multiply_counter)
     engine.register_handler(ApiType.PutCounterAll, _handle_put_counter_all)
     engine.register_handler(ApiType.RemoveCounter, _handle_remove_counter)
+    engine.register_handler(ApiType.SacrificeAll, _handle_sacrifice_all)
+    engine.register_handler(ApiType.UntapAll, _handle_untap_all)
+    engine.register_handler(ApiType.Attach, _handle_attach)
+    engine.register_handler(ApiType.AddPhase, _handle_add_phase)
     return engine
 
 

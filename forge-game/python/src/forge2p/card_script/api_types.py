@@ -61,3 +61,9 @@ class ApiType(Enum):
     # Counter manipulation (extended)
     MultiplyCounter = "MultiplyCounter"
     PutCounterAll = "PutCounterAll"
+
+    # Zone + Combat + Game state
+    SacrificeAll = "SacrificeAll"
+    UntapAll = "UntapAll"
+    Attach = "Attach"
+    AddPhase = "AddPhase"

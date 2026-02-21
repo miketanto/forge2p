@@ -706,3 +706,143 @@ class TestRemoveCounterHandler:
                             card=source, target=creature, params=params)
         engine._handlers[ApiType.RemoveCounter](ctx)
         assert creature.counters.get("P1P1", 0) == 0
+
+
+# ---------------------------------------------------------------------------
+# Phase 4: Zone + Combat + Game State APIs
+# ---------------------------------------------------------------------------
+
+
+class TestSacrificeAll:
+    """Test SacrificeAll ApiType: sacrifice all matching permanents."""
+
+    def test_api_type_exists(self):
+        assert ApiType.SacrificeAll.value == "SacrificeAll"
+
+    def test_sacrifice_all_opponent_creatures(self):
+        game = _make_game_with_trigger_handler()
+        engine = build_default_engine()
+        from forge2p.zone import ZoneType
+
+        # Opponent has 2 creatures
+        c1 = Card(card_id=500, name="Bear", owner_id=1, types=("Creature",),
+                  power=2, toughness=2, controller_id=1)
+        c2 = Card(card_id=501, name="Elk", owner_id=1, types=("Creature",),
+                  power=3, toughness=3, controller_id=1)
+        game.players[1].zone(ZoneType.BATTLEFIELD).add(c1)
+        game.players[1].zone(ZoneType.BATTLEFIELD).add(c2)
+
+        # Player 0 casts SacrificeAll on opponent creatures
+        source = Card(card_id=502, name="Wrath", owner_id=0, types=("Sorcery",))
+        params = {
+            "api_type": "SacrificeAll",
+            "ValidCards$": "Creature.OppCtrl",
+        }
+        ctx = AbilityContext(game=game, controller=game.players[0],
+                            card=source, target=None, params=params)
+        engine._handlers[ApiType.SacrificeAll](ctx)
+
+        # Opponent's creatures should be in graveyard
+        bf = game.players[1].zone(ZoneType.BATTLEFIELD)
+        gy = game.players[1].zone(ZoneType.GRAVEYARD)
+        assert len([c for c in bf if c.is_creature()]) == 0
+        assert len(gy) == 2
+
+    def test_sacrifice_all_preserves_own_creatures(self):
+        game = _make_game_with_trigger_handler()
+        engine = build_default_engine()
+        from forge2p.zone import ZoneType
+
+        own = Card(card_id=503, name="Own Bear", owner_id=0, types=("Creature",),
+                   power=2, toughness=2, controller_id=0)
+        opp = Card(card_id=504, name="Opp Bear", owner_id=1, types=("Creature",),
+                   power=2, toughness=2, controller_id=1)
+        game.players[0].zone(ZoneType.BATTLEFIELD).add(own)
+        game.players[1].zone(ZoneType.BATTLEFIELD).add(opp)
+
+        source = Card(card_id=505, name="Source", owner_id=0, types=("Sorcery",))
+        params = {
+            "api_type": "SacrificeAll",
+            "ValidCards$": "Creature.OppCtrl",
+        }
+        ctx = AbilityContext(game=game, controller=game.players[0],
+                            card=source, target=None, params=params)
+        engine._handlers[ApiType.SacrificeAll](ctx)
+
+        # Own creature preserved
+        assert len(game.players[0].zone(ZoneType.BATTLEFIELD)) == 1
+        assert len(game.players[1].zone(ZoneType.BATTLEFIELD)) == 0
+
+
+class TestUntapAll:
+    """Test UntapAll ApiType: untap all matching cards."""
+
+    def test_api_type_exists(self):
+        assert ApiType.UntapAll.value == "UntapAll"
+
+    def test_untap_all_your_creatures(self):
+        game = _make_game_with_trigger_handler()
+        engine = build_default_engine()
+        from forge2p.zone import ZoneType
+
+        c1 = Card(card_id=510, name="Bear", owner_id=0, types=("Creature",),
+                  power=2, toughness=2, controller_id=0)
+        c2 = Card(card_id=511, name="Elk", owner_id=0, types=("Creature",),
+                  power=3, toughness=3, controller_id=0)
+        c1.tapped = True
+        c2.tapped = True
+        game.players[0].zone(ZoneType.BATTLEFIELD).add(c1)
+        game.players[0].zone(ZoneType.BATTLEFIELD).add(c2)
+
+        source = Card(card_id=512, name="Untapper", owner_id=0, types=("Sorcery",))
+        params = {
+            "api_type": "UntapAll",
+            "ValidCards$": "Creature.YouCtrl",
+        }
+        ctx = AbilityContext(game=game, controller=game.players[0],
+                            card=source, target=None, params=params)
+        engine._handlers[ApiType.UntapAll](ctx)
+
+        assert c1.tapped is False
+        assert c2.tapped is False
+
+
+class TestAttach:
+    """Test Attach ApiType: auto-attach equipment/aura."""
+
+    def test_api_type_exists(self):
+        assert ApiType.Attach.value == "Attach"
+
+    def test_auto_attach_to_target(self):
+        game = _make_game_with_trigger_handler()
+        engine = build_default_engine()
+        from forge2p.zone import ZoneType
+
+        creature = Card(card_id=520, name="Bear", owner_id=0, types=("Creature",),
+                       power=2, toughness=2, controller_id=0)
+        equipment = Card(card_id=521, name="Sword", owner_id=0,
+                        types=("Artifact",), subtypes=("Equipment",), controller_id=0)
+        game.players[0].zone(ZoneType.BATTLEFIELD).add(creature)
+        game.players[0].zone(ZoneType.BATTLEFIELD).add(equipment)
+
+        params = {
+            "api_type": "Attach",
+            "Object$": "Self",
+        }
+        ctx = AbilityContext(game=game, controller=game.players[0],
+                            card=equipment, target=creature, params=params)
+        engine._handlers[ApiType.Attach](ctx)
+
+        assert equipment.attached_to == creature.card_id
+        assert creature.card_id in [equipment.attached_to]
+
+
+class TestAddPhase:
+    """Test AddPhase ApiType: add extra combat phase."""
+
+    def test_api_type_exists(self):
+        assert ApiType.AddPhase.value == "AddPhase"
+
+    def test_handler_registered(self):
+        engine = build_default_engine()
+        assert ApiType.AddPhase in engine._handlers
