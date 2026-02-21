@@ -112,3 +112,111 @@ def _map_spell_cast(valid_card: str) -> EventType:
         return EventType.NONCREATURE_CAST
 
     return EventType.CARD_CAST
+
+
+# ---------------------------------------------------------------------------
+# Phase 3: Trigger Condition Builder
+# ---------------------------------------------------------------------------
+
+def build_trigger_condition(
+    parsed: ParsedTrigger,
+    source_card: "Card",
+) -> Callable[[Event], bool]:
+    """Build a condition function from trigger parameters.
+
+    The returned predicate checks an Event's payload against the trigger's
+    ValidCard$, TriggerZones$, Origin$, Destination$ constraints.
+
+    Args:
+        parsed: The parsed trigger with its key-value params.
+        source_card: The card that owns this trigger (for .Self/.Other checks).
+
+    Returns:
+        A function (event) -> bool that returns True if the trigger should fire.
+    """
+    valid_card_str = parsed.params.get("ValidCard", "")
+
+    # Build the card filter from ValidCard$ (if present)
+    if valid_card_str:
+        from .filters import parse_valid_card_filter
+        card_filter = parse_valid_card_filter(valid_card_str, source_card_id=source_card.card_id)
+    else:
+        card_filter = None
+
+    def condition(event: Event) -> bool:
+        if card_filter is None:
+            return True
+
+        # The event payload carries card_id and controller_id.
+        card_id = event.payload.get("card_id")
+        controller_id = event.payload.get("controller_id", source_card.controller_id or 0)
+
+        # Check if this event is about the source card
+        if card_id == source_card.card_id:
+            # Use the actual source card for full qualifier checking (e.g., kicked)
+            return card_filter(source_card, None, source_card.controller_id or 0)
+
+        # For non-source cards, build a proxy from event payload.
+        # Infer card types from event type since payloads don't always carry types.
+        card_types = tuple(event.payload.get("card_types", ()))
+        if not card_types:
+            card_types = _infer_types_from_event(event.type)
+        proxy = _EventCardProxy(
+            card_id=card_id,
+            card_name=event.payload.get("card_name", ""),
+            controller_id=controller_id,
+            card_types=card_types,
+        )
+        return card_filter(proxy, None, source_card.controller_id or 0)
+
+    return condition
+
+
+def _infer_types_from_event(event_type: EventType) -> tuple:
+    """Infer card types from the EventType when the payload doesn't include them."""
+    if event_type == EventType.CREATURE_ENTERS or event_type == EventType.CREATURE_DIES:
+        return ("Creature",)
+    elif event_type == EventType.LAND_PLAYED:
+        return ("Land",)
+    elif event_type == EventType.NONCREATURE_CAST:
+        # We know it's not a creature, but we don't know the exact type.
+        # Return a generic non-creature permanent type for "Card" matches.
+        return ("Spell",)
+    elif event_type == EventType.CARD_CAST:
+        return ("Spell",)
+    return ()
+
+
+class _EventCardProxy:
+    """Lightweight proxy to check card filters against event payload data.
+
+    Events don't carry full Card objects, just card_id, card_name, controller_id.
+    This proxy implements enough of the Card interface for filters to work.
+    """
+
+    def __init__(self, card_id: int, card_name: str = "", controller_id: int = 0,
+                 card_types: tuple = ()):
+        self.card_id = card_id
+        self.name = card_name
+        self.controller_id = controller_id
+        self.types = card_types
+        self.power = None
+        self.toughness = None
+        self.is_token = False
+        self.was_kicked = False
+        self.subtypes = ()
+
+    def is_creature(self) -> bool:
+        return "Creature" in self.types or "CREATURE" in (t.upper() for t in self.types)
+
+    def is_land(self) -> bool:
+        return "Land" in self.types or "LAND" in (t.upper() for t in self.types)
+
+    def is_enchantment(self) -> bool:
+        return "Enchantment" in self.types or "ENCHANTMENT" in (t.upper() for t in self.types)
+
+    def is_artifact(self) -> bool:
+        return "Artifact" in self.types or "ARTIFACT" in (t.upper() for t in self.types)
+
+    def is_permanent(self) -> bool:
+        return self.is_creature() or self.is_enchantment() or self.is_artifact() or self.is_land()

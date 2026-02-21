@@ -2,9 +2,10 @@
 
 import pytest
 from forge2p.card import Card
-from forge2p.events import EventType
+from forge2p.events import EventType, Event
+from forge2p.zone import ZoneType
 from forge2p.card_script.filters import parse_valid_card_filter, parse_valid_tgts_filter
-from forge2p.card_script.trigger_parser import map_trigger_mode, ParsedTrigger
+from forge2p.card_script.trigger_parser import map_trigger_mode, build_trigger_condition, ParsedTrigger
 
 
 # ---------------------------------------------------------------------------
@@ -408,3 +409,150 @@ class TestTriggerModeMapping:
             "Destination": "Battlefield",
         })
         assert map_trigger_mode(t) == EventType.CREATURE_ENTERS
+
+
+# ---------------------------------------------------------------------------
+# Phase 3: Trigger Condition Builder Tests
+# ---------------------------------------------------------------------------
+
+class TestBuildTriggerCondition:
+    """Test build_trigger_condition creates correct predicates from trigger params."""
+
+    def test_soul_warden_other_creature_enters(self):
+        """Soul Warden: fires when another creature enters, not self."""
+        source = _make_card(card_id=10, name="Soul Warden")
+        parsed = ParsedTrigger(params={
+            "Mode": "ChangesZone",
+            "Destination": "Battlefield",
+            "ValidCard": "Creature.Other",
+            "TriggerZones": "Battlefield",
+        })
+        condition = build_trigger_condition(parsed, source)
+
+        # Another creature enters — should trigger
+        event_other = Event(EventType.CREATURE_ENTERS, {
+            "card_id": 20, "card_name": "Grizzly Bears", "controller_id": 0,
+        })
+        assert condition(event_other)
+
+        # Self enters — should NOT trigger (Other excludes self)
+        event_self = Event(EventType.CREATURE_ENTERS, {
+            "card_id": 10, "card_name": "Soul Warden", "controller_id": 0,
+        })
+        assert not condition(event_self)
+
+    def test_blood_artist_any_creature_dies(self):
+        """Blood Artist: fires when any creature (self or other) dies."""
+        source = _make_card(card_id=10, name="Blood Artist")
+        parsed = ParsedTrigger(params={
+            "Mode": "ChangesZone",
+            "Origin": "Battlefield",
+            "Destination": "Graveyard",
+            "ValidCard": "Creature",
+            "TriggerZones": "Battlefield",
+        })
+        condition = build_trigger_condition(parsed, source)
+
+        # Any creature dies — should trigger
+        event = Event(EventType.CREATURE_DIES, {
+            "card_id": 20, "card_name": "Bear", "controller_id": 0,
+        })
+        assert condition(event)
+
+        # Self dies — should also trigger (no .Other qualifier)
+        event_self = Event(EventType.CREATURE_DIES, {
+            "card_id": 10, "card_name": "Blood Artist", "controller_id": 0,
+        })
+        assert condition(event_self)
+
+    def test_goblin_bushwhacker_self_enters_kicked(self):
+        """Goblin Bushwhacker: fires when self enters AND was kicked."""
+        source = _make_card(card_id=10, name="Goblin Bushwhacker", was_kicked=True)
+        parsed = ParsedTrigger(params={
+            "Mode": "ChangesZone",
+            "Destination": "Battlefield",
+            "ValidCard": "Card.Self+kicked",
+            "TriggerZones": "Battlefield",
+        })
+        condition = build_trigger_condition(parsed, source)
+
+        # Self enters (and was kicked) — should trigger
+        event_self = Event(EventType.CREATURE_ENTERS, {
+            "card_id": 10, "card_name": "Goblin Bushwhacker", "controller_id": 0,
+        })
+        assert condition(event_self)
+
+        # Other creature enters — should NOT trigger
+        event_other = Event(EventType.CREATURE_ENTERS, {
+            "card_id": 20, "card_name": "Bear", "controller_id": 0,
+        })
+        assert not condition(event_other)
+
+    def test_goblin_bushwhacker_not_kicked(self):
+        """Goblin Bushwhacker: does NOT fire when self enters but was NOT kicked."""
+        source = _make_card(card_id=10, name="Goblin Bushwhacker", was_kicked=False)
+        parsed = ParsedTrigger(params={
+            "Mode": "ChangesZone",
+            "Destination": "Battlefield",
+            "ValidCard": "Card.Self+kicked",
+            "TriggerZones": "Battlefield",
+        })
+        condition = build_trigger_condition(parsed, source)
+
+        # Self enters but wasn't kicked — should NOT trigger
+        event_self = Event(EventType.CREATURE_ENTERS, {
+            "card_id": 10, "card_name": "Goblin Bushwhacker", "controller_id": 0,
+        })
+        assert not condition(event_self)
+
+    def test_landfall_land_enters(self):
+        """Landfall: fires when a land enters the battlefield under your control."""
+        source = _make_card(card_id=10, name="Scythe Leopard", controller_id=0)
+        parsed = ParsedTrigger(params={
+            "Mode": "ChangesZone",
+            "Destination": "Battlefield",
+            "ValidCard": "Land.YouCtrl",
+            "TriggerZones": "Battlefield",
+        })
+        condition = build_trigger_condition(parsed, source)
+
+        # Your land enters — should trigger
+        event = Event(EventType.LAND_PLAYED, {
+            "card_id": 20, "card_name": "Forest", "controller_id": 0,
+        })
+        assert condition(event)
+
+        # Opponent's land enters — should NOT trigger
+        event_opp = Event(EventType.LAND_PLAYED, {
+            "card_id": 21, "card_name": "Mountain", "controller_id": 1,
+        })
+        assert not condition(event_opp)
+
+    def test_prowess_noncreature_cast(self):
+        """Prowess: fires when you cast a noncreature spell."""
+        source = _make_card(card_id=10, name="Monastery Swiftspear", controller_id=0)
+        parsed = ParsedTrigger(params={
+            "Mode": "SpellCast",
+            "ValidCard": "Card.nonCreature",
+            "TriggerZones": "Battlefield",
+        })
+        condition = build_trigger_condition(parsed, source)
+
+        # You cast a noncreature spell — should trigger
+        event = Event(EventType.NONCREATURE_CAST, {
+            "card_id": 30, "card_name": "Lightning Bolt", "controller_id": 0,
+        })
+        assert condition(event)
+
+    def test_condition_no_valid_card_matches_any(self):
+        """If no ValidCard$ specified, condition matches any event of the right type."""
+        source = _make_card(card_id=10)
+        parsed = ParsedTrigger(params={
+            "Mode": "DamageDone",
+        })
+        condition = build_trigger_condition(parsed, source)
+
+        event = Event(EventType.DAMAGE_DEALT, {
+            "card_id": 20, "amount": 3,
+        })
+        assert condition(event)
