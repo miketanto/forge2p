@@ -8,6 +8,8 @@ from forge2p.card_script.parser import (
     ParsedReplacement,
     ParsedStatic,
     ParsedTrigger,
+    parse_card_script,
+    parse_type_line,
 )
 
 
@@ -161,3 +163,159 @@ class TestCardScript:
         cs = CardScript(name="Test")
         with pytest.raises(AttributeError):
             cs.name = "Other"  # type: ignore[misc]
+
+
+# ── Phase 2: Base Field Parser ───────────────────────────────────────────────
+
+
+class TestParseTypeLine:
+    def test_creature_with_subtypes(self):
+        types, subtypes = parse_type_line("Creature Human Wizard")
+        assert types == ("Creature",)
+        assert subtypes == ("Human", "Wizard")
+
+    def test_instant(self):
+        types, subtypes = parse_type_line("Instant")
+        assert types == ("Instant",)
+        assert subtypes == ()
+
+    def test_land(self):
+        types, subtypes = parse_type_line("Land")
+        assert types == ("Land",)
+        assert subtypes == ()
+
+    def test_basic_land(self):
+        types, subtypes = parse_type_line("Basic Land Forest")
+        assert types == ("Land",)
+        assert subtypes == ("Forest",)
+
+    def test_legendary_creature(self):
+        types, subtypes = parse_type_line("Legendary Creature Angel")
+        assert types == ("Creature",)
+        assert subtypes == ("Angel",)
+
+    def test_artifact_creature(self):
+        types, subtypes = parse_type_line("Artifact Creature Golem")
+        assert types == ("Artifact", "Creature")
+        assert subtypes == ("Golem",)
+
+    def test_enchantment_aura(self):
+        types, subtypes = parse_type_line("Enchantment Aura")
+        assert types == ("Enchantment",)
+        assert subtypes == ("Aura",)
+
+
+class TestParseHeaderFields:
+    """Test parsing real Forge card script header fields."""
+
+    GRIZZLY_BEARS = """\
+Name:Grizzly Bears
+ManaCost:1 G
+Types:Creature Bear
+PT:2/2
+Oracle:Grizzly Bears is a simple 2/2 for 1G.
+"""
+
+    def test_grizzly_bears_name(self):
+        cs = parse_card_script(self.GRIZZLY_BEARS)
+        assert cs.name == "Grizzly Bears"
+
+    def test_grizzly_bears_mana_cost(self):
+        cs = parse_card_script(self.GRIZZLY_BEARS)
+        assert cs.mana_cost == "1 G"
+
+    def test_grizzly_bears_types(self):
+        cs = parse_card_script(self.GRIZZLY_BEARS)
+        assert cs.types == ("Creature",)
+        assert cs.subtypes == ("Bear",)
+
+    def test_grizzly_bears_pt(self):
+        cs = parse_card_script(self.GRIZZLY_BEARS)
+        assert cs.pt == (2, 2)
+
+    def test_grizzly_bears_oracle(self):
+        cs = parse_card_script(self.GRIZZLY_BEARS)
+        assert "2/2" in cs.oracle
+
+    SERRA_ANGEL = """\
+Name:Serra Angel
+ManaCost:3 W W
+Types:Creature Angel
+PT:4/4
+K:Flying
+K:Vigilance
+Oracle:Flying, vigilance
+"""
+
+    def test_serra_angel_header(self):
+        cs = parse_card_script(self.SERRA_ANGEL)
+        assert cs.name == "Serra Angel"
+        assert cs.mana_cost == "3 W W"
+        assert cs.types == ("Creature",)
+        assert cs.subtypes == ("Angel",)
+        assert cs.pt == (4, 4)
+
+    LIGHTNING_BOLT = """\
+Name:Lightning Bolt
+ManaCost:R
+Types:Instant
+A:SP$ DealDamage | ValidTgts$ Any | NumDmg$ 3 | SpellDescription$ CARDNAME deals 3 damage to any target.
+Oracle:Lightning Bolt deals 3 damage to any target.
+"""
+
+    def test_lightning_bolt_header(self):
+        cs = parse_card_script(self.LIGHTNING_BOLT)
+        assert cs.name == "Lightning Bolt"
+        assert cs.mana_cost == "R"
+        assert cs.types == ("Instant",)
+        assert cs.subtypes == ()
+        assert cs.pt is None
+
+    MOUNTAIN = """\
+Name:Mountain
+Types:Basic Land Mountain
+A:AB$ Mana | Produced$ R | SpellDescription$ Add {R}.
+Oracle:{T}: Add {R}.
+"""
+
+    def test_mountain_no_mana_cost(self):
+        cs = parse_card_script(self.MOUNTAIN)
+        assert cs.name == "Mountain"
+        assert cs.mana_cost is None
+        assert cs.types == ("Land",)
+        assert cs.subtypes == ("Mountain",)
+
+    def test_loyalty_field(self):
+        text = """\
+Name:Chandra, Torch of Defiance
+ManaCost:2 R R
+Types:Legendary Planeswalker Chandra
+Loyalty:4
+Oracle:Test oracle.
+"""
+        cs = parse_card_script(text)
+        assert cs.loyalty == 4
+        assert cs.pt is None
+
+    def test_deck_has_field(self):
+        text = """\
+Name:Test Card
+ManaCost:1
+Types:Creature Human
+PT:1/1
+DeckHas:Ability$Sacrifice
+Oracle:Test.
+"""
+        cs = parse_card_script(text)
+        assert cs.deck_has == "Ability$Sacrifice"
+
+    def test_text_field(self):
+        text = """\
+Name:Test Card
+ManaCost:1
+Types:Instant
+Text:This is flavor text.
+Oracle:Do a thing.
+"""
+        cs = parse_card_script(text)
+        assert cs.text == "This is flavor text."
