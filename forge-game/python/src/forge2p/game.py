@@ -38,6 +38,7 @@ class Game:
     players: Sequence[Player]
     rules: GameRules = field(default_factory=GameRules)
     random_seed: Optional[int] = None
+    card_database: Optional[object] = None  # CardDatabase instance (optional)
 
     def __post_init__(self) -> None:
         if len(self.players) != 2:
@@ -108,6 +109,7 @@ class Game:
         self._attacked_this_turn: Dict[int, bool] = {p.player_id: False for p in self.players}
         self._set_priority(starting_player_id)
         self.creature_died_this_turn: bool = False
+        self._card_id_counter = 0
 
     def player_attacked_this_turn(self, player_id: int) -> bool:
         return self._attacked_this_turn.get(player_id, False)
@@ -128,6 +130,23 @@ class Game:
 
     def player(self, player_id: int) -> Player:
         return self._player_by_id[player_id]
+
+    def create_card_from_db(self, name: str, owner_id: int) -> Card:
+        """Create a Card using the attached CardDatabase.
+
+        Raises RuntimeError if no CardDatabase is set.
+        Raises KeyError if the card name is not found.
+        """
+        if self.card_database is None:
+            raise RuntimeError("No CardDatabase attached to this Game")
+        # Generate a unique card_id
+        card_id = self._next_card_id()
+        return self.card_database.create_card(name, card_id, owner_id)  # type: ignore[union-attr]
+
+    def _next_card_id(self) -> int:
+        """Generate the next unique card_id."""
+        self._card_id_counter += 1
+        return self._card_id_counter
 
     def valid_targets(self, card: Card, controller_id: Optional[int] = None) -> List[Target]:
         if not card.target_types:
