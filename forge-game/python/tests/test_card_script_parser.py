@@ -319,3 +319,111 @@ Oracle:Do a thing.
 """
         cs = parse_card_script(text)
         assert cs.text == "This is flavor text."
+
+
+# ── Phase 3: Keyword Line Parser ────────────────────────────────────────────
+
+
+class TestParseKeywords:
+    def test_serra_angel_flying_vigilance(self):
+        text = """\
+Name:Serra Angel
+ManaCost:3 W W
+Types:Creature Angel
+PT:4/4
+K:Flying
+K:Vigilance
+Oracle:Flying, vigilance
+"""
+        cs = parse_card_script(text)
+        assert "Flying" in cs.keywords
+        assert "Vigilance" in cs.keywords
+        assert len(cs.keywords) == 2
+
+    def test_monastery_swiftspear_haste_prowess(self):
+        text = """\
+Name:Monastery Swiftspear
+ManaCost:R
+Types:Creature Human Monk
+PT:1/2
+K:Haste
+K:Prowess
+Oracle:Haste, prowess
+"""
+        cs = parse_card_script(text)
+        assert "Haste" in cs.keywords
+        assert "Prowess" in cs.keywords
+
+    def test_goblin_bushwhacker_kicker(self):
+        text = """\
+Name:Goblin Bushwhacker
+ManaCost:R
+Types:Creature Goblin Warrior
+PT:1/1
+K:Kicker:R
+Oracle:Kicker {R}
+"""
+        cs = parse_card_script(text)
+        assert "Kicker" in cs.keywords
+        assert cs.keyword_params["Kicker"] == "R"
+
+    def test_flashback_parameterized(self):
+        text = """\
+Name:Firebolt
+ManaCost:R
+Types:Sorcery
+K:Flashback:4 R
+Oracle:Firebolt deals 2 damage to any target. Flashback {4}{R}
+"""
+        cs = parse_card_script(text)
+        assert "Flashback" in cs.keywords
+        assert cs.keyword_params["Flashback"] == "4 R"
+
+    def test_equip_parameterized(self):
+        text = """\
+Name:Bonesplitter
+ManaCost:1
+Types:Artifact Equipment
+K:Equip:1
+Oracle:Equipped creature gets +2/+0. Equip {1}
+"""
+        cs = parse_card_script(text)
+        assert "Equip" in cs.keywords
+        assert cs.keyword_params["Equip"] == "1"
+
+    def test_cycling_parameterized(self):
+        text = """\
+Name:Test Cycler
+ManaCost:3 U
+Types:Instant
+K:Cycling:2
+Oracle:Cycling {2}
+"""
+        cs = parse_card_script(text)
+        assert "Cycling" in cs.keywords
+        assert cs.keyword_params["Cycling"] == "2"
+
+    def test_enchant_parameterized(self):
+        text = """\
+Name:Pacifism
+ManaCost:1 W
+Types:Enchantment Aura
+K:Enchant:Creature
+Oracle:Enchant creature. Enchanted creature can't attack or block.
+"""
+        cs = parse_card_script(text)
+        assert "Enchant" in cs.keywords
+        assert cs.keyword_params["Enchant"] == "Creature"
+
+    def test_simple_keyword_no_params(self):
+        text = """\
+Name:Trained Armodon
+ManaCost:1 G G
+Types:Creature Elephant
+PT:3/3
+K:Trample
+Oracle:Trample
+"""
+        cs = parse_card_script(text)
+        assert "Trample" in cs.keywords
+        assert "Trample" not in cs.keyword_params

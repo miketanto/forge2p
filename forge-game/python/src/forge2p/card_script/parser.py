@@ -191,9 +191,20 @@ def parse_card_script(text: str) -> CardScript:
             deck_has = line[len("DeckHas:"):].strip()
         elif line.startswith("DeckHints:"):
             deck_hints = line[len("DeckHints:"):].strip()
-        # K:, A:, T:, S:, R:, SVar: handled in later phases
-        elif line.startswith(("K:", "A:", "T:", "S:", "R:", "SVar:")):
-            pass  # will be implemented in Phase 3-5
+        elif line.startswith("K:"):
+            kw_val = line[len("K:"):].strip()
+            if ":" in kw_val:
+                # Parameterized keyword: K:Kicker:R or K:Flashback:3 R R
+                kw_name, kw_param = kw_val.split(":", 1)
+                kw_name = kw_name.strip()
+                kw_param = kw_param.strip()
+                keywords.append(kw_name)
+                keyword_params[kw_name] = kw_param
+            else:
+                keywords.append(kw_val)
+        # A:, T:, S:, R:, SVar: handled in later phases
+        elif line.startswith(("A:", "T:", "S:", "R:", "SVar:")):
+            pass  # will be implemented in Phase 4-5
         else:
             # Unknown line — skip gracefully
             pass
