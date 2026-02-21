@@ -169,6 +169,58 @@ def _parse_ability_line(line_content: str) -> ParsedAbility:
     return ParsedAbility(record_type=record_type, api_type=api_type, params=params)
 
 
+def _parse_pipe_params(content: str) -> Dict[str, str]:
+    """Parse pipe-delimited key$ value pairs into a dict."""
+    params: Dict[str, str] = {}
+    for part in content.split("|"):
+        part = part.strip()
+        if "$" in part:
+            key, value = part.split("$", 1)
+            params[key.strip()] = value.strip()
+    return params
+
+
+def _parse_trigger_line(content: str) -> ParsedTrigger:
+    """Parse a T: line content into a ParsedTrigger."""
+    all_params = _parse_pipe_params(content)
+    mode = all_params.pop("Mode", "")
+    execute = all_params.pop("Execute", "")
+    description = all_params.pop("TriggerDescription", "")
+    return ParsedTrigger(
+        mode=mode, execute=execute, description=description, params=all_params
+    )
+
+
+def _parse_static_line(content: str) -> ParsedStatic:
+    """Parse an S: line content into a ParsedStatic."""
+    all_params = _parse_pipe_params(content)
+    mode = all_params.pop("Mode", "")
+    description = all_params.pop("Description", "")
+    return ParsedStatic(mode=mode, description=description, params=all_params)
+
+
+def _parse_replacement_line(content: str) -> ParsedReplacement:
+    """Parse an R: line content into a ParsedReplacement."""
+    all_params = _parse_pipe_params(content)
+    event = all_params.pop("Event", "")
+    description = all_params.pop("Description", "")
+    return ParsedReplacement(event=event, description=description, params=all_params)
+
+
+def _parse_svar_line(content: str) -> Tuple[str, str]:
+    """Parse an SVar: line content into (name, value).
+
+    Format: SVar:VarName:value content
+    """
+    # content is everything after "SVar:"
+    colon_idx = content.find(":")
+    if colon_idx == -1:
+        return (content.strip(), "")
+    name = content[:colon_idx].strip()
+    value = content[colon_idx + 1:].strip()
+    return (name, value)
+
+
 def parse_card_script(text: str) -> CardScript:
     """Parse a Forge .txt card script into a CardScript dataclass.
 
@@ -235,9 +287,19 @@ def parse_card_script(text: str) -> CardScript:
         elif line.startswith("A:"):
             ab_content = line[len("A:"):].strip()
             abilities.append(_parse_ability_line(ab_content))
-        # T:, S:, R:, SVar: handled in later phases
-        elif line.startswith(("T:", "S:", "R:", "SVar:")):
-            pass  # will be implemented in Phase 5
+        elif line.startswith("T:"):
+            trig_content = line[len("T:"):].strip()
+            triggers.append(_parse_trigger_line(trig_content))
+        elif line.startswith("S:"):
+            static_content = line[len("S:"):].strip()
+            statics.append(_parse_static_line(static_content))
+        elif line.startswith("R:"):
+            repl_content = line[len("R:"):].strip()
+            replacements.append(_parse_replacement_line(repl_content))
+        elif line.startswith("SVar:"):
+            svar_content = line[len("SVar:"):].strip()
+            svar_name, svar_value = _parse_svar_line(svar_content)
+            svars[svar_name] = svar_value
         else:
             # Unknown line — skip gracefully
             pass

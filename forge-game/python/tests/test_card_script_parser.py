@@ -511,3 +511,161 @@ Oracle:{T}: Add {W} or {U}.
         assert len(cs.abilities) == 2
         assert cs.abilities[0].params["Produced"] == "W"
         assert cs.abilities[1].params["Produced"] == "U"
+
+
+# ── Phase 5: Trigger, Static, Replacement, SVar Parsers ─────────────────────
+
+
+class TestParseTriggerLines:
+    SOUL_WARDEN = """\
+Name:Soul Warden
+ManaCost:W
+Types:Creature Human Cleric
+PT:1/1
+T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.Other | TriggerZones$ Battlefield | Execute$ TrigGainLife | TriggerDescription$ Whenever another creature enters the battlefield, you gain 1 life.
+SVar:TrigGainLife:DB$ GainLife | Defined$ You | LifeAmount$ 1
+Oracle:Whenever another creature enters the battlefield, you gain 1 life.
+"""
+
+    def test_soul_warden_trigger(self):
+        cs = parse_card_script(self.SOUL_WARDEN)
+        assert len(cs.triggers) == 1
+        trig = cs.triggers[0]
+        assert trig.mode == "ChangesZone"
+        assert trig.execute == "TrigGainLife"
+        assert trig.params["Origin"] == "Any"
+        assert trig.params["Destination"] == "Battlefield"
+        assert trig.params["ValidCard"] == "Creature.Other"
+        assert trig.params["TriggerZones"] == "Battlefield"
+        assert "another creature enters" in trig.description
+
+    def test_soul_warden_svar(self):
+        cs = parse_card_script(self.SOUL_WARDEN)
+        assert "TrigGainLife" in cs.svars
+        assert cs.svars["TrigGainLife"] == "DB$ GainLife | Defined$ You | LifeAmount$ 1"
+
+    BLOOD_ARTIST = """\
+Name:Blood Artist
+ManaCost:1 B
+Types:Creature Vampire
+PT:0/1
+T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature | TriggerZones$ Battlefield | Execute$ TrigDrain | TriggerDescription$ Whenever Blood Artist or another creature dies, target opponent loses 1 life and you gain 1 life.
+SVar:TrigDrain:DB$ LoseLife | Defined$ Targeted | LifeAmount$ 1 | SubAbility$ TrigGain
+SVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ 1
+Oracle:Whenever Blood Artist or another creature dies, target opponent loses 1 life and you gain 1 life.
+"""
+
+    def test_blood_artist_trigger(self):
+        cs = parse_card_script(self.BLOOD_ARTIST)
+        assert len(cs.triggers) == 1
+        trig = cs.triggers[0]
+        assert trig.mode == "ChangesZone"
+        assert trig.execute == "TrigDrain"
+        assert trig.params["Origin"] == "Battlefield"
+        assert trig.params["Destination"] == "Graveyard"
+
+    def test_blood_artist_chained_svars(self):
+        cs = parse_card_script(self.BLOOD_ARTIST)
+        assert "TrigDrain" in cs.svars
+        assert "TrigGain" in cs.svars
+        assert "SubAbility$ TrigGain" in cs.svars["TrigDrain"]
+
+    def test_goblin_bushwhacker_trigger(self):
+        text = """\
+Name:Goblin Bushwhacker
+ManaCost:R
+Types:Creature Goblin Warrior
+PT:1/1
+K:Kicker:R
+T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | TriggerZones$ Battlefield | CheckSVar$ Kicked | SVarCompare$ GE1 | Execute$ TrigPump | TriggerDescription$ When CARDNAME enters the battlefield, if it was kicked, creatures you control get +1/+0 and gain haste until end of turn.
+SVar:TrigPump:DB$ PumpAll | ValidCards$ Creature.YouCtrl | NumAtt$ +1 | NumDef$ +0
+SVar:Kicked:Count$Kicked
+Oracle:Kicker {R}. When Goblin Bushwhacker enters the battlefield, if it was kicked, creatures you control get +1/+0 and gain haste until end of turn.
+"""
+        cs = parse_card_script(text)
+        assert len(cs.triggers) == 1
+        trig = cs.triggers[0]
+        assert trig.mode == "ChangesZone"
+        assert trig.execute == "TrigPump"
+        assert trig.params["CheckSVar"] == "Kicked"
+
+
+class TestParseSVarLines:
+    def test_simple_svar(self):
+        text = """\
+Name:Test
+ManaCost:1
+Types:Creature Human
+PT:1/1
+SVar:PlayMain1:TRUE
+Oracle:Test.
+"""
+        cs = parse_card_script(text)
+        assert cs.svars["PlayMain1"] == "TRUE"
+
+    def test_db_svar(self):
+        text = """\
+Name:Test
+ManaCost:1
+Types:Creature Human
+PT:1/1
+SVar:TrigGainLife:DB$ GainLife | Defined$ You | LifeAmount$ 1
+Oracle:Test.
+"""
+        cs = parse_card_script(text)
+        assert cs.svars["TrigGainLife"] == "DB$ GainLife | Defined$ You | LifeAmount$ 1"
+
+    def test_multiple_svars(self):
+        text = """\
+Name:Test
+ManaCost:1
+Types:Creature Human
+PT:1/1
+SVar:Var1:Value1
+SVar:Var2:Value2
+SVar:Var3:DB$ GainLife | LifeAmount$ 3
+Oracle:Test.
+"""
+        cs = parse_card_script(text)
+        assert len(cs.svars) == 3
+        assert cs.svars["Var1"] == "Value1"
+        assert cs.svars["Var2"] == "Value2"
+        assert cs.svars["Var3"] == "DB$ GainLife | LifeAmount$ 3"
+
+
+class TestParseStaticLines:
+    def test_glorious_anthem_static(self):
+        text = """\
+Name:Glorious Anthem
+ManaCost:1 W W
+Types:Enchantment
+S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddPower$ 1 | AddToughness$ 1 | Description$ Creatures you control get +1/+1.
+Oracle:Creatures you control get +1/+1.
+"""
+        cs = parse_card_script(text)
+        assert len(cs.statics) == 1
+        s = cs.statics[0]
+        assert s.mode == "Continuous"
+        assert s.params["Affected"] == "Creature.YouCtrl"
+        assert s.params["AddPower"] == "1"
+        assert s.params["AddToughness"] == "1"
+        assert "get +1/+1" in s.description
+
+
+class TestParseReplacementLines:
+    def test_simple_replacement(self):
+        text = """\
+Name:Rest in Peace
+ManaCost:1 W
+Types:Enchantment
+R:Event$ Moved | ValidCard$ Card.nonenchantment | Destination$ Graveyard | ReplaceWith$ Exile | Description$ If a card or token would be put into a graveyard from anywhere, exile it instead.
+Oracle:If a card or token would be put into a graveyard from anywhere, exile it instead.
+"""
+        cs = parse_card_script(text)
+        assert len(cs.replacements) == 1
+        r = cs.replacements[0]
+        assert r.event == "Moved"
+        assert r.params["ValidCard"] == "Card.nonenchantment"
+        assert r.params["Destination"] == "Graveyard"
+        assert r.params["ReplaceWith"] == "Exile"
+        assert "exile it instead" in r.description
