@@ -1,0 +1,516 @@
+# MTG Foundations (FDN) Card List
+# Source: Scryfall / MTG-Standard.com
+# Excludes basic lands (Forest, Island, Mountain, Plains, Swamp)
+
+# Mythic Rares
+Ajani, Caller of the Pride
+Angelic Destiny
+Aurelia, the Warleader
+Bloodthirsty Conqueror
+Chandra, Flameshaper
+Darksteel Colossus
+Day of Judgment
+Demonic Pact
+Doubling Season
+Dragonmaster Outcast
+Finale of Revelation
+Herald of Eternal Dawn
+Kaito, Cunning Infiltrator
+Liliana, Dreadhorde General
+Llanowar Elves
+Lyra Dawnbringer
+Massacre Wurm
+Maze's End
+Muldrotha, the Gravetide
+Niv-Mizzet, Visionary
+Omniscience
+Primeval Bounty
+Progenitus
+Pyromancer's Goggles
+Quilled Greatwurm
+Ramos, Dragon Engine
+Rise of the Dark Realms
+Rite of the Dragoncaller
+Sire of Seven Deaths
+Sphinx of Forgotten Lore
+Sphinx of the Final Word
+Think Twice
+Twinflame Tyrant
+Valkyrie's Call
+Vizier of the Menagerie
+Vivien Reid
+Zimone, Paradox Sculptor
+
+# Rares
+Abyssal Harvester
+Adaptive Automaton
+Aggressive Mammoth
+Alesha, Who Laughs at Fate
+Ancestor Dragon
+Anthem of Champions
+Arahbo, the First Fang
+Arcanis the Omnipotent
+Archmage of Runes
+Ashroot Animist
+Authority of the Consuls
+Ayli, Eternal Pilgrim
+Ball Lightning
+Banner of Kinship
+Basilisk Collar
+Blasphemous Edict
+Brass's Bounty
+Celestial Armor
+Charming Prince
+Consuming Aberration
+Corsair Captain
+Crawling Barrens
+Crossway Troublemakers
+Crystal Barricade
+Cultivator's Caravan
+Curator of Destinies
+Death Baron
+Desecration Demon
+Dictate of Kruphix
+Drake Hatcher
+Drakuseth, Maw of Flames
+Dread Summons
+Drogskol Reaver
+Dropkick Bomber
+Electroduplicate
+Elenda, Saint of Dusk
+Elvish Archdruid
+Etali, Primal Storm
+Exemplar of Light
+Extravagant Replication
+Felidar Retreat
+Flamewake Phoenix
+Fumigate
+Genesis Wave
+Ghalta, Primal Hunger
+Giada, Font of Hope
+Gigantosaurus
+Gilded Lotus
+Gratuitous Violence
+Halana and Alena, Partners
+Harbinger of the Tides
+Harmless Offering
+Heroes' Bane
+High Fae Trickster
+High-Society Hunter
+Homunculus Horde
+Immersturm Predator
+Jazal Goldmane
+Kalastria Highborn
+Kellan, Planar Trailblazer
+Kiora, the Rising Tide
+Koma, World-Eater
+Krenko, Mob Boss
+Kykar, Zephyr Awakener
+Lathril, Blade of the Elves
+Lathliss, Dragon Queen
+Leyline Axe
+Linden, the Steadfast Queen
+Loot, Exuberant Explorer
+Lunar Insight
+Maelstrom Pulse
+Mazemind Tome
+Mentor of the Meek
+Midnight Reaper
+Mossborn Hydra
+Myojin of Night's Reach
+Mystic Archaeologist
+Nine-Lives Familiar
+Nullpriest of Oblivion
+Ovika, Enigma Goliath
+Painful Quandary
+Phyrexian Arena
+Predator Ooze
+Preposterous Proportions
+Prime Speaker Zegana
+Primal Might
+Raise the Past
+Rampaging Baloths
+Redcap Gutter-Dweller
+Regal Caracal
+Rite of Replication
+River's Rebuke
+Rune-Scarred Demon
+Scavenging Ooze
+Scrawling Crawler
+Searslicer Goblin
+Skyknight Squire
+Slagstorm
+Solemn Simulacrum
+Soulstone Sanctuary
+Spinner of Souls
+Steel Hellkite
+Stromkirk Noble
+Surrak, the Hunt Caller
+Swiftblade Vindicator
+Sylvan Scavenging
+Taurean Mauler
+Tempest Djinn
+Temple of Abandon
+Temple of Deceit
+Temple of Enlightenment
+Temple of Epiphany
+Temple of Malady
+Temple of Malice
+Temple of Mystery
+Temple of Plenty
+Temple of Silence
+Temple of Triumph
+Terror of Mount Velus
+Thousand-Year Storm
+Time Stop
+Tinybones, Bauble Burglar
+Voracious Greatshark
+Wildborn Preserver
+Wilt-Leaf Liege
+Wishclaw Talisman
+Zetalpa, Primal Dawn
+Zul Ashur, Lich Lord
+
+# Uncommons
+Abrade
+Adventuring Gear
+Aetherize
+Affectionate Indrik
+An Offer You Can't Refuse
+Angel of Finality
+Angel of Vitality
+Ajani's Pridemate
+Arbiter of Woe
+Arcane Epiphany
+Archway Angel
+Balmor, Battlemage Captain
+Battle-Rattle Shaman
+Battlesong Berserker
+Billowing Shriekmass
+Biogenic Upgrade
+Blanchwood Armor
+Bloodtithe Collector
+Bolt Bend
+Boltwave
+Boros Charm
+Brazen Scourge
+Brineborn Cutthroat
+Bulk Up
+Burnished Hart
+Cat Collector
+Cephalid Inkmage
+Chart a Course
+Circuitous Route
+Claws Out
+Clinquant Skymage
+Cloudblazer
+Confiscate
+Cryptic Caves
+Dauntless Veteran
+Dawnwing Marshal
+Deadly Brew
+Deadly Plot
+Deathmark
+Demolition Field
+Devout Decree
+Diamond Mare
+Diregraf Ghoul
+Divine Resilience
+Dragon Mage
+Dragon Trainer
+Dreadwing Scavenger
+Dryad Militant
+Dwynen, Gilt-Leaf Daen
+Dragonlord's Servant
+Eager Trufflesnout
+Eaten by Piranhas
+Elvish Regrower
+Empyrean Eagle
+Enigma Drake
+Exclusion Mage
+Exsanguinate
+Faebloom Trick
+Fake Your Own Death
+Feldon's Cane
+Felling Blow
+Fiendish Panda
+Fiery Annihilation
+Fireshrieker
+Firespitter Whelp
+Fishing Pole
+Flashfreeze
+Fog Bank
+Frenzied Goblin
+Fynn, the Fangbearer
+Garna, Bloodfist of Keld
+Gate Colossus
+Gatekeeper of Malakir
+Gateway Sneak
+Giant Cindermaw
+Gnarlback Rhino
+Goblin Negotiation
+Goblin Oriflamme
+Good-Fortune Unicorn
+Grappling Kraken
+Guarded Heir
+Guttersnipe
+Hedron Archive
+Herald of Faith
+Hero's Downfall
+Heroic Reinforcements
+Hidetsugu's Second Rite
+Hoarding Dragon
+Imperious Perfect
+Imprisoned in the Moon
+Infernal Vessel
+Ingenious Leonin
+Inspiring Call
+Joust Through
+Joraga Invocation
+Juggernaut
+Knight of Grace
+Knight of Malice
+Leonin Skyhunter
+Leonin Vanguard
+Maalfeld Twins
+Make a Stand
+Micromancer
+Midnight Snack
+Mild-Mannered Librarian
+Mindsparker
+Mischievous Mystic
+Mischievous Pup
+Mold Adder
+Mortify
+Mystical Teachings
+Needletooth Pack
+Nessian Hornbeetle
+New Horizons
+Obliterating Bolt
+Ordeal of Nylea
+Overrun
+Pelakka Wurm
+Perforating Artist
+Prayer of Binding
+Ravenous Amulet
+Ravenous Giant
+Reassembling Skeleton
+Reclamation Sage
+Release the Dogs
+Resolute Reinforcements
+Revenge of the Rats
+Rogue's Passage
+Ruby, Daring Tracker
+Rune-Sealed Wall
+Sanguine Indulgence
+Savannah Lions
+Savage Ventmaw
+Secluded Courtyard
+Seeker's Folly
+Seismic Rupture
+Self-Reflection
+Serra Angel
+Shipwreck Dowser
+Shivan Dragon
+Skyship Buccaneer
+Slumbering Cerberus
+Snakeskin Veil
+Sorcerous Spyglass
+Soul-Guide Lantern
+Spectral Sailor
+Springbloom Druid
+Stasis Snare
+Storm Fleet Spy
+Stromkirk Bloodthief
+Stroke of Midnight
+Strongbox Raider
+Sun-Blessed Healer
+Swiftfoot Boots
+Syr Alin, the Lion's Cub
+Tatyova, Benthic Druid
+Teach by Example
+Thrashing Brontodon
+Thoughtseize
+Three Tree Mascot
+Towering Thunderfist
+Tragic Banshee
+Tribute to Hunger
+Trygon Predator
+Twinblade Blessing
+Twinblade Paladin
+Unflinching Courage
+Valorous Stance
+Vampire Gourmand
+Vampire Neonate
+Vampire Nighthawk
+Vampiric Rites
+Venom Connoisseur
+Vengeful Bloodwitch
+Vile Entomber
+Volley Veteran
+Wardens of the Cycle
+Wildwood Scourge
+Youthful Valkyrie
+Zombify
+
+# Commons
+Adamant Will
+Aegis Turtle
+Ambush Wolf
+Angelic Edict
+Apothecary Stomper
+Armasaur Guide
+Axgard Cavalry
+Azorius Guildgate
+Bake into a Pie
+Ballyrush Banneret
+Banishing Light
+Bear Cub
+Beast-Kin Ranger
+Bigfin Bouncer
+Bishop's Soldier
+Bite Down
+Blossoming Sands
+Bloodfell Caves
+Boros Guildgate
+Broken Wings
+Burglar Rat
+Burrog Befuddler
+Burst Lightning
+Bushwhack
+Cackling Prowler
+Campus Guide
+Cancel
+Carnelian Orb of Dragonkind
+Cathar Commando
+Cemetery Recruitment
+Courageous Goblin
+Crash Through
+Crackling Cyclops
+Crypt Feaster
+Crow of Dark Tidings
+Crusader of Odric
+Dazzling Angel
+Deadly Riposte
+Dimir Guildgate
+Disenchant
+Dismal Backwater
+Dive Down
+Dragon Fodder
+Driver of the Dead
+Druid of the Cowl
+Duress
+Dwynen's Elite
+Eaten Alive
+Elementalist Adept
+Elfsworn Giant
+Erudite Wizard
+Evolving Wilds
+Expedition Map
+Fanatical Firebrand
+Felidar Cub
+Felidar Savior
+Feed the Swarm
+Fierce Empath
+Fire Elemental
+Firebrand Archer
+Fleeting Distraction
+Fleeting Flight
+Ghitu Lavarunner
+Giant Growth
+Gleaming Barrier
+Gnarlid Colony
+Goblin Boarders
+Goblin Firebomb
+Goblin Smuggler
+Goblin Surprise
+Goldvein Pick
+Golgari Guildgate
+Gorehorn Raider
+Grow from the Ashes
+Gruul Guildgate
+Gutless Plunderer
+Hare Apparent
+Healer's Hawk
+Helpful Hunter
+Highborn Vampire
+Hinterland Sanctifier
+Hungry Ghoul
+Icewind Elemental
+Impact Tremors
+Incinerating Blast
+Infestation Sage
+Inspiring Overseer
+Inspiring Paladin
+Into the Roil
+Involuntary Employment
+Izzet Guildgate
+Jungle Hollow
+Kargan Dragonrider
+Kindled Fury
+Kitesail Corsair
+Lightshell Duo
+Luminous Rebuke
+Macabre Waltz
+Make Your Move
+Magnigoth Sentry
+Marauding Blight-Priest
+Mocking Sprite
+Moment of Craving
+Moment of Triumph
+Negate
+Offer Immortality
+Opt
+Orzhov Guildgate
+Pacifism
+Pilfer
+Pirate's Cutlass
+Prideful Parent
+Pulse Tracker
+Quick Study
+Quick-Draw Katana
+Raging Redcap
+Rakdos Guildgate
+Rapacious Dragon
+Refute
+Rugged Highlands
+Run Away Together
+Sanguine Syphoner
+Scorching Dragonfire
+Scoured Barrens
+Seize the Spoils
+Selesnya Guildgate
+Simic Guildgate
+Skeleton Archer
+Skyraker Giant
+Soul-Shackled Zombie
+Sower of Chaos
+Spitfire Lagac
+Squad Rallier
+Stab
+Starlight Snare
+Strix Lookout
+Sure Strike
+Suspicious Shambler
+Swab Goblin
+Swiftwater Cliffs
+Tajuru Pathwarden
+Thornweald Archer
+Thornwood Falls
+Thrill of Possibility
+Tolarian Terror
+Tranquil Cove
+Treetop Snarespinner
+Uncharted Haven
+Uncharted Voyage
+Undying Malice
+Unsummon
+Vampire Interloper
+Vampire Soulcaller
+Vampire Spawn
+Vanguard Seraph
+Viashino Pyromancer
+Wary Thespian
+Wildheart Invoker
+Wind-Scarred Crag
+Witness Protection
