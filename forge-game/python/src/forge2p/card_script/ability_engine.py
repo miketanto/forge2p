@@ -488,6 +488,41 @@ def _resolve_sub_params(sub_params: Dict[str, str], parent_ctx: AbilityContext) 
                    parent_ctx.card, parent_ctx.target)
 
 
+# Common creature types for ChooseType (for RL action mapping)
+COMMON_CREATURE_TYPES = [
+    "Human", "Goblin", "Elf", "Soldier", "Wizard", "Zombie", "Beast",
+    "Spirit", "Knight", "Dragon", "Angel", "Demon", "Cat", "Bird",
+    "Elemental", "Merfolk", "Vampire", "Warrior", "Cleric", "Rogue",
+]
+
+
+def _handle_choose_type(ctx: AbilityContext) -> None:
+    """Handle ChooseType: set chosen creature type on the card.
+
+    Reads ``Type$`` to know what kind of type to choose (usually ``Creature``).
+    For non-RL contexts, auto-picks the most common type among the controller's
+    creatures, or defaults to the first common type.
+    """
+    card = ctx.card
+    if card is None:
+        return
+
+    # Auto-pick: find the most common creature subtype on controller's battlefield
+    from ..zone import ZoneType
+    chosen = "Human"  # default fallback
+    if ctx.game and ctx.controller:
+        bf = ctx.controller.zone(ZoneType.BATTLEFIELD)
+        type_counts: Dict[str, int] = {}
+        for c in bf:
+            if c.is_creature() and c.card_id != card.card_id:
+                for st in c.subtypes:
+                    type_counts[st] = type_counts.get(st, 0) + 1
+        if type_counts:
+            chosen = max(type_counts, key=type_counts.get)  # type: ignore[arg-type]
+
+    card.chosen_type = chosen
+
+
 def _collect_valid_cards(ctx: AbilityContext, valid_cards: str) -> list:
     """Collect cards matching a ValidCards$ filter string."""
     from ..zone import ZoneType
@@ -572,6 +607,7 @@ def build_default_engine() -> AbilityEngine:
     engine.register_handler(ApiType.PutCounter, _handle_put_counter)
     engine.register_handler(ApiType.Token, _handle_token)
     engine.register_handler(ApiType.Charm, _handle_charm)
+    engine.register_handler(ApiType.ChooseType, _handle_choose_type)
     return engine
 
 

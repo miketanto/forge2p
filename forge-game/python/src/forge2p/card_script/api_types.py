@@ -51,3 +51,6 @@ class ApiType(Enum):
 
     # Modal spells
     Charm = "Charm"
+
+    # Choice APIs
+    ChooseType = "ChooseType"

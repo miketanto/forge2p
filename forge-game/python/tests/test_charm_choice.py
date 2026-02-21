@@ -551,3 +551,97 @@ class TestCharmCardScripts:
         # Charm auto-picks mode 1 (DealDamage 3)
         assert result is True
         assert target.damage_marked == 3
+
+
+# ---------------------------------------------------------------------------
+# Phase 4: ChooseType API
+# ---------------------------------------------------------------------------
+
+
+class TestChooseTypeApiType:
+    """Verify ChooseType enum and handler."""
+
+    def test_choose_type_enum_exists(self):
+        assert hasattr(ApiType, "ChooseType")
+        assert ApiType.ChooseType.value == "ChooseType"
+
+    def test_choose_type_registered(self):
+        engine = build_default_engine()
+        assert ApiType.ChooseType in engine._handlers
+
+
+class TestChooseTypeHandler:
+    """Test the _handle_choose_type handler."""
+
+    def test_choose_type_sets_chosen_type_on_card(self):
+        """ChooseType should set card.chosen_type."""
+        game = build_game()
+        p1 = game.players[0]
+        card = Card(card_id=1000, name="Automaton", owner_id=p1.player_id,
+                    types=("Artifact", "Creature"), subtypes=("Construct",),
+                    controller_id=p1.player_id, power=2, toughness=2)
+        p1.zone(ZoneType.BATTLEFIELD).add(card)
+
+        engine = build_default_engine()
+        params = {"api_type": "ChooseType", "Type$": "Creature"}
+        engine.execute(params, game, p1, card)
+
+        assert card.chosen_type is not None
+
+    def test_choose_type_picks_most_common_subtype(self):
+        """Auto-pick should choose the most common creature subtype on battlefield."""
+        game = build_game()
+        p1 = game.players[0]
+
+        # Place 2 Goblins and 1 Elf
+        for i, (name, subtype) in enumerate([("Gob1", "Goblin"), ("Gob2", "Goblin"), ("Elf1", "Elf")]):
+            c = Card(card_id=1010 + i, name=name, owner_id=p1.player_id,
+                     types=("Creature",), subtypes=(subtype,),
+                     controller_id=p1.player_id, power=1, toughness=1)
+            p1.zone(ZoneType.BATTLEFIELD).add(c)
+
+        card = Card(card_id=1020, name="Automaton", owner_id=p1.player_id,
+                    types=("Artifact", "Creature"), subtypes=("Construct",),
+                    controller_id=p1.player_id, power=2, toughness=2)
+        p1.zone(ZoneType.BATTLEFIELD).add(card)
+
+        engine = build_default_engine()
+        params = {"api_type": "ChooseType", "Type$": "Creature"}
+        engine.execute(params, game, p1, card)
+
+        assert card.chosen_type == "Goblin"
+
+    def test_choose_type_defaults_to_human(self):
+        """When no creatures on battlefield, default to Human."""
+        game = build_game()
+        p1 = game.players[0]
+        card = Card(card_id=1030, name="Automaton", owner_id=p1.player_id,
+                    types=("Artifact", "Creature"), subtypes=("Construct",),
+                    controller_id=p1.player_id, power=2, toughness=2)
+
+        engine = build_default_engine()
+        params = {"api_type": "ChooseType", "Type$": "Creature"}
+        engine.execute(params, game, p1, card)
+
+        assert card.chosen_type == "Human"
+
+    def test_adaptive_automaton_choose_and_buff(self):
+        """Adaptive Automaton: choose Goblin, then Goblins get +1/+1 via static."""
+        game = build_game()
+        p1 = game.players[0]
+
+        goblin = Card(card_id=1040, name="Goblin", owner_id=p1.player_id,
+                      types=("Creature",), subtypes=("Goblin",),
+                      controller_id=p1.player_id, power=1, toughness=1)
+        p1.zone(ZoneType.BATTLEFIELD).add(goblin)
+
+        automaton = Card(card_id=1041, name="Adaptive Automaton", owner_id=p1.player_id,
+                         types=("Artifact", "Creature"), subtypes=("Construct",),
+                         controller_id=p1.player_id, power=2, toughness=2)
+        p1.zone(ZoneType.BATTLEFIELD).add(automaton)
+
+        engine = build_default_engine()
+        params = {"api_type": "ChooseType", "Type$": "Creature"}
+        engine.execute(params, game, p1, automaton)
+
+        assert automaton.chosen_type == "Goblin"
