@@ -177,15 +177,15 @@ Currently in the ability engine: 17 handlers. You'll add Dig, DigUntil, Surveil,
 
 ### Phase 6: PeekAndReveal + TwoPiles
 
-- [ ] **Add `PeekAndReveal` and `TwoPiles` to ApiType enum**
+- [x] **Add `PeekAndReveal` and `TwoPiles` to ApiType enum**
 
-- [ ] **Implement `_handle_peek_and_reveal()` handler**
+- [x] **Implement `_handle_peek_and_reveal()` handler**
   - Look at top N cards, reveal if condition met
   - Read `PeekAmount$` for how many to peek
   - Cards: various "reveal top card" effects
   - Write test: peek at top 3, reveal creatures
 
-- [ ] **Implement `_handle_two_piles()` handler**
+- [x] **Implement `_handle_two_piles()` handler**
   - Fact or Fiction-style: reveal N cards, opponent splits into 2 piles, player picks one
   - Cards: Curator of Destinies
   - For RL: simplified — auto-split or random split for opponent

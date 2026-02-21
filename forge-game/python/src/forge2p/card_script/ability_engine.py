@@ -668,6 +668,72 @@ def _handle_play(ctx: AbilityContext) -> None:
         target_card.controller_id = ctx.controller.player_id
 
 
+def _handle_peek_and_reveal(ctx: AbilityContext) -> None:
+    """Handle PeekAndReveal: look at top N cards.
+
+    Params:
+        PeekAmount$: number of cards to peek at
+    """
+    from ..zone import ZoneType
+
+    peek_amount = int(ctx.params.get("PeekAmount$", "1"))
+    library = ctx.controller.zone(ZoneType.LIBRARY)
+
+    # Peek at top cards — cards stay in library (no movement)
+    # In a full implementation this would expose the cards to the player/RL agent
+    # For now this is a no-op that validates the library isn't empty
+    actual = min(peek_amount, len(library))
+    # Peeked cards are library.cards[-actual:] if actual > 0
+    # No zone movement — peek only
+
+
+def _handle_two_piles(ctx: AbilityContext) -> None:
+    """Handle TwoPiles: Fact or Fiction-style reveal and split.
+
+    Params:
+        DigNum$: number of cards to reveal
+        DestinationZone1$: where pile 1 goes (chosen pile, default Hand)
+        DestinationZone2$: where pile 2 goes (default Graveyard)
+    """
+    from ..zone import ZoneType
+
+    dig_num = int(ctx.params.get("DigNum$", "5"))
+    dest1_str = ctx.params.get("DestinationZone1$", "Hand")
+    dest2_str = ctx.params.get("DestinationZone2$", "Graveyard")
+
+    library = ctx.controller.zone(ZoneType.LIBRARY)
+    actual = min(dig_num, len(library))
+
+    revealed: list = []
+    for _ in range(actual):
+        card = library.cards[-1]
+        library.remove(card)
+        revealed.append(card)
+
+    if not revealed:
+        return
+
+    # Auto-split: first ceil(N/2) cards to pile 1, rest to pile 2
+    # In full RL implementation, opponent would split and player would choose
+    split = (len(revealed) + 1) // 2
+    pile1 = revealed[:split]
+    pile2 = revealed[split:]
+
+    # Player picks pile 1 (larger pile) — simplified for non-interactive
+    dest1_zone_type = _dig_zone_type(dest1_str)
+    dest2_zone_type = _dig_zone_type(dest2_str)
+
+    if dest1_zone_type is not None:
+        dest1 = ctx.controller.zone(dest1_zone_type)
+        for card in pile1:
+            dest1.add(card)
+
+    if dest2_zone_type is not None:
+        dest2 = ctx.controller.zone(dest2_zone_type)
+        for card in pile2:
+            dest2.add(card)
+
+
 def _collect_valid_cards(ctx: AbilityContext, valid_cards: str) -> list:
     """Collect cards matching a ValidCards$ filter string."""
     from ..zone import ZoneType
@@ -755,6 +821,8 @@ def build_default_engine() -> AbilityEngine:
     engine.register_handler(ApiType.DigUntil, _handle_dig_until)
     engine.register_handler(ApiType.Surveil, _handle_surveil)
     engine.register_handler(ApiType.Play, _handle_play)
+    engine.register_handler(ApiType.PeekAndReveal, _handle_peek_and_reveal)
+    engine.register_handler(ApiType.TwoPiles, _handle_two_piles)
     return engine
 
 

@@ -56,3 +56,7 @@ class ApiType(Enum):
 
     # Play from non-hand zone
     Play = "Play"
+
+    # Peek and reveal
+    PeekAndReveal = "PeekAndReveal"
+    TwoPiles = "TwoPiles"

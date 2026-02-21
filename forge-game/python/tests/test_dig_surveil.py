@@ -811,3 +811,129 @@ class TestPlay:
         battlefield = p1.zone(ZoneType.BATTLEFIELD)
         assert creature in battlefield.cards
         assert creature not in graveyard.cards
+
+
+# ---------------------------------------------------------------------------
+# Phase 6: PeekAndReveal + TwoPiles tests
+# ---------------------------------------------------------------------------
+
+
+class TestPeekAndReveal:
+    """PeekAndReveal: look at top N cards, optionally reveal matching ones."""
+
+    def test_peek_3_cards(self):
+        """Peek at top 3 cards — cards stay in library."""
+        p1 = _make_player(1)
+        p2 = _make_player(2)
+        library = p1.zone(ZoneType.LIBRARY)
+
+        cards = []
+        for i in range(5):
+            c = _make_creature(501 + i, f"Card{i}", 1)
+            library.add(c)
+            cards.append(c)
+
+        game = _make_game(p1, p2)
+        engine = build_default_engine()
+        source = Card(card_id=999, name="Peeker", owner_id=1)
+
+        engine.execute(
+            params={
+                "api_type": "PeekAndReveal",
+                "PeekAmount$": "3",
+            },
+            game=game, controller=p1, card=source,
+        )
+
+        # All cards should still be in library (peek doesn't move cards)
+        assert len(library) == 5
+
+    def test_peek_more_than_library(self):
+        """Peek more than library size — no crash."""
+        p1 = _make_player(1)
+        p2 = _make_player(2)
+        library = p1.zone(ZoneType.LIBRARY)
+        library.add(_make_creature(510, "Lone Bear", 1))
+
+        game = _make_game(p1, p2)
+        engine = build_default_engine()
+        source = Card(card_id=999, name="Big Peek", owner_id=1)
+
+        engine.execute(
+            params={"api_type": "PeekAndReveal", "PeekAmount$": "10"},
+            game=game, controller=p1, card=source,
+        )
+        assert len(library) == 1
+
+    def test_peek_empty_library(self):
+        """Peek with empty library — no crash."""
+        p1 = _make_player(1)
+        p2 = _make_player(2)
+
+        game = _make_game(p1, p2)
+        engine = build_default_engine()
+        source = Card(card_id=999, name="Empty Peek", owner_id=1)
+
+        engine.execute(
+            params={"api_type": "PeekAndReveal", "PeekAmount$": "3"},
+            game=game, controller=p1, card=source,
+        )
+        assert len(p1.zone(ZoneType.LIBRARY)) == 0
+
+
+class TestTwoPiles:
+    """TwoPiles: Fact or Fiction-style pile splitting."""
+
+    def test_two_piles_5_cards(self):
+        """Reveal 5 cards, auto-split into 2 piles, player picks bigger pile."""
+        p1 = _make_player(1)
+        p2 = _make_player(2)
+        library = p1.zone(ZoneType.LIBRARY)
+
+        cards = []
+        for i in range(5):
+            c = _make_creature(520 + i, f"FoF{i}", 1)
+            library.add(c)
+            cards.append(c)
+
+        game = _make_game(p1, p2)
+        engine = build_default_engine()
+        source = Card(card_id=999, name="Fact or Fiction", owner_id=1)
+
+        engine.execute(
+            params={
+                "api_type": "TwoPiles",
+                "DigNum$": "5",
+                "DestinationZone1$": "Hand",
+                "DestinationZone2$": "Graveyard",
+            },
+            game=game, controller=p1, card=source,
+        )
+
+        hand = p1.zone(ZoneType.HAND)
+        graveyard = p1.zone(ZoneType.GRAVEYARD)
+
+        # All 5 cards should be distributed: some in hand, some in graveyard
+        total = len(hand) + len(graveyard)
+        assert total == 5
+        assert len(library) == 0
+
+    def test_two_piles_empty_library(self):
+        """TwoPiles with empty library — no crash."""
+        p1 = _make_player(1)
+        p2 = _make_player(2)
+
+        game = _make_game(p1, p2)
+        engine = build_default_engine()
+        source = Card(card_id=999, name="Empty FoF", owner_id=1)
+
+        engine.execute(
+            params={
+                "api_type": "TwoPiles",
+                "DigNum$": "5",
+                "DestinationZone1$": "Hand",
+                "DestinationZone2$": "Graveyard",
+            },
+            game=game, controller=p1, card=source,
+        )
+        assert len(p1.zone(ZoneType.HAND)) == 0
