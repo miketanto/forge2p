@@ -3,14 +3,18 @@
 from __future__ import annotations
 
 import pytest
+import numpy as np
 
 from forge2p.card import Card
-from forge2p.card_script.ability_engine import AbilityContext, build_default_engine
+from forge2p.card_script.ability_engine import (
+    AbilityContext, PendingDig, build_default_engine, _finalize_dig,
+)
 from forge2p.card_script.api_types import ApiType
 from forge2p.player import Player
 from forge2p.rules import GameRules
 from forge2p.game import Game
 from forge2p.zone import ZoneType
+from forge2p.sequential_env import InteractionState, SequentialForge2PEnv
 
 
 # ---------------------------------------------------------------------------
@@ -275,3 +279,199 @@ class TestDigBasic:
 
         assert creature in battlefield.cards
         assert land in graveyard.cards
+
+
+# ---------------------------------------------------------------------------
+# Phase 2: Dig RL Integration tests
+# ---------------------------------------------------------------------------
+
+
+class TestDigInteractive:
+    """Dig with interactive card selection (RL env integration)."""
+
+    def test_dig_callback_stores_pending_dig(self):
+        """When game has _dig_callback, handler stores PendingDig instead of auto-picking."""
+        p1 = _make_player(1)
+        p2 = _make_player(2)
+        library = p1.zone(ZoneType.LIBRARY)
+
+        creature = _make_creature(201, "Bear", 1)
+        land = _make_land(202, "Plains", 1)
+        library.add(creature)
+        library.add(land)  # top
+
+        game = _make_game(p1, p2)
+        engine = build_default_engine()
+
+        stored = []
+        game._dig_callback = lambda pending: stored.append(pending)
+
+        source_card = Card(card_id=999, name="Tutor", owner_id=1)
+        engine.execute(
+            params={
+                "api_type": "Dig",
+                "DigNum$": "2",
+                "ChangeNum$": "1",
+                "ChangeValid$": "Creature",
+                "DestinationZone$": "Hand",
+                "RestDestination$": "Graveyard",
+            },
+            game=game,
+            controller=p1,
+            card=source_card,
+        )
+
+        # Should have stored a PendingDig
+        assert len(stored) == 1
+        pending = stored[0]
+        assert isinstance(pending, PendingDig)
+        assert len(pending.revealed) == 2
+        assert len(pending.valid_picks) == 1  # only the creature
+        assert creature in pending.valid_picks
+        assert pending.change_num == 1
+
+        # Cards should NOT have moved yet (still in limbo)
+        assert len(p1.zone(ZoneType.HAND)) == 0
+        assert len(p1.zone(ZoneType.GRAVEYARD)) == 0
+
+    def test_dig_no_callback_auto_picks(self):
+        """Without _dig_callback, handler auto-picks as before."""
+        p1 = _make_player(1)
+        p2 = _make_player(2)
+        library = p1.zone(ZoneType.LIBRARY)
+
+        creature = _make_creature(211, "Bear", 1)
+        library.add(creature)
+
+        game = _make_game(p1, p2)
+        # No _dig_callback set
+        engine = build_default_engine()
+        source_card = Card(card_id=999, name="Tutor", owner_id=1)
+
+        engine.execute(
+            params={
+                "api_type": "Dig",
+                "DigNum$": "1",
+                "ChangeNum$": "1",
+                "ChangeValid$": "Card",
+                "DestinationZone$": "Hand",
+                "RestDestination$": "Graveyard",
+            },
+            game=game,
+            controller=p1,
+            card=source_card,
+        )
+
+        # Should auto-pick: creature in hand
+        assert creature in p1.zone(ZoneType.HAND).cards
+
+    def test_finalize_dig_moves_cards(self):
+        """_finalize_dig correctly moves picked and remaining cards."""
+        p1 = _make_player(1)
+        creature = _make_creature(220, "Bear", 1)
+        land = _make_land(221, "Plains", 1)
+
+        revealed = [land, creature]
+        picked = [creature]
+
+        _finalize_dig(p1, revealed, picked, "Hand", "Graveyard")
+
+        assert creature in p1.zone(ZoneType.HAND).cards
+        assert land in p1.zone(ZoneType.GRAVEYARD).cards
+
+    def test_dig_action_mask(self):
+        """In SELECT_DIG_CARD state, only valid revealed cards are masked."""
+        p1 = _make_player(1)
+        p2 = _make_player(2)
+
+        creature = _make_creature(230, "Bear", 1)
+        land = _make_land(231, "Plains", 1)
+        instant = _make_instant(232, "Bolt", 1)
+
+        pending = PendingDig(
+            revealed=[land, creature, instant],
+            valid_picks=[creature],  # only creature is valid
+            change_num=1,
+            dest_zone_str="Hand",
+            rest_zone_str="Graveyard",
+            controller=p1,
+        )
+
+        # Create a minimal game for the env
+        # Add filler cards to library so game.start() doesn't fail
+        for i in range(40):
+            p1.zone(ZoneType.LIBRARY).add(
+                Card(card_id=1000 + i, name=f"Filler{i}", owner_id=1, mana_cost="2")
+            )
+        for i in range(40):
+            p2.zone(ZoneType.LIBRARY).add(
+                Card(card_id=2000 + i, name=f"Filler{i}", owner_id=2, mana_cost="2")
+            )
+
+        game = Game(players=[p1, p2], rules=GameRules())
+        env = SequentialForge2PEnv(game)
+        env.reset()
+
+        # Manually set the dig state
+        env._pending_dig = pending
+        env._interaction_state = InteractionState.SELECT_DIG_CARD
+        env._update_mask()
+
+        mask = env._valid_mask
+
+        # Slot 0 = land (not valid) → masked out
+        assert not mask[0]
+        # Slot 1 = creature (valid) → masked in
+        assert mask[1]
+        # Slot 2 = instant (not valid) → masked out
+        assert not mask[2]
+        # Confirm should be available (no picks yet but can confirm with 0 picks if no valid remain? No - creature is valid)
+        # Actually confirm is available only if picked or no valid remaining
+        # We have 1 valid pick remaining and 0 picked, so confirm NOT available
+        assert not mask[SequentialForge2PEnv.OFFSET_CONFIRM]
+        # Pass should NOT be available
+        assert not mask[SequentialForge2PEnv.OFFSET_PASS]
+
+    def test_dig_select_card_moves_to_hand(self):
+        """Selecting a dig card in RL env moves it to the destination zone."""
+        p1 = _make_player(1)
+        p2 = _make_player(2)
+
+        creature = _make_creature(240, "Bear", 1)
+        land = _make_land(241, "Plains", 1)
+
+        pending = PendingDig(
+            revealed=[land, creature],
+            valid_picks=[creature],
+            change_num=1,
+            dest_zone_str="Hand",
+            rest_zone_str="Graveyard",
+            controller=p1,
+        )
+
+        for i in range(40):
+            p1.zone(ZoneType.LIBRARY).add(
+                Card(card_id=1000 + i, name=f"Filler{i}", owner_id=1, mana_cost="2")
+            )
+        for i in range(40):
+            p2.zone(ZoneType.LIBRARY).add(
+                Card(card_id=2000 + i, name=f"Filler{i}", owner_id=2, mana_cost="2")
+            )
+
+        game = Game(players=[p1, p2], rules=GameRules())
+        env = SequentialForge2PEnv(game)
+        env.reset()
+
+        env._pending_dig = pending
+        env._interaction_state = InteractionState.SELECT_DIG_CARD
+        env._update_mask()
+
+        # Select slot 1 (creature)
+        env.step(1)  # hand slot 1
+
+        # Creature should be in hand, land in graveyard
+        assert creature in p1.zone(ZoneType.HAND).cards
+        assert land in p1.zone(ZoneType.GRAVEYARD).cards
+        # Dig state should be cleared
+        assert env._pending_dig is None
+        assert env._interaction_state == InteractionState.NEUTRAL

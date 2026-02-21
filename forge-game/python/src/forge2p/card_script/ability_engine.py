@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Callable, Dict, Optional
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional
 
 from .api_types import ApiType
 
@@ -22,6 +22,19 @@ class AbilityContext:
     card: Any           # Source card
     target: Any         # Selected target (card, player, or None)
     params: Dict[str, str]  # Parsed ability params (NumDmg$, Defined$, etc.)
+
+
+@dataclass
+class PendingDig:
+    """State for an in-progress Dig selection (used by RL env)."""
+
+    revealed: List[Any]       # All revealed cards
+    valid_picks: List[Any]    # Cards that pass the ChangeValid$ filter
+    change_num: int           # Max number to pick
+    picked: List[Any] = field(default_factory=list)  # Already picked cards
+    dest_zone_str: str = "Hand"
+    rest_zone_str: str = "Graveyard"
+    controller: Any = None    # Player who controls the dig
 
 
 HandlerFn = Callable[[AbilityContext], None]
@@ -432,26 +445,52 @@ def _handle_dig(ctx: AbilityContext) -> None:
     # Find valid picks
     valid_picks = [c for c in revealed if card_filter(c, ctx.game, controller_id)]
 
-    # Auto-pick first valid card(s) (RL integration later in Phase 2)
+    # Check for interactive mode (RL env sets _dig_callback on the game)
+    dig_callback = getattr(ctx.game, "_dig_callback", None)
+    if dig_callback is not None and valid_picks:
+        pending = PendingDig(
+            revealed=revealed,
+            valid_picks=valid_picks,
+            change_num=change_num,
+            dest_zone_str=dest_str,
+            rest_zone_str=rest_str,
+            controller=ctx.controller,
+        )
+        dig_callback(pending)
+        return
+
+    # Auto-pick first valid card(s) (non-interactive mode)
     picked = valid_picks[:change_num]
+    _finalize_dig(ctx.controller, revealed, picked, dest_str, rest_str)
+
+
+def _finalize_dig(
+    controller: Any,
+    revealed: list,
+    picked: list,
+    dest_str: str,
+    rest_str: str,
+) -> None:
+    """Move picked cards to destination and remaining to rest zone."""
+    from ..zone import ZoneType
 
     # Move picked cards to DestinationZone$
     dest_zone_type = _dig_zone_type(dest_str)
     if dest_zone_type is not None:
-        dest_zone = ctx.controller.zone(dest_zone_type)
+        dest_zone = controller.zone(dest_zone_type)
         for card in picked:
             dest_zone.add(card)
 
     # Move remaining cards to RestDestination$
     remaining = [c for c in revealed if c not in picked]
     if rest_str.lower() in ("librarybottom", "library"):
-        # Put at bottom of library (position 0)
+        library = controller.zone(ZoneType.LIBRARY)
         for card in remaining:
             library.add(card, position=0)
     else:
         rest_zone_type = _dig_zone_type(rest_str)
         if rest_zone_type is not None:
-            rest_zone = ctx.controller.zone(rest_zone_type)
+            rest_zone = controller.zone(rest_zone_type)
             for card in remaining:
                 rest_zone.add(card)
 

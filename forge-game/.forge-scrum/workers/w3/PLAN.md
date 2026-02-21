@@ -75,7 +75,7 @@ Currently in the ability engine: 17 handlers. You'll add Dig, DigUntil, Surveil,
 
 ### Phase 2: Dig RL Integration (InteractionState)
 
-- [ ] **Add `SELECT_DIG_CARD` to InteractionState enum**
+- [x] **Add `SELECT_DIG_CARD` to InteractionState enum**
   - In `sequential_env.py`: add `SELECT_DIG_CARD` interaction state
   - When a Dig effect resolves and controller is the RL agent:
     - Enter `SELECT_DIG_CARD` state
@@ -86,7 +86,7 @@ Currently in the ability engine: 17 handlers. You'll add Dig, DigUntil, Surveil,
   - Special action: slot for "done picking" (confirm slot 52) if fewer than max can be picked
   - Write test: Dig 3 in RL env → 3 cards visible, agent picks slot 1, card moves to hand
 
-- [ ] **Handle Dig action masking**
+- [x] **Handle Dig action masking**
   - Only revealed cards that pass `ChangeValid$` filter should be valid actions
   - Already-picked cards should be masked out for subsequent picks
   - Confirm slot available if minimum picks reached
