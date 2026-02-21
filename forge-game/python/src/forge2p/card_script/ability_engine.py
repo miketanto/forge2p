@@ -108,21 +108,15 @@ class AbilityEngine:
         Parameters
         ----------
         params : dict
-            Parsed ability params including CharmNum$, CharmChoice1$, etc.
+            Parsed ability params. Supports two formats:
+            - ``Choices$``: comma-separated SVar names (real Forge scripts)
+            - ``CharmChoice1$``, ``CharmChoice2$``, etc. (numbered format)
         svars : dict
             SVar name → ability string mapping for the card.
         chosen_mode : int or None
             1-indexed mode to pick. If None, auto-picks mode 1.
         """
-        charm_num = int(params.get("CharmNum$", "1"))
-        # Collect available mode SVar names
-        modes: list[str] = []
-        for i in range(1, 10):
-            key = f"CharmChoice{i}$"
-            if key in params:
-                modes.append(params[key])
-            else:
-                break
+        modes = _collect_charm_modes(params)
 
         if not modes or not svars:
             return
@@ -439,6 +433,29 @@ def _handle_token(ctx: AbilityContext) -> None:
     )
 
 
+def _collect_charm_modes(params: Dict[str, str]) -> list:
+    """Extract charm mode SVar names from params.
+
+    Supports two formats:
+    - ``Choices$``: comma-separated SVar names (e.g. ``"DBDmg,DBDestroy"``)
+    - ``CharmChoice1$``, ``CharmChoice2$``, etc. (numbered format)
+    """
+    # Format 1: Choices$ (real Forge scripts)
+    choices_str = params.get("Choices$", "")
+    if choices_str:
+        return [c.strip() for c in choices_str.split(",") if c.strip()]
+
+    # Format 2: CharmChoice1$, CharmChoice2$, etc.
+    modes: list[str] = []
+    for i in range(1, 10):
+        key = f"CharmChoice{i}$"
+        if key in params:
+            modes.append(params[key])
+        else:
+            break
+    return modes
+
+
 def _handle_charm(ctx: AbilityContext) -> None:
     """Handle Charm: modal spell that auto-picks mode 1.
 
@@ -447,23 +464,12 @@ def _handle_charm(ctx: AbilityContext) -> None:
     standard ``execute()`` path (e.g. via ``execute_with_svars``),
     this auto-picks mode 1.
     """
-    # When called through the standard execute() path we need SVars.
-    # The execute_with_svars caller passes them on the context params
-    # under the special key ``_svars``.  If not present we pull them
-    # from the card's script.
     svars: Dict[str, str] = ctx.params.get("_svars") or {}  # type: ignore[assignment]
 
-    if not svars and ctx.card and hasattr(ctx.card, "script") and ctx.card.script:
-        svars = getattr(ctx.card.script, "svars", {}) or {}
+    if not svars and ctx.card and hasattr(ctx.card, "card_script") and ctx.card.card_script:
+        svars = getattr(ctx.card.card_script, "svars", {}) or {}
 
-    charm_num = int(ctx.params.get("CharmNum$", "1"))
-    modes: list[str] = []
-    for i in range(1, 10):
-        key = f"CharmChoice{i}$"
-        if key in ctx.params:
-            modes.append(ctx.params[key])
-        else:
-            break
+    modes = _collect_charm_modes(ctx.params)
 
     if not modes or not svars:
         return
@@ -472,21 +478,7 @@ def _handle_charm(ctx: AbilityContext) -> None:
     svar_name = modes[0]
     svar_value = svars.get(svar_name, "")
     if svar_value:
-        from .ability_engine import _parse_svar_string
-        sub_params = _parse_svar_string(svar_value)
-        # Build a new context for the sub-ability and dispatch
-        from .ability_engine import AbilityContext as _AC
-        sub_ctx = _AC(
-            game=ctx.game,
-            controller=ctx.controller,
-            card=ctx.card,
-            target=ctx.target,
-            params=sub_params,
-        )
-        # Resolve using the engine — we need to get the engine instance.
-        # Since handlers don't have a reference back to the engine,
-        # we use the module-level resolve helper.
-        _resolve_sub_params(sub_params, ctx)
+        _resolve_sub_params(_parse_svar_string(svar_value), ctx)
 
 
 def _resolve_sub_params(sub_params: Dict[str, str], parent_ctx: AbilityContext) -> None:
