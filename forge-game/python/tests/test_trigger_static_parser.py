@@ -12,6 +12,9 @@ from forge2p.card_script.trigger_parser import (
 from forge2p.card_script.static_parser import (
     build_static_effect, register_card_statics, ParsedStatic,
 )
+from forge2p.card_script.trigger_parser import (
+    build_replacement_effect, register_card_replacements, ParsedReplacement,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -847,3 +850,122 @@ class TestRegisterCardStatics:
         creature.power = 2
         static_effects.apply_all()
         assert creature.power == 2  # unchanged
+
+
+# ---------------------------------------------------------------------------
+# Phase 6: Replacement Effect Parser Tests
+# ---------------------------------------------------------------------------
+
+class TestBuildReplacementEffect:
+    """Test build_replacement_effect creates ReplacementEffect from R: params."""
+
+    def test_exile_instead_of_graveyard(self):
+        """R: Event$ Moved | Destination$ Graveyard | ReplaceWith$ ExileInstead"""
+        from forge2p.replacement import ReplacementEffect
+
+        source = _make_card(card_id=100, name="Rest in Peace",
+                           types=("Enchantment",), power=None, toughness=None,
+                           controller_id=0)
+        parsed = ParsedReplacement(params={
+            "Event": "Moved",
+            "Destination": "Graveyard",
+            "ReplaceWith": "ExileInstead",
+            "ValidCard": "Card",
+        })
+
+        effect = build_replacement_effect(parsed, source)
+        assert isinstance(effect, ReplacementEffect)
+
+        # Test predicate: matches a card moving to graveyard
+        event_to_gy = Event(EventType.CARD_MOVED, {
+            "card_id": 20, "from": "BATTLEFIELD", "to": "GRAVEYARD", "cause": "destroy",
+        })
+        assert effect.predicate(event_to_gy)
+
+        # Test predicate: does NOT match a card moving to hand
+        event_to_hand = Event(EventType.CARD_MOVED, {
+            "card_id": 20, "from": "LIBRARY", "to": "HAND", "cause": "draw",
+        })
+        assert not effect.predicate(event_to_hand)
+
+    def test_replacement_handler_modifies_event(self):
+        """Replacement effect's handler should modify the event destination."""
+        from forge2p.replacement import ReplacementEffect
+
+        source = _make_card(card_id=100, name="Rest in Peace",
+                           types=("Enchantment",), power=None, toughness=None,
+                           controller_id=0)
+        parsed = ParsedReplacement(params={
+            "Event": "Moved",
+            "Destination": "Graveyard",
+            "ReplaceWith": "ExileInstead",
+            "ValidCard": "Card",
+        })
+
+        effect = build_replacement_effect(parsed, source)
+        event = Event(EventType.CARD_MOVED, {
+            "card_id": 20, "from": "BATTLEFIELD", "to": "GRAVEYARD", "cause": "destroy",
+        })
+
+        # Handler should replace destination with EXILE
+        modified = effect.handler(event)
+        assert modified.payload["to"] == "EXILE"
+
+
+class TestRegisterCardReplacements:
+    """Test register_card_replacements wires R: lines into ReplacementHandler."""
+
+    def test_register_and_apply(self):
+        from forge2p.replacement import ReplacementHandler
+
+        handler = ReplacementHandler()
+        source = _make_card(card_id=100, name="Rest in Peace",
+                           types=("Enchantment",), power=None, toughness=None,
+                           controller_id=0)
+
+        replacements_data = [
+            ParsedReplacement(params={
+                "Event": "Moved",
+                "Destination": "Graveyard",
+                "ReplaceWith": "ExileInstead",
+                "ValidCard": "Card",
+            }),
+        ]
+
+        effects = register_card_replacements(source, replacements_data, handler)
+        assert len(effects) == 1
+
+        # Apply — should modify destination
+        event = Event(EventType.CARD_MOVED, {
+            "card_id": 20, "from": "BATTLEFIELD", "to": "GRAVEYARD", "cause": "destroy",
+        })
+        modified = handler.apply(event)
+        assert modified.payload["to"] == "EXILE"
+
+    def test_unregister(self):
+        from forge2p.replacement import ReplacementHandler
+
+        handler = ReplacementHandler()
+        source = _make_card(card_id=100, name="Rest in Peace",
+                           types=("Enchantment",), power=None, toughness=None,
+                           controller_id=0)
+
+        replacements_data = [
+            ParsedReplacement(params={
+                "Event": "Moved",
+                "Destination": "Graveyard",
+                "ReplaceWith": "ExileInstead",
+                "ValidCard": "Card",
+            }),
+        ]
+
+        effects = register_card_replacements(source, replacements_data, handler)
+        for e in effects:
+            handler.remove(e)
+
+        # After removal, event should pass through unchanged
+        event = Event(EventType.CARD_MOVED, {
+            "card_id": 20, "from": "BATTLEFIELD", "to": "GRAVEYARD", "cause": "destroy",
+        })
+        result = handler.apply(event)
+        assert result.payload["to"] == "GRAVEYARD"

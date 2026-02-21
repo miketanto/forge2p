@@ -11,6 +11,7 @@ from typing import Callable, Dict, List, Optional, TYPE_CHECKING
 
 from ..events import EventType, Event
 from ..trigger import Trigger
+from ..replacement import ReplacementEffect
 
 if TYPE_CHECKING:
     from ..card import Card
@@ -27,6 +28,17 @@ class ParsedTrigger:
       params = {"Mode": "ChangesZone", "Destination": "Battlefield", "ValidCard": "Creature.Other"}
 
     Note: W1's parser will provide these; this is a compatible stand-in.
+    """
+
+    params: Dict[str, str] = field(default_factory=dict)
+
+
+@dataclass
+class ParsedReplacement:
+    """Intermediate representation of a Forge R: line.
+
+    Holds key-value params like:
+      Event$ Moved | Destination$ Graveyard | ReplaceWith$ ExileInstead
     """
 
     params: Dict[str, str] = field(default_factory=dict)
@@ -310,4 +322,89 @@ def register_card_triggers(
         trigger_handler.register(trigger)
         registered.append(trigger)
 
+    return registered
+
+
+# ---------------------------------------------------------------------------
+# Phase 6: Replacement Effect Parser
+# ---------------------------------------------------------------------------
+
+# Map of replacement zone names to event payload values
+_ZONE_MAP = {
+    "Graveyard": "GRAVEYARD",
+    "Exile": "EXILE",
+    "Hand": "HAND",
+    "Battlefield": "BATTLEFIELD",
+    "Library": "LIBRARY",
+}
+
+# Map of ReplaceWith$ values to replacement destination zones
+_REPLACE_WITH_DESTINATION = {
+    "ExileInstead": "EXILE",
+}
+
+
+def build_replacement_effect(
+    parsed: ParsedReplacement,
+    source_card: "Card",
+) -> ReplacementEffect:
+    """Build a ReplacementEffect from parsed R: line parameters.
+
+    Args:
+        parsed: The parsed replacement with Event$, Destination$, ReplaceWith$, etc.
+        source_card: The card that owns this replacement effect.
+
+    Returns:
+        A ReplacementEffect with predicate and handler.
+    """
+    event_type_str = parsed.params.get("Event", "")
+    destination = parsed.params.get("Destination", "")
+    replace_with = parsed.params.get("ReplaceWith", "")
+    description = parsed.params.get("Description", f"{source_card.name} replacement effect")
+
+    # Resolve expected destination zone name
+    expected_dest = _ZONE_MAP.get(destination, destination.upper())
+    # Resolve replacement destination
+    new_dest = _REPLACE_WITH_DESTINATION.get(replace_with, expected_dest)
+
+    def predicate(event: Event) -> bool:
+        # Only match CARD_MOVED events (the "Moved" replacement event type)
+        if event_type_str == "Moved" and event.type != EventType.CARD_MOVED:
+            return False
+        # Check if destination matches
+        if destination:
+            event_dest = event.payload.get("to", "")
+            if event_dest != expected_dest:
+                return False
+        return True
+
+    def handler(event: Event) -> Event:
+        # Replace the destination in the payload
+        new_payload = dict(event.payload)
+        new_payload["to"] = new_dest
+        return Event(event.type, new_payload)
+
+    return ReplacementEffect(predicate=predicate, handler=handler, description=description)
+
+
+def register_card_replacements(
+    source_card: "Card",
+    replacements_data: List[ParsedReplacement],
+    replacement_handler: "ReplacementHandler",
+) -> List[ReplacementEffect]:
+    """Register card script replacement effects with the game's ReplacementHandler.
+
+    Args:
+        source_card: The card that owns these replacement effects.
+        replacements_data: List of ParsedReplacement from the card's R: lines.
+        replacement_handler: The game's ReplacementHandler.
+
+    Returns:
+        List of registered ReplacementEffect objects (for later unregistration).
+    """
+    registered: List[ReplacementEffect] = []
+    for parsed in replacements_data:
+        effect = build_replacement_effect(parsed, source_card)
+        replacement_handler.add(effect)
+        registered.append(effect)
     return registered
