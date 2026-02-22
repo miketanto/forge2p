@@ -117,6 +117,8 @@ class GameAction:
                 triggers = build_triggered_abilities(context)
                 if triggers:
                     self._register_permanent_triggers(card.card_id, triggers)
+                # Register card_script T: line triggers
+                self._register_card_script_triggers(card, controller)
                 if card.is_enchantment() or card.is_artifact() or get_enchantment_effect(card.name) is not None:
                     self._register_permanent_static_effect(card, controller)
         return card
@@ -436,6 +438,90 @@ class GameAction:
         effects = self._permanent_replacements.pop(card_id, [])
         for effect in effects:
             self.replacement_handler.remove(effect)
+
+    def _register_card_script_triggers(self, card: Card, controller: Player) -> None:
+        """Register T: line triggers from card_script with the trigger handler.
+
+        Uses AbilityEngine as the effect resolver for DB$ ability strings.
+        For self-referencing ETB triggers (ValidCard$ Card.Self), uses CARD_MOVED
+        event type so triggers fire for any permanent type (not just creatures).
+        """
+        if card.card_script is None:
+            return
+        script_triggers = getattr(card.card_script, 'triggers', ())
+        if not script_triggers:
+            return
+
+        from .card_script.trigger_parser import (
+            ParsedTrigger as TriggerParsedTrigger,
+            map_trigger_mode,
+            build_trigger_condition,
+            build_trigger_effect,
+        )
+        from .card_script.ability_engine import build_default_engine
+
+        engine = build_default_engine()
+        svars = getattr(card.card_script, 'svars', {})
+
+        def effect_resolver(db_string, source_card, game, event):
+            engine.resolve_svar(db_string, game, controller, source_card)
+
+        registered: List[Trigger] = []
+        self_etb_triggers: List[Trigger] = []
+
+        for pt in script_triggers:
+            # Convert parser.ParsedTrigger to trigger_parser format
+            full_params = dict(pt.params)
+            full_params["Mode"] = pt.mode
+            full_params["Execute"] = pt.execute
+            if pt.description:
+                full_params["TriggerDescription"] = pt.description
+            tp = TriggerParsedTrigger(params=full_params)
+
+            event_type = map_trigger_mode(tp)
+            # For self-referencing ETB triggers, use CARD_MOVED so it fires
+            # for any permanent type (lands, enchantments, artifacts), not just creatures
+            valid_card = full_params.get("ValidCard", "")
+            is_self_etb = (
+                pt.mode == "ChangesZone"
+                and full_params.get("Destination", "").lower() == "battlefield"
+                and ("Card.Self" in valid_card or "Self" in valid_card.split("."))
+            )
+            if is_self_etb:
+                event_type = EventType.CARD_MOVED
+
+            condition = build_trigger_condition(tp, card)
+            effect = build_trigger_effect(tp, svars, card, self._game,
+                                          effect_resolver=effect_resolver)
+            description = pt.description or ""
+            trigger = Trigger(event_type, condition, effect, description)
+            self.trigger_handler.register(trigger)
+            registered.append(trigger)
+
+            if is_self_etb:
+                self_etb_triggers.append(trigger)
+
+        if registered:
+            # Merge with any existing triggers for this card
+            existing = self._permanent_triggers.get(card.card_id, [])
+            self._permanent_triggers[card.card_id] = existing + registered
+
+        # Fire self-referencing ETB triggers immediately (they missed the
+        # CARD_MOVED event that was dispatched before registration)
+        if self_etb_triggers:
+            etb_event = Event(
+                EventType.CARD_MOVED,
+                {
+                    "card_id": card.card_id,
+                    "card_name": card.name,
+                    "from": "HAND",
+                    "to": "BATTLEFIELD",
+                    "controller_id": card.controller_id or card.owner_id,
+                },
+            )
+            for trigger in self_etb_triggers:
+                if trigger.condition(etb_event):
+                    trigger.effect(etb_event)
 
     def _register_permanent_static_effect(self, card: Card, controller: Player) -> None:
         from .static_effects import BoundStaticEffect

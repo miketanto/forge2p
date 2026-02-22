@@ -520,3 +520,148 @@ class TestGainlandsETBTapped:
         game.action.change_zone(land, bf, cause="play-land")
 
         assert land.tapped is True
+
+
+class TestGainlandETBLifeGain:
+    """Test gainland ETB trigger: 'When ~ enters, you gain 1 life.'"""
+
+    def _build_game(self):
+        from tests.helpers import build_game
+        return build_game()
+
+    def test_bloodfell_caves_gains_life(self):
+        """Bloodfell Caves enters tapped AND gains 1 life."""
+        game = self._build_game()
+        player = game.players[0]
+        life_before = player.life
+
+        land = _make_land_from_script(BLOODFELL_CAVES, 930, player.player_id)
+        hand = player.zone(ZoneType.HAND)
+        hand.add(land)
+        bf = player.zone(ZoneType.BATTLEFIELD)
+        game.action.change_zone(land, bf, cause="play-land")
+
+        assert land.tapped is True
+        assert player.life == life_before + 1
+
+    def test_blossoming_sands_gains_life(self):
+        game = self._build_game()
+        player = game.players[0]
+        life_before = player.life
+
+        land = _make_land_from_script(BLOSSOMING_SANDS, 931, player.player_id)
+        hand = player.zone(ZoneType.HAND)
+        hand.add(land)
+        bf = player.zone(ZoneType.BATTLEFIELD)
+        game.action.change_zone(land, bf, cause="play-land")
+
+        assert land.tapped is True
+        assert player.life == life_before + 1
+
+    def test_dismal_backwater_gains_life(self):
+        game = self._build_game()
+        player = game.players[0]
+        life_before = player.life
+
+        land = _make_land_from_script(DISMAL_BACKWATER, 932, player.player_id)
+        hand = player.zone(ZoneType.HAND)
+        hand.add(land)
+        bf = player.zone(ZoneType.BATTLEFIELD)
+        game.action.change_zone(land, bf, cause="play-land")
+
+        assert land.tapped is True
+        assert player.life == life_before + 1
+
+
+# ---------------------------------------------------------------------------
+# Phase 3: ETB Tapped + Scry (Temples)
+# ---------------------------------------------------------------------------
+
+TEMPLE_OF_MALICE = """Name:Temple of Malice
+ManaCost:no cost
+Types:Land
+R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplacementResult$ Updated | ReplaceWith$ ETBTapped | Description$ CARDNAME enters tapped.
+SVar:ETBTapped:DB$ Tap | Defined$ Self | ETB$ True
+T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigScry | TriggerDescription$ When CARDNAME enters, scry 1.
+SVar:TrigScry:DB$ Scry | ScryNum$ 1
+A:AB$ Mana | Cost$ T | Produced$ Combo B R | SpellDescription$ Add {B} or {R}.
+Oracle:Temple of Malice enters tapped."""
+
+TEMPLE_OF_SILENCE = """Name:Temple of Silence
+ManaCost:no cost
+Types:Land
+R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplacementResult$ Updated | ReplaceWith$ ETBTapped | Description$ CARDNAME enters tapped.
+SVar:ETBTapped:DB$ Tap | Defined$ Self | ETB$ True
+T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigScry | TriggerDescription$ When CARDNAME enters, scry 1.
+SVar:TrigScry:DB$ Scry | ScryNum$ 1
+A:AB$ Mana | Cost$ T | Produced$ Combo W B | SpellDescription$ Add {W} or {B}.
+Oracle:Temple of Silence enters tapped."""
+
+TEMPLE_OF_TRIUMPH = """Name:Temple of Triumph
+ManaCost:no cost
+Types:Land
+R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplacementResult$ Updated | ReplaceWith$ ETBTapped | Description$ CARDNAME enters tapped.
+SVar:ETBTapped:DB$ Tap | Defined$ Self | ETB$ True
+T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigScry | TriggerDescription$ When CARDNAME enters, scry 1.
+SVar:TrigScry:DB$ Scry | ScryNum$ 1
+A:AB$ Mana | Cost$ T | Produced$ Combo R W | SpellDescription$ Add {R} or {W}.
+Oracle:Temple of Triumph enters tapped."""
+
+
+class TestTemplesETBTappedAndScry:
+    """Test temple lands: enter tapped + scry 1 trigger."""
+
+    def _build_game(self):
+        from tests.helpers import build_game
+        return build_game()
+
+    def test_temple_of_malice_enters_tapped(self):
+        game = self._build_game()
+        player = game.players[0]
+        land = _make_land_from_script(TEMPLE_OF_MALICE, 940, player.player_id)
+
+        hand = player.zone(ZoneType.HAND)
+        hand.add(land)
+        bf = player.zone(ZoneType.BATTLEFIELD)
+        game.action.change_zone(land, bf, cause="play-land")
+
+        assert land.tapped is True
+        assert land.zone.zone_type == ZoneType.BATTLEFIELD
+
+    def test_temple_of_silence_enters_tapped(self):
+        game = self._build_game()
+        player = game.players[0]
+        land = _make_land_from_script(TEMPLE_OF_SILENCE, 941, player.player_id)
+
+        hand = player.zone(ZoneType.HAND)
+        hand.add(land)
+        bf = player.zone(ZoneType.BATTLEFIELD)
+        game.action.change_zone(land, bf, cause="play-land")
+
+        assert land.tapped is True
+
+    def test_temple_of_triumph_enters_tapped(self):
+        game = self._build_game()
+        player = game.players[0]
+        land = _make_land_from_script(TEMPLE_OF_TRIUMPH, 942, player.player_id)
+
+        hand = player.zone(ZoneType.HAND)
+        hand.add(land)
+        bf = player.zone(ZoneType.BATTLEFIELD)
+        game.action.change_zone(land, bf, cause="play-land")
+
+        assert land.tapped is True
+
+    def test_temple_trigger_registered(self):
+        """Temple's scry trigger should be registered when it enters."""
+        game = self._build_game()
+        player = game.players[0]
+        land = _make_land_from_script(TEMPLE_OF_MALICE, 943, player.player_id)
+
+        hand = player.zone(ZoneType.HAND)
+        hand.add(land)
+        bf = player.zone(ZoneType.BATTLEFIELD)
+        game.action.change_zone(land, bf, cause="play-land")
+
+        # Should have triggers registered for this card
+        assert land.card_id in game.action._permanent_triggers

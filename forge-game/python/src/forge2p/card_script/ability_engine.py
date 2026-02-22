@@ -241,6 +241,17 @@ def _handle_draw(ctx: AbilityContext) -> None:
     ctx.game.action.draw_cards(player, count)
 
 
+def _handle_scry(ctx: AbilityContext) -> None:
+    """Handle Scry: look at top ScryNum$ cards (simplified: keep on top)."""
+    from ..effects import scry
+
+    player = _resolve_defined_player(ctx)
+    if player is None:
+        return
+    count = int(ctx.params.get("ScryNum$", "1"))
+    scry(ctx.game, player, count, keep_on_top=True)
+
+
 def _handle_mill(ctx: AbilityContext) -> None:
     """Handle Mill: move top NumCards$ from library to graveyard."""
     from ..zone import ZoneType
@@ -476,6 +487,7 @@ def build_default_engine() -> AbilityEngine:
     engine.register_handler(ApiType.Mana, _handle_mana)
     engine.register_handler(ApiType.PutCounter, _handle_put_counter)
     engine.register_handler(ApiType.Token, _handle_token)
+    engine.register_handler(ApiType.Scry, _handle_scry)
     return engine
 
 
