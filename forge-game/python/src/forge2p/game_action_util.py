@@ -234,6 +234,7 @@ def deal_damage(
     amount: int,
     *,
     source_id: Optional[int] = None,
+    source_controller_id: Optional[int] = None,
     game: Optional[object] = None,
     is_combat: bool = False,
 ) -> None:
@@ -241,18 +242,40 @@ def deal_damage(
 
     if amount <= 0:
         return
+
+    # Determine target info
     if isinstance(target, Player):
-        target.lose_life(amount)
         target_id = target.player_id
         target_type = "player"
     elif isinstance(target, Card):
-        target.mark_damage(amount)
         target_id = target.card_id
         target_type = "creature"
     else:
         raise ValueError("Unsupported damage target type")
 
-    # Sprint 2 — W1: emit DAMAGE_DEALT event
+    # Apply damage replacement effects (e.g., double damage)
+    if game is not None and hasattr(game, 'replacement_handler'):
+        from .events import Event, EventType
+        payload = {
+            "source_id": source_id, "target_id": target_id,
+            "target_type": target_type, "amount": amount, "is_combat": is_combat,
+        }
+        if source_controller_id is not None:
+            payload["source_controller_id"] = source_controller_id
+        pre_event = Event(EventType.DAMAGE_DEALT, payload)
+        replaced = game.replacement_handler.apply(pre_event)
+        amount = replaced.payload.get("amount", amount)
+
+    if amount <= 0:
+        return
+
+    # Apply damage
+    if isinstance(target, Player):
+        target.lose_life(amount)
+    elif isinstance(target, Card):
+        target.mark_damage(amount)
+
+    # Emit DAMAGE_DEALT event (with possibly modified amount)
     if game is not None:
         from .events import Event, EventType
         game.trigger_handler.dispatch(Event(

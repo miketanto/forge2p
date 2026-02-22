@@ -20,7 +20,7 @@ from .game_action_util import (
 )
 from .mana import ManaCost
 from .player import Player
-from .replacement import ReplacementHandler
+from .replacement import ReplacementEffect, ReplacementHandler
 from .trigger import Trigger, TriggerHandler
 from .zone import MagicStack, Zone, ZoneType
 
@@ -46,6 +46,7 @@ class GameAction:
         self.combat_state = combat_state
         self._pending_targets: Dict[int, object] = {}
         self._permanent_triggers: Dict[int, List[Trigger]] = {}
+        self._permanent_replacements: Dict[int, List[ReplacementEffect]] = {}
         self._permanent_static_effects: Dict[int, object] = {}
         self._flashback_cards: set[int] = set()  # card IDs cast with flashback
 
@@ -54,6 +55,8 @@ class GameAction:
 
     def change_zone(self, card: Card, destination: Zone, *, cause: Optional[str] = None) -> Card:
         previous_zone = card.zone
+        # Check for zone redirect replacements BEFORE moving
+        destination = self._check_zone_redirect(card, previous_zone, destination, cause)
         leaving_battlefield = (
             previous_zone is not None and previous_zone.zone_type == ZoneType.BATTLEFIELD
         )
@@ -63,6 +66,7 @@ class GameAction:
             self._unregister_permanent_static_effect(card.card_id)
             self._detach_auras(card)
         card.move_to(destination)
+        controller_id_for_event = card.controller_id or card.owner_id
         event = Event(
             EventType.CARD_MOVED,
             {
@@ -70,6 +74,8 @@ class GameAction:
                 "from": previous_zone.zone_type.name if previous_zone else None,
                 "to": destination.zone_type.name,
                 "cause": cause,
+                "controller_id": controller_id_for_event,
+                "card_types": tuple(card.types) if card.types else (),
             },
         )
         final_event = self.replacement_handler.apply(event)
@@ -92,12 +98,15 @@ class GameAction:
                 {"card_id": card.card_id, "card_name": card.name, "controller_id": controller_id,
                  "destination": destination.zone_type.name},
             ))
-            # Now safe to unregister triggers (after LTB events have fired)
+            # Now safe to unregister triggers and replacements (after LTB events have fired)
             self._unregister_permanent_triggers(card.card_id)
+            self._unregister_permanent_replacements(card.card_id)
 
         if destination.zone_type == ZoneType.BATTLEFIELD:
             if card.enters_tapped:
                 card.tap()
+            # Apply self-referencing replacement effects from card_script R: lines
+            self._apply_card_script_replacements(card)
             controller_id = card.controller_id or card.owner_id
             # CREATURE_ENTERS: creature entering battlefield
             if card.is_creature() and controller_id is not None:
@@ -113,6 +122,8 @@ class GameAction:
                 triggers = build_triggered_abilities(context)
                 if triggers:
                     self._register_permanent_triggers(card.card_id, triggers)
+                # Register card_script T: line triggers
+                self._register_card_script_triggers(card, controller)
                 if card.is_enchantment() or card.is_artifact() or get_enchantment_effect(card.name) is not None:
                     self._register_permanent_static_effect(card, controller)
         return card
@@ -394,6 +405,165 @@ class GameAction:
         triggers = self._permanent_triggers.pop(card_id, [])
         for trigger in triggers:
             self.trigger_handler.unregister(trigger)
+
+    def _check_zone_redirect(
+        self, card: Card, previous_zone: Optional[Zone], destination: Zone, cause: Optional[str]
+    ) -> Zone:
+        """Check if any replacement effects redirect this zone change.
+
+        Returns the (possibly redirected) destination zone.
+        """
+        # Build a pre-move event to check against replacement effects
+        controller_id_for_event = card.controller_id or card.owner_id
+        event = Event(
+            EventType.CARD_MOVED,
+            {
+                "card_id": card.card_id,
+                "from": previous_zone.zone_type.name if previous_zone else None,
+                "to": destination.zone_type.name,
+                "cause": cause,
+                "controller_id": controller_id_for_event,
+                "card_types": tuple(card.types) if card.types else (),
+            },
+        )
+        final_event = self.replacement_handler.apply(event)
+
+        # Check if the destination was redirected
+        new_dest = final_event.payload.get("to", "")
+        if new_dest and new_dest != destination.zone_type.name:
+            # Resolve the new destination zone
+            try:
+                new_zone_type = ZoneType[new_dest]
+            except KeyError:
+                return destination
+            # Find the zone on the card's owner/controller
+            owner_id = card.controller_id or card.owner_id
+            owner = self._game.player(owner_id)
+            return owner.zone(new_zone_type)
+
+        return destination
+
+    def _apply_card_script_replacements(self, card: Card) -> None:
+        """Apply self-referencing replacement effects from card_script R: lines.
+
+        Called when a card enters the battlefield. Handles ETB tapped and similar
+        self-referencing replacements immediately, and registers all replacement
+        effects for future events.
+        """
+        if card.card_script is None:
+            return
+        replacements = getattr(card.card_script, 'replacements', ())
+        if not replacements:
+            return
+
+        from .card_script.replacement_parser import build_replacement_from_parsed
+
+        registered: List[ReplacementEffect] = []
+        event = Event(
+            EventType.CARD_MOVED,
+            {"card_id": card.card_id, "from": "HAND", "to": "BATTLEFIELD"},
+        )
+        for parsed_repl in replacements:
+            effect = build_replacement_from_parsed(parsed_repl, card, game=self._game)
+            # Apply self-referencing effects immediately (e.g., ETB tapped)
+            if effect.predicate(event):
+                effect.handler(event)
+            # Register for future events
+            self.replacement_handler.add(effect)
+            registered.append(effect)
+
+        if registered:
+            self._permanent_replacements[card.card_id] = registered
+
+    def _unregister_permanent_replacements(self, card_id: int) -> None:
+        """Remove registered replacement effects for a permanent leaving the battlefield."""
+        effects = self._permanent_replacements.pop(card_id, [])
+        for effect in effects:
+            self.replacement_handler.remove(effect)
+
+    def _register_card_script_triggers(self, card: Card, controller: Player) -> None:
+        """Register T: line triggers from card_script with the trigger handler.
+
+        Uses AbilityEngine as the effect resolver for DB$ ability strings.
+        For self-referencing ETB triggers (ValidCard$ Card.Self), uses CARD_MOVED
+        event type so triggers fire for any permanent type (not just creatures).
+        """
+        if card.card_script is None:
+            return
+        script_triggers = getattr(card.card_script, 'triggers', ())
+        if not script_triggers:
+            return
+
+        from .card_script.trigger_parser import (
+            ParsedTrigger as TriggerParsedTrigger,
+            map_trigger_mode,
+            build_trigger_condition,
+            build_trigger_effect,
+        )
+        from .card_script.ability_engine import build_default_engine
+
+        engine = build_default_engine()
+        svars = getattr(card.card_script, 'svars', {})
+
+        def effect_resolver(db_string, source_card, game, event):
+            engine.resolve_svar(db_string, game, controller, source_card)
+
+        registered: List[Trigger] = []
+        self_etb_triggers: List[Trigger] = []
+
+        for pt in script_triggers:
+            # Convert parser.ParsedTrigger to trigger_parser format
+            full_params = dict(pt.params)
+            full_params["Mode"] = pt.mode
+            full_params["Execute"] = pt.execute
+            if pt.description:
+                full_params["TriggerDescription"] = pt.description
+            tp = TriggerParsedTrigger(params=full_params)
+
+            event_type = map_trigger_mode(tp)
+            # For self-referencing ETB triggers, use CARD_MOVED so it fires
+            # for any permanent type (lands, enchantments, artifacts), not just creatures
+            valid_card = full_params.get("ValidCard", "")
+            is_self_etb = (
+                pt.mode == "ChangesZone"
+                and full_params.get("Destination", "").lower() == "battlefield"
+                and ("Card.Self" in valid_card or "Self" in valid_card.split("."))
+            )
+            if is_self_etb:
+                event_type = EventType.CARD_MOVED
+
+            condition = build_trigger_condition(tp, card)
+            effect = build_trigger_effect(tp, svars, card, self._game,
+                                          effect_resolver=effect_resolver)
+            description = pt.description or ""
+            trigger = Trigger(event_type, condition, effect, description)
+            self.trigger_handler.register(trigger)
+            registered.append(trigger)
+
+            if is_self_etb:
+                self_etb_triggers.append(trigger)
+
+        if registered:
+            # Merge with any existing triggers for this card
+            existing = self._permanent_triggers.get(card.card_id, [])
+            self._permanent_triggers[card.card_id] = existing + registered
+
+        # Fire self-referencing ETB triggers immediately (they missed the
+        # CARD_MOVED event that was dispatched before registration)
+        if self_etb_triggers:
+            etb_event = Event(
+                EventType.CARD_MOVED,
+                {
+                    "card_id": card.card_id,
+                    "card_name": card.name,
+                    "from": "HAND",
+                    "to": "BATTLEFIELD",
+                    "controller_id": card.controller_id or card.owner_id,
+                },
+            )
+            for trigger in self_etb_triggers:
+                if trigger.condition(etb_event):
+                    trigger.effect(etb_event)
 
     def _register_permanent_static_effect(self, card: Card, controller: Player) -> None:
         from .static_effects import BoundStaticEffect
