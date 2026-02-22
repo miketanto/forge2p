@@ -20,7 +20,7 @@ from .game_action_util import (
 )
 from .mana import ManaCost
 from .player import Player
-from .replacement import ReplacementHandler
+from .replacement import ReplacementEffect, ReplacementHandler
 from .trigger import Trigger, TriggerHandler
 from .zone import MagicStack, Zone, ZoneType
 
@@ -46,6 +46,7 @@ class GameAction:
         self.combat_state = combat_state
         self._pending_targets: Dict[int, object] = {}
         self._permanent_triggers: Dict[int, List[Trigger]] = {}
+        self._permanent_replacements: Dict[int, List[ReplacementEffect]] = {}
         self._permanent_static_effects: Dict[int, object] = {}
         self._flashback_cards: set[int] = set()  # card IDs cast with flashback
 
@@ -92,12 +93,15 @@ class GameAction:
                 {"card_id": card.card_id, "card_name": card.name, "controller_id": controller_id,
                  "destination": destination.zone_type.name},
             ))
-            # Now safe to unregister triggers (after LTB events have fired)
+            # Now safe to unregister triggers and replacements (after LTB events have fired)
             self._unregister_permanent_triggers(card.card_id)
+            self._unregister_permanent_replacements(card.card_id)
 
         if destination.zone_type == ZoneType.BATTLEFIELD:
             if card.enters_tapped:
                 card.tap()
+            # Apply self-referencing replacement effects from card_script R: lines
+            self._apply_card_script_replacements(card)
             controller_id = card.controller_id or card.owner_id
             # CREATURE_ENTERS: creature entering battlefield
             if card.is_creature() and controller_id is not None:
@@ -394,6 +398,44 @@ class GameAction:
         triggers = self._permanent_triggers.pop(card_id, [])
         for trigger in triggers:
             self.trigger_handler.unregister(trigger)
+
+    def _apply_card_script_replacements(self, card: Card) -> None:
+        """Apply self-referencing replacement effects from card_script R: lines.
+
+        Called when a card enters the battlefield. Handles ETB tapped and similar
+        self-referencing replacements immediately, and registers all replacement
+        effects for future events.
+        """
+        if card.card_script is None:
+            return
+        replacements = getattr(card.card_script, 'replacements', ())
+        if not replacements:
+            return
+
+        from .card_script.replacement_parser import build_replacement_from_parsed
+
+        registered: List[ReplacementEffect] = []
+        event = Event(
+            EventType.CARD_MOVED,
+            {"card_id": card.card_id, "from": "HAND", "to": "BATTLEFIELD"},
+        )
+        for parsed_repl in replacements:
+            effect = build_replacement_from_parsed(parsed_repl, card)
+            # Apply self-referencing effects immediately (e.g., ETB tapped)
+            if effect.predicate(event):
+                effect.handler(event)
+            # Register for future events
+            self.replacement_handler.add(effect)
+            registered.append(effect)
+
+        if registered:
+            self._permanent_replacements[card.card_id] = registered
+
+    def _unregister_permanent_replacements(self, card_id: int) -> None:
+        """Remove registered replacement effects for a permanent leaving the battlefield."""
+        effects = self._permanent_replacements.pop(card_id, [])
+        for effect in effects:
+            self.replacement_handler.remove(effect)
 
     def _register_permanent_static_effect(self, card: Card, controller: Player) -> None:
         from .static_effects import BoundStaticEffect

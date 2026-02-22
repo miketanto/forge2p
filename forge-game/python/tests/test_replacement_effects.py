@@ -1,0 +1,331 @@
+"""Tests for replacement effect parsing and execution.
+
+W1 Sprint 4: Replacement effects framework + enters-tapped lands.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from forge2p.card import Card
+from forge2p.card_script.parser import ParsedReplacement, CardScript, parse_card_script
+from forge2p.events import Event, EventType
+from forge2p.replacement import ReplacementEffect, ReplacementHandler
+from forge2p.zone import ZoneType
+
+
+# ---------------------------------------------------------------------------
+# Phase 1: Replacement Effect Registration Framework
+# ---------------------------------------------------------------------------
+
+
+class TestBuildReplacementFromParsed:
+    """Test building ReplacementEffect from ParsedReplacement."""
+
+    def test_etb_tapped_simple(self):
+        """R: Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ ETBTapped"""
+        from forge2p.card_script.replacement_parser import build_replacement_from_parsed
+
+        card = Card(card_id=1, name="Azorius Guildgate", owner_id=0,
+                    types=("Land",), subtypes=("Gate",))
+        parsed = ParsedReplacement(
+            event="Moved",
+            params={
+                "ValidCard": "Card.Self",
+                "Destination": "Battlefield",
+                "ReplaceWith": "ETBTapped",
+                "ReplacementResult": "Updated",
+            },
+            description="CARDNAME enters tapped.",
+        )
+
+        effect = build_replacement_from_parsed(parsed, card)
+        assert isinstance(effect, ReplacementEffect)
+        assert effect.description == "CARDNAME enters tapped."
+
+    def test_etb_tapped_predicate_matches(self):
+        """Predicate should match CARD_MOVED events for this card going to battlefield."""
+        from forge2p.card_script.replacement_parser import build_replacement_from_parsed
+
+        card = Card(card_id=1, name="Test Land", owner_id=0, types=("Land",))
+        parsed = ParsedReplacement(
+            event="Moved",
+            params={
+                "ValidCard": "Card.Self",
+                "Destination": "Battlefield",
+                "ReplaceWith": "ETBTapped",
+            },
+        )
+
+        effect = build_replacement_from_parsed(parsed, card)
+
+        # Should match: card 1 moving to BATTLEFIELD
+        event_match = Event(EventType.CARD_MOVED, {
+            "card_id": 1, "from": "HAND", "to": "BATTLEFIELD",
+        })
+        assert effect.predicate(event_match) is True
+
+        # Should NOT match: different card
+        event_other_card = Event(EventType.CARD_MOVED, {
+            "card_id": 99, "from": "HAND", "to": "BATTLEFIELD",
+        })
+        assert effect.predicate(event_other_card) is False
+
+        # Should NOT match: different destination
+        event_graveyard = Event(EventType.CARD_MOVED, {
+            "card_id": 1, "from": "HAND", "to": "GRAVEYARD",
+        })
+        assert effect.predicate(event_graveyard) is False
+
+        # Should NOT match: non-CARD_MOVED event type
+        event_cast = Event(EventType.CARD_CAST, {
+            "card_id": 1,
+        })
+        assert effect.predicate(event_cast) is False
+
+    def test_etb_tapped_handler_taps_card(self):
+        """Handler should tap the source card when triggered."""
+        from forge2p.card_script.replacement_parser import build_replacement_from_parsed
+
+        card = Card(card_id=1, name="Test Land", owner_id=0, types=("Land",))
+        assert card.tapped is False
+
+        parsed = ParsedReplacement(
+            event="Moved",
+            params={
+                "ValidCard": "Card.Self",
+                "Destination": "Battlefield",
+                "ReplaceWith": "ETBTapped",
+            },
+        )
+
+        effect = build_replacement_from_parsed(parsed, card)
+        event = Event(EventType.CARD_MOVED, {
+            "card_id": 1, "from": "HAND", "to": "BATTLEFIELD",
+        })
+
+        result = effect.handler(event)
+        assert card.tapped is True
+        # Handler returns the event (possibly modified)
+        assert result.type == EventType.CARD_MOVED
+
+    def test_card_without_replacement_not_tapped(self):
+        """Cards without replacement effects should not be tapped."""
+        card = Card(card_id=1, name="Plains", owner_id=0, types=("Land",))
+        handler = ReplacementHandler()
+
+        event = Event(EventType.CARD_MOVED, {
+            "card_id": 1, "from": "HAND", "to": "BATTLEFIELD",
+        })
+        result = handler.apply(event)
+        assert card.tapped is False
+
+
+class TestRegisterCardReplacements:
+    """Test registering replacement effects from card scripts."""
+
+    def test_register_and_apply(self):
+        """Register a replacement effect, then verify it applies to matching events."""
+        from forge2p.card_script.replacement_parser import (
+            build_replacement_from_parsed,
+            register_card_replacements,
+        )
+
+        card = Card(card_id=1, name="Test Land", owner_id=0, types=("Land",))
+        parsed = ParsedReplacement(
+            event="Moved",
+            params={
+                "ValidCard": "Card.Self",
+                "Destination": "Battlefield",
+                "ReplaceWith": "ETBTapped",
+            },
+        )
+
+        handler = ReplacementHandler()
+        registered = register_card_replacements(card, [parsed], handler)
+        assert len(registered) == 1
+
+        # Apply the replacement
+        event = Event(EventType.CARD_MOVED, {
+            "card_id": 1, "from": "HAND", "to": "BATTLEFIELD",
+        })
+        handler.apply(event)
+        assert card.tapped is True
+
+    def test_unregister_on_leave(self):
+        """Replacement effects should be removable when card leaves battlefield."""
+        from forge2p.card_script.replacement_parser import register_card_replacements
+
+        card = Card(card_id=1, name="Test Land", owner_id=0, types=("Land",))
+        parsed = ParsedReplacement(
+            event="Moved",
+            params={
+                "ValidCard": "Card.Self",
+                "Destination": "Battlefield",
+                "ReplaceWith": "ETBTapped",
+            },
+        )
+
+        handler = ReplacementHandler()
+        registered = register_card_replacements(card, [parsed], handler)
+
+        # Remove all registered effects
+        for effect in registered:
+            handler.remove(effect)
+
+        # Now the effect should not apply
+        card2 = Card(card_id=1, name="Test Land", owner_id=0, types=("Land",))
+        event = Event(EventType.CARD_MOVED, {
+            "card_id": 1, "from": "HAND", "to": "BATTLEFIELD",
+        })
+        handler.apply(event)
+        assert card2.tapped is False
+
+
+class TestReplacementFromCardScript:
+    """Test building replacements from full CardScript parsing."""
+
+    def test_parse_etb_tapped_from_script(self):
+        """Parse a full card script with R: line and build replacement effects."""
+        from forge2p.card_script.replacement_parser import build_replacement_from_parsed
+
+        script_text = """Name:Azorius Guildgate
+ManaCost:no cost
+Types:Land Gate
+R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplacementResult$ Updated | ReplaceWith$ ETBTapped | Description$ CARDNAME enters tapped.
+SVar:ETBTapped:DB$ Tap | Defined$ Self | ETB$ True
+A:AB$ Mana | Cost$ T | Produced$ Combo W U | SpellDescription$ Add {W} or {U}.
+Oracle:Azorius Guildgate enters tapped.\\n{T}: Add {W} or {U}."""
+
+        card_script = parse_card_script(script_text)
+        assert len(card_script.replacements) == 1
+
+        repl = card_script.replacements[0]
+        assert repl.event == "Moved"
+        assert repl.params.get("Destination") == "Battlefield"
+        assert repl.params.get("ReplaceWith") == "ETBTapped"
+
+        # Build the replacement effect
+        card = Card(card_id=1, name="Azorius Guildgate", owner_id=0,
+                    types=("Land",), subtypes=("Gate",))
+        effect = build_replacement_from_parsed(repl, card)
+        assert isinstance(effect, ReplacementEffect)
+
+        # Verify predicate
+        event = Event(EventType.CARD_MOVED, {
+            "card_id": 1, "from": "HAND", "to": "BATTLEFIELD",
+        })
+        assert effect.predicate(event) is True
+
+        # Verify handler taps
+        effect.handler(event)
+        assert card.tapped is True
+
+
+# ---------------------------------------------------------------------------
+# Phase 1 (cont.): Wire replacement registration into action.py
+# ---------------------------------------------------------------------------
+
+
+class TestActionReplacementWiring:
+    """Test that change_zone() applies card_script R: line replacements."""
+
+    def _build_game(self):
+        from tests.helpers import build_game
+        return build_game()
+
+    def test_card_with_etb_tapped_script_enters_tapped(self):
+        """Card with card_script R: ETBTapped enters battlefield tapped."""
+        game = self._build_game()
+        player = game.players[0]
+
+        # Create a land with card_script that has ETB tapped replacement
+        card_script = parse_card_script("""Name:Azorius Guildgate
+ManaCost:no cost
+Types:Land Gate
+R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ ETBTapped
+SVar:ETBTapped:DB$ Tap | Defined$ Self | ETB$ True""")
+
+        land = Card(card_id=999, name="Azorius Guildgate", owner_id=player.player_id,
+                    types=("Land",), subtypes=("Gate",),
+                    controller_id=player.player_id, card_script=card_script)
+
+        # Put in hand first
+        hand = player.zone(ZoneType.HAND)
+        hand.add(land)
+
+        # Move to battlefield via change_zone
+        bf = player.zone(ZoneType.BATTLEFIELD)
+        game.action.change_zone(land, bf, cause="play-land")
+
+        # Should be tapped
+        assert land.tapped is True
+        assert land.zone.zone_type == ZoneType.BATTLEFIELD
+
+    def test_card_without_etb_replacement_enters_untapped(self):
+        """Normal land without R: lines enters untapped."""
+        game = self._build_game()
+        player = game.players[0]
+
+        land = Card(card_id=999, name="Plains", owner_id=player.player_id,
+                    types=("Land",), controller_id=player.player_id,
+                    mana_production="W")
+
+        hand = player.zone(ZoneType.HAND)
+        hand.add(land)
+
+        bf = player.zone(ZoneType.BATTLEFIELD)
+        game.action.change_zone(land, bf, cause="play-land")
+
+        assert land.tapped is False
+
+    def test_replacement_registered_on_enter(self):
+        """Non-self replacement effects should be registered when card enters."""
+        game = self._build_game()
+        player = game.players[0]
+
+        card_script = parse_card_script("""Name:Test Permanent
+ManaCost:1 W
+Types:Enchantment
+R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ ETBTapped""")
+
+        card = Card(card_id=999, name="Test Permanent", owner_id=player.player_id,
+                    types=("Enchantment",), controller_id=player.player_id,
+                    card_script=card_script)
+
+        hand = player.zone(ZoneType.HAND)
+        hand.add(card)
+
+        bf = player.zone(ZoneType.BATTLEFIELD)
+        game.action.change_zone(card, bf, cause="resolve-permanent")
+
+        # The replacement should be registered for future events
+        assert card.card_id in game.action._permanent_replacements
+
+    def test_replacement_unregistered_on_leave(self):
+        """Replacement effects should be removed when card leaves battlefield."""
+        game = self._build_game()
+        player = game.players[0]
+
+        card_script = parse_card_script("""Name:Test Permanent
+ManaCost:1 W
+Types:Enchantment
+R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ ETBTapped""")
+
+        card = Card(card_id=999, name="Test Permanent", owner_id=player.player_id,
+                    types=("Enchantment",), controller_id=player.player_id,
+                    card_script=card_script)
+
+        hand = player.zone(ZoneType.HAND)
+        hand.add(card)
+
+        bf = player.zone(ZoneType.BATTLEFIELD)
+        game.action.change_zone(card, bf, cause="resolve-permanent")
+        assert card.card_id in game.action._permanent_replacements
+
+        # Move to graveyard
+        gy = player.zone(ZoneType.GRAVEYARD)
+        game.action.change_zone(card, gy, cause="destroyed")
+
+        # Replacement should be unregistered
+        assert card.card_id not in game.action._permanent_replacements
