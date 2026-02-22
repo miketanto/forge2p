@@ -329,3 +329,194 @@ R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplaceWith$ 
 
         # Replacement should be unregistered
         assert card.card_id not in game.action._permanent_replacements
+
+
+# ---------------------------------------------------------------------------
+# Phase 2: Event$ Moved — ETB Tapped (Dual/Gain Lands)
+# ---------------------------------------------------------------------------
+
+
+def _make_land_from_script(script_text: str, card_id: int, owner_id: int) -> Card:
+    """Create a land Card from inline script text with card_script and mana_production set."""
+    import re
+    cs = parse_card_script(script_text)
+    # Extract mana_production from AB$ Mana ability
+    mana_prod = None
+    for ability in cs.abilities:
+        if ability.api_type == "Mana":
+            produced = ability.params.get("Produced", "")
+            if produced.startswith("Combo"):
+                parts = produced.split()
+                mana_prod = parts[1] if len(parts) > 1 else None
+            else:
+                mana_prod = produced
+    return Card(
+        card_id=card_id,
+        name=cs.name,
+        owner_id=owner_id,
+        types=cs.types,
+        subtypes=cs.subtypes,
+        mana_production=mana_prod,
+        controller_id=owner_id,
+        card_script=cs,
+    )
+
+
+# Real Forge card script text for common enters-tapped lands
+AZORIUS_GUILDGATE = """Name:Azorius Guildgate
+ManaCost:no cost
+Types:Land Gate
+R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplacementResult$ Updated | ReplaceWith$ ETBTapped | Description$ CARDNAME enters tapped.
+SVar:ETBTapped:DB$ Tap | Defined$ Self | ETB$ True
+A:AB$ Mana | Cost$ T | Produced$ Combo W U | SpellDescription$ Add {W} or {U}.
+Oracle:Azorius Guildgate enters tapped."""
+
+BOROS_GUILDGATE = """Name:Boros Guildgate
+ManaCost:no cost
+Types:Land Gate
+R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplacementResult$ Updated | ReplaceWith$ ETBTapped | Description$ CARDNAME enters tapped.
+SVar:ETBTapped:DB$ Tap | Defined$ Self | ETB$ True
+A:AB$ Mana | Cost$ T | Produced$ Combo R W | SpellDescription$ Add {R} or {W}.
+Oracle:Boros Guildgate enters tapped."""
+
+DIMIR_GUILDGATE = """Name:Dimir Guildgate
+ManaCost:no cost
+Types:Land Gate
+R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplacementResult$ Updated | ReplaceWith$ ETBTapped | Description$ CARDNAME enters tapped.
+SVar:ETBTapped:DB$ Tap | Defined$ Self | ETB$ True
+A:AB$ Mana | Cost$ T | Produced$ Combo U B | SpellDescription$ Add {U} or {B}.
+Oracle:Dimir Guildgate enters tapped."""
+
+BLOODFELL_CAVES = """Name:Bloodfell Caves
+ManaCost:no cost
+Types:Land
+R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplacementResult$ Updated | ReplaceWith$ ETBTapped | Description$ CARDNAME enters tapped.
+SVar:ETBTapped:DB$ Tap | Defined$ Self | ETB$ True
+T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigGainLife | TriggerDescription$ When CARDNAME enters, you gain 1 life.
+SVar:TrigGainLife:DB$ GainLife | LifeAmount$ 1
+A:AB$ Mana | Cost$ T | Produced$ Combo B R | SpellDescription$ Add {B} or {R}.
+Oracle:Bloodfell Caves enters tapped."""
+
+BLOSSOMING_SANDS = """Name:Blossoming Sands
+ManaCost:no cost
+Types:Land
+R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplacementResult$ Updated | ReplaceWith$ ETBTapped | Description$ CARDNAME enters tapped.
+SVar:ETBTapped:DB$ Tap | Defined$ Self | ETB$ True
+T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigGainLife | TriggerDescription$ When CARDNAME enters, you gain 1 life.
+SVar:TrigGainLife:DB$ GainLife | LifeAmount$ 1
+A:AB$ Mana | Cost$ T | Produced$ Combo G W | SpellDescription$ Add {G} or {W}.
+Oracle:Blossoming Sands enters tapped."""
+
+DISMAL_BACKWATER = """Name:Dismal Backwater
+ManaCost:no cost
+Types:Land
+R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplacementResult$ Updated | ReplaceWith$ ETBTapped | Description$ CARDNAME enters tapped.
+SVar:ETBTapped:DB$ Tap | Defined$ Self | ETB$ True
+T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Card.Self | Execute$ TrigGainLife | TriggerDescription$ When CARDNAME enters, you gain 1 life.
+SVar:TrigGainLife:DB$ GainLife | LifeAmount$ 1
+A:AB$ Mana | Cost$ T | Produced$ Combo U B | SpellDescription$ Add {U} or {B}.
+Oracle:Dismal Backwater enters tapped."""
+
+
+class TestGuildgatesETBTapped:
+    """Test guildgate lands enter the battlefield tapped."""
+
+    def _build_game(self):
+        from tests.helpers import build_game
+        return build_game()
+
+    def test_azorius_guildgate_enters_tapped(self):
+        game = self._build_game()
+        player = game.players[0]
+        land = _make_land_from_script(AZORIUS_GUILDGATE, 900, player.player_id)
+
+        hand = player.zone(ZoneType.HAND)
+        hand.add(land)
+        bf = player.zone(ZoneType.BATTLEFIELD)
+        game.action.change_zone(land, bf, cause="play-land")
+
+        assert land.tapped is True
+        assert land.zone.zone_type == ZoneType.BATTLEFIELD
+
+    def test_boros_guildgate_enters_tapped(self):
+        game = self._build_game()
+        player = game.players[0]
+        land = _make_land_from_script(BOROS_GUILDGATE, 901, player.player_id)
+
+        hand = player.zone(ZoneType.HAND)
+        hand.add(land)
+        bf = player.zone(ZoneType.BATTLEFIELD)
+        game.action.change_zone(land, bf, cause="play-land")
+
+        assert land.tapped is True
+
+    def test_dimir_guildgate_enters_tapped(self):
+        game = self._build_game()
+        player = game.players[0]
+        land = _make_land_from_script(DIMIR_GUILDGATE, 902, player.player_id)
+
+        hand = player.zone(ZoneType.HAND)
+        hand.add(land)
+        bf = player.zone(ZoneType.BATTLEFIELD)
+        game.action.change_zone(land, bf, cause="play-land")
+
+        assert land.tapped is True
+
+    def test_basic_land_enters_untapped(self):
+        """Regular basic land should NOT enter tapped."""
+        game = self._build_game()
+        player = game.players[0]
+
+        plains = Card(card_id=910, name="Plains", owner_id=player.player_id,
+                      types=("Land",), mana_production="W",
+                      controller_id=player.player_id)
+        hand = player.zone(ZoneType.HAND)
+        hand.add(plains)
+        bf = player.zone(ZoneType.BATTLEFIELD)
+        game.action.change_zone(plains, bf, cause="play-land")
+
+        assert plains.tapped is False
+
+
+class TestGainlandsETBTapped:
+    """Test gainlands enter tapped (ETB trigger for life gain tested separately)."""
+
+    def _build_game(self):
+        from tests.helpers import build_game
+        return build_game()
+
+    def test_bloodfell_caves_enters_tapped(self):
+        game = self._build_game()
+        player = game.players[0]
+        land = _make_land_from_script(BLOODFELL_CAVES, 920, player.player_id)
+
+        hand = player.zone(ZoneType.HAND)
+        hand.add(land)
+        bf = player.zone(ZoneType.BATTLEFIELD)
+        game.action.change_zone(land, bf, cause="play-land")
+
+        assert land.tapped is True
+
+    def test_blossoming_sands_enters_tapped(self):
+        game = self._build_game()
+        player = game.players[0]
+        land = _make_land_from_script(BLOSSOMING_SANDS, 921, player.player_id)
+
+        hand = player.zone(ZoneType.HAND)
+        hand.add(land)
+        bf = player.zone(ZoneType.BATTLEFIELD)
+        game.action.change_zone(land, bf, cause="play-land")
+
+        assert land.tapped is True
+
+    def test_dismal_backwater_enters_tapped(self):
+        game = self._build_game()
+        player = game.players[0]
+        land = _make_land_from_script(DISMAL_BACKWATER, 922, player.player_id)
+
+        hand = player.zone(ZoneType.HAND)
+        hand.add(land)
+        bf = player.zone(ZoneType.BATTLEFIELD)
+        game.action.change_zone(land, bf, cause="play-land")
+
+        assert land.tapped is True
