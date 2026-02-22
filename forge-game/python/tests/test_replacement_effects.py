@@ -724,3 +724,117 @@ class TestETBTappedCreatures:
         game.action.change_zone(bear, bf, cause="resolve-permanent")
 
         assert bear.tapped is False
+
+
+# ---------------------------------------------------------------------------
+# Phase 5: Zone Redirection Replacements
+# ---------------------------------------------------------------------------
+
+
+class TestExileInsteadOfGraveyard:
+    """Test exile-instead-of-graveyard replacement effects."""
+
+    def _build_game(self):
+        from tests.helpers import build_game
+        return build_game()
+
+    def test_exile_instead_replacement_redirects(self):
+        """Card with ExileInstead replacement goes to exile instead of graveyard."""
+        from forge2p.card_script.replacement_parser import (
+            build_replacement_from_parsed,
+            register_card_replacements,
+        )
+
+        game = self._build_game()
+        player = game.players[0]
+
+        # Create a card with exile-instead-of-graveyard replacement
+        cs = parse_card_script("""Name:Exile Creature
+ManaCost:1 B
+Types:Creature Zombie
+PT:2/2
+R:Event$ Moved | ValidCard$ Card.Self | Destination$ Graveyard | ReplaceWith$ ExileInstead | Description$ If CARDNAME would be put into a graveyard, exile it instead.""")
+
+        creature = Card(card_id=960, name="Exile Creature", owner_id=player.player_id,
+                        types=("Creature",), power=2, toughness=2,
+                        controller_id=player.player_id, card_script=cs)
+
+        # Put on battlefield first
+        bf = player.zone(ZoneType.BATTLEFIELD)
+        bf.add(creature)
+        creature.zone = bf
+        creature.controller_id = player.player_id
+
+        # Register replacement effects (simulating what happens when card enters)
+        game.action._apply_card_script_replacements(creature)
+
+        # Now move to graveyard — should be redirected to exile
+        gy = player.zone(ZoneType.GRAVEYARD)
+        game.action.change_zone(creature, gy, cause="destroyed")
+
+        # Card should be in exile, not graveyard
+        exile = player.zone(ZoneType.EXILE)
+        assert creature in exile.cards
+        assert creature not in gy.cards
+
+    def test_normal_creature_goes_to_graveyard(self):
+        """Normal creature without replacement goes to graveyard normally."""
+        game = self._build_game()
+        player = game.players[0]
+
+        creature = Card(card_id=961, name="Bear", owner_id=player.player_id,
+                        types=("Creature",), power=2, toughness=2,
+                        controller_id=player.player_id)
+
+        bf = player.zone(ZoneType.BATTLEFIELD)
+        bf.add(creature)
+        creature.zone = bf
+
+        gy = player.zone(ZoneType.GRAVEYARD)
+        game.action.change_zone(creature, gy, cause="destroyed")
+
+        assert creature in gy.cards
+        exile = player.zone(ZoneType.EXILE)
+        assert creature not in exile.cards
+
+
+class TestShuffleIntoLibrary:
+    """Test shuffle-into-library replacement effects."""
+
+    def _build_game(self):
+        from tests.helpers import build_game
+        return build_game()
+
+    def test_shuffle_instead_replacement_redirects(self):
+        """Card with ShuffleIntoLibrary goes to library instead of graveyard."""
+        from forge2p.card_script.replacement_parser import register_card_replacements
+
+        game = self._build_game()
+        player = game.players[0]
+
+        cs = parse_card_script("""Name:Shuffle Creature
+ManaCost:5
+Types:Creature Golem
+PT:10/10
+R:Event$ Moved | ValidCard$ Card.Self | Destination$ Graveyard | ReplaceWith$ ShuffleIntoLibrary | Description$ If CARDNAME would be put into a graveyard, shuffle it into its owner's library instead.""")
+
+        creature = Card(card_id=970, name="Shuffle Creature", owner_id=player.player_id,
+                        types=("Creature",), power=10, toughness=10,
+                        controller_id=player.player_id, card_script=cs)
+
+        # Put on battlefield
+        bf = player.zone(ZoneType.BATTLEFIELD)
+        bf.add(creature)
+        creature.zone = bf
+
+        # Register replacement effects
+        game.action._apply_card_script_replacements(creature)
+
+        # Move to graveyard — should be redirected to library
+        gy = player.zone(ZoneType.GRAVEYARD)
+        game.action.change_zone(creature, gy, cause="destroyed")
+
+        # Card should be in library, not graveyard
+        library = player.zone(ZoneType.LIBRARY)
+        assert creature in library.cards
+        assert creature not in gy.cards

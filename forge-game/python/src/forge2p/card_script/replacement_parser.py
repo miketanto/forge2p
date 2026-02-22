@@ -51,6 +51,7 @@ def _build_moved_replacement(
 ) -> ReplacementEffect:
     """Build a replacement effect for Event$ Moved (zone change interception)."""
     destination = parsed.params.get("Destination", "")
+    origin = parsed.params.get("Origin", "")
     valid_card = parsed.params.get("ValidCard", "")
     replace_with = parsed.params.get("ReplaceWith", "")
 
@@ -58,14 +59,18 @@ def _build_moved_replacement(
     is_self = "Card.Self" in valid_card or "Self" in valid_card
     card_id = source_card.card_id
 
-    # Normalize destination for matching
+    # Normalize destination/origin for matching
     dest_upper = destination.upper() if destination else ""
+    origin_upper = origin.upper() if origin else ""
 
     def predicate(event: Event) -> bool:
         if event.type != EventType.CARD_MOVED:
             return False
         # Check destination
         if dest_upper and event.payload.get("to", "") != dest_upper:
+            return False
+        # Check origin
+        if origin_upper and event.payload.get("from", "") != origin_upper:
             return False
         # Check card filter
         if is_self and event.payload.get("card_id") != card_id:
@@ -75,6 +80,10 @@ def _build_moved_replacement(
     # Build handler based on ReplaceWith$
     if replace_with == "ETBTapped":
         handler = _make_etb_tapped_handler(source_card)
+    elif replace_with == "ExileInstead":
+        handler = _make_zone_redirect_handler("EXILE")
+    elif replace_with == "ShuffleIntoLibrary":
+        handler = _make_zone_redirect_handler("LIBRARY")
     else:
         # Default: pass-through
         handler = lambda event: event
@@ -87,6 +96,15 @@ def _make_etb_tapped_handler(source_card: "Card"):
     def handler(event: Event) -> Event:
         source_card.tap()
         return event
+    return handler
+
+
+def _make_zone_redirect_handler(new_destination: str):
+    """Create a handler that redirects the zone change destination."""
+    def handler(event: Event) -> Event:
+        new_payload = dict(event.payload)
+        new_payload["to"] = new_destination
+        return Event(event.type, new_payload)
     return handler
 
 

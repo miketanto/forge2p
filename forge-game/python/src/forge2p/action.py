@@ -55,6 +55,8 @@ class GameAction:
 
     def change_zone(self, card: Card, destination: Zone, *, cause: Optional[str] = None) -> Card:
         previous_zone = card.zone
+        # Check for zone redirect replacements BEFORE moving
+        destination = self._check_zone_redirect(card, previous_zone, destination, cause)
         leaving_battlefield = (
             previous_zone is not None and previous_zone.zone_type == ZoneType.BATTLEFIELD
         )
@@ -400,6 +402,40 @@ class GameAction:
         triggers = self._permanent_triggers.pop(card_id, [])
         for trigger in triggers:
             self.trigger_handler.unregister(trigger)
+
+    def _check_zone_redirect(
+        self, card: Card, previous_zone: Optional[Zone], destination: Zone, cause: Optional[str]
+    ) -> Zone:
+        """Check if any replacement effects redirect this zone change.
+
+        Returns the (possibly redirected) destination zone.
+        """
+        # Build a pre-move event to check against replacement effects
+        event = Event(
+            EventType.CARD_MOVED,
+            {
+                "card_id": card.card_id,
+                "from": previous_zone.zone_type.name if previous_zone else None,
+                "to": destination.zone_type.name,
+                "cause": cause,
+            },
+        )
+        final_event = self.replacement_handler.apply(event)
+
+        # Check if the destination was redirected
+        new_dest = final_event.payload.get("to", "")
+        if new_dest and new_dest != destination.zone_type.name:
+            # Resolve the new destination zone
+            try:
+                new_zone_type = ZoneType[new_dest]
+            except KeyError:
+                return destination
+            # Find the zone on the card's owner/controller
+            owner_id = card.controller_id or card.owner_id
+            owner = self._game.player(owner_id)
+            return owner.zone(new_zone_type)
+
+        return destination
 
     def _apply_card_script_replacements(self, card: Card) -> None:
         """Apply self-referencing replacement effects from card_script R: lines.
