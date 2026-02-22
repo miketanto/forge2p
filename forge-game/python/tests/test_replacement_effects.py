@@ -1010,3 +1010,209 @@ class TestDamageDoneReplacement:
                     source_controller_id=opponent.player_id, game=game)
 
         assert player.life == life_before - 3  # Not doubled
+
+
+# ---------------------------------------------------------------------------
+# Phase 7: Conditional Replacements
+# ---------------------------------------------------------------------------
+
+AUTHORITY_OF_THE_CONSULS = """Name:Authority of the Consuls
+ManaCost:W
+Types:Enchantment
+R:Event$ Moved | ValidCard$ Creature.OppCtrl | Destination$ Battlefield | ReplaceWith$ ETBTapped | ReplacementResult$ Updated | ActiveZones$ Battlefield | Description$ Creatures your opponents control enter tapped.
+SVar:ETBTapped:DB$ Tap | ETB$ True | Defined$ ReplacedCard
+T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.OppCtrl | TriggerZones$ Battlefield | Execute$ TrigGainLife | TriggerDescription$ Whenever a creature an opponent controls enters, you gain 1 life.
+SVar:TrigGainLife:DB$ GainLife | Defined$ You | LifeAmount$ 1
+Oracle:Creatures your opponents control enter tapped."""
+
+
+class TestAuthorityOfTheConsuls:
+    """Test Authority of the Consuls: opponent creatures enter tapped."""
+
+    def _build_game(self):
+        from tests.helpers import build_game
+        return build_game()
+
+    def test_opponent_creature_enters_tapped(self):
+        """With Authority on battlefield, opponent's creature enters tapped."""
+        game = self._build_game()
+        p0 = game.players[0]  # Controls Authority
+        p1 = game.players[1]  # Opponent
+
+        # Put Authority of the Consuls on P0's battlefield
+        cs = parse_card_script(AUTHORITY_OF_THE_CONSULS)
+        authority = Card(card_id=1000, name="Authority of the Consuls",
+                         owner_id=p0.player_id, types=("Enchantment",),
+                         controller_id=p0.player_id, card_script=cs)
+
+        hand0 = p0.zone(ZoneType.HAND)
+        hand0.add(authority)
+        bf0 = p0.zone(ZoneType.BATTLEFIELD)
+        game.action.change_zone(authority, bf0, cause="resolve-permanent")
+
+        # Now opponent plays a creature
+        creature = Card(card_id=1001, name="Grizzly Bears",
+                        owner_id=p1.player_id, types=("Creature",),
+                        power=2, toughness=2, controller_id=p1.player_id)
+
+        hand1 = p1.zone(ZoneType.HAND)
+        hand1.add(creature)
+        bf1 = p1.zone(ZoneType.BATTLEFIELD)
+        game.action.change_zone(creature, bf1, cause="resolve-permanent")
+
+        # Opponent's creature should be tapped
+        assert creature.tapped is True
+
+    def test_own_creature_not_affected(self):
+        """Authority of the Consuls doesn't affect controller's own creatures."""
+        game = self._build_game()
+        p0 = game.players[0]
+
+        cs = parse_card_script(AUTHORITY_OF_THE_CONSULS)
+        authority = Card(card_id=1000, name="Authority of the Consuls",
+                         owner_id=p0.player_id, types=("Enchantment",),
+                         controller_id=p0.player_id, card_script=cs)
+
+        hand0 = p0.zone(ZoneType.HAND)
+        hand0.add(authority)
+        bf0 = p0.zone(ZoneType.BATTLEFIELD)
+        game.action.change_zone(authority, bf0, cause="resolve-permanent")
+
+        # Controller plays own creature
+        own_creature = Card(card_id=1002, name="Grizzly Bears",
+                            owner_id=p0.player_id, types=("Creature",),
+                            power=2, toughness=2, controller_id=p0.player_id)
+
+        hand0.add(own_creature)
+        game.action.change_zone(own_creature, bf0, cause="resolve-permanent")
+
+        # Own creature should NOT be tapped
+        assert own_creature.tapped is False
+
+    def test_opponent_noncreature_not_affected(self):
+        """Authority doesn't affect opponent's non-creature permanents."""
+        game = self._build_game()
+        p0 = game.players[0]
+        p1 = game.players[1]
+
+        cs = parse_card_script(AUTHORITY_OF_THE_CONSULS)
+        authority = Card(card_id=1000, name="Authority of the Consuls",
+                         owner_id=p0.player_id, types=("Enchantment",),
+                         controller_id=p0.player_id, card_script=cs)
+
+        hand0 = p0.zone(ZoneType.HAND)
+        hand0.add(authority)
+        bf0 = p0.zone(ZoneType.BATTLEFIELD)
+        game.action.change_zone(authority, bf0, cause="resolve-permanent")
+
+        # Opponent plays a non-creature (land)
+        land = Card(card_id=1003, name="Forest", owner_id=p1.player_id,
+                    types=("Land",), controller_id=p1.player_id,
+                    mana_production="G")
+
+        hand1 = p1.zone(ZoneType.HAND)
+        hand1.add(land)
+        bf1 = p1.zone(ZoneType.BATTLEFIELD)
+        game.action.change_zone(land, bf1, cause="play-land")
+
+        # Opponent's land should NOT be tapped
+        assert land.tapped is False
+
+
+# ---------------------------------------------------------------------------
+# Phase 7 (cont.): Event$ GainLife — Angel of Vitality
+# ---------------------------------------------------------------------------
+
+ANGEL_OF_VITALITY = """Name:Angel of Vitality
+ManaCost:2 W
+Types:Creature Angel
+PT:2/2
+K:Flying
+R:Event$ GainLife | ActiveZones$ Battlefield | ValidPlayer$ You | ReplaceWith$ GainLife | Description$ If you would gain life, you gain that much life plus 1 instead.
+SVar:GainLife:DB$ ReplaceEffect | VarName$ LifeGained | VarValue$ X
+SVar:X:ReplaceCount$LifeGained/Plus.1
+Oracle:If you would gain life, you gain that much life plus 1 instead."""
+
+
+class TestAngelOfVitality:
+    """Test Angel of Vitality: life gain +1 replacement."""
+
+    def _build_game(self):
+        from tests.helpers import build_game
+        return build_game()
+
+    def test_life_gain_plus_one(self):
+        """With Angel on battlefield, gaining 3 life gains 4 instead."""
+        game = self._build_game()
+        player = game.players[0]
+
+        cs = parse_card_script(ANGEL_OF_VITALITY)
+        angel = Card(card_id=1100, name="Angel of Vitality",
+                     owner_id=player.player_id, types=("Creature",),
+                     subtypes=("Angel",), power=2, toughness=2,
+                     controller_id=player.player_id, card_script=cs)
+
+        hand = player.zone(ZoneType.HAND)
+        hand.add(angel)
+        bf = player.zone(ZoneType.BATTLEFIELD)
+        game.action.change_zone(angel, bf, cause="resolve-permanent")
+
+        life_before = player.life
+        player.gain_life(3)
+
+        # Should gain 4 (3 + 1) instead of 3
+        assert player.life == life_before + 4
+
+    def test_life_gain_one_becomes_two(self):
+        """Gaining 1 life with Angel becomes 2."""
+        game = self._build_game()
+        player = game.players[0]
+
+        cs = parse_card_script(ANGEL_OF_VITALITY)
+        angel = Card(card_id=1100, name="Angel of Vitality",
+                     owner_id=player.player_id, types=("Creature",),
+                     subtypes=("Angel",), power=2, toughness=2,
+                     controller_id=player.player_id, card_script=cs)
+
+        hand = player.zone(ZoneType.HAND)
+        hand.add(angel)
+        bf = player.zone(ZoneType.BATTLEFIELD)
+        game.action.change_zone(angel, bf, cause="resolve-permanent")
+
+        life_before = player.life
+        player.gain_life(1)
+
+        assert player.life == life_before + 2
+
+    def test_opponent_life_gain_not_affected(self):
+        """Angel only affects controller's life gain, not opponent's."""
+        game = self._build_game()
+        p0 = game.players[0]
+        p1 = game.players[1]
+
+        cs = parse_card_script(ANGEL_OF_VITALITY)
+        angel = Card(card_id=1100, name="Angel of Vitality",
+                     owner_id=p0.player_id, types=("Creature",),
+                     subtypes=("Angel",), power=2, toughness=2,
+                     controller_id=p0.player_id, card_script=cs)
+
+        hand = p0.zone(ZoneType.HAND)
+        hand.add(angel)
+        bf = p0.zone(ZoneType.BATTLEFIELD)
+        game.action.change_zone(angel, bf, cause="resolve-permanent")
+
+        life_before = p1.life
+        p1.gain_life(3)
+
+        # Opponent gains exactly 3 (not affected by Angel)
+        assert p1.life == life_before + 3
+
+    def test_no_angel_normal_gain(self):
+        """Without Angel, life gain is normal."""
+        game = self._build_game()
+        player = game.players[0]
+
+        life_before = player.life
+        player.gain_life(3)
+
+        assert player.life == life_before + 3

@@ -66,6 +66,7 @@ class GameAction:
             self._unregister_permanent_static_effect(card.card_id)
             self._detach_auras(card)
         card.move_to(destination)
+        controller_id_for_event = card.controller_id or card.owner_id
         event = Event(
             EventType.CARD_MOVED,
             {
@@ -73,6 +74,8 @@ class GameAction:
                 "from": previous_zone.zone_type.name if previous_zone else None,
                 "to": destination.zone_type.name,
                 "cause": cause,
+                "controller_id": controller_id_for_event,
+                "card_types": tuple(card.types) if card.types else (),
             },
         )
         final_event = self.replacement_handler.apply(event)
@@ -411,6 +414,7 @@ class GameAction:
         Returns the (possibly redirected) destination zone.
         """
         # Build a pre-move event to check against replacement effects
+        controller_id_for_event = card.controller_id or card.owner_id
         event = Event(
             EventType.CARD_MOVED,
             {
@@ -418,6 +422,8 @@ class GameAction:
                 "from": previous_zone.zone_type.name if previous_zone else None,
                 "to": destination.zone_type.name,
                 "cause": cause,
+                "controller_id": controller_id_for_event,
+                "card_types": tuple(card.types) if card.types else (),
             },
         )
         final_event = self.replacement_handler.apply(event)
@@ -458,7 +464,7 @@ class GameAction:
             {"card_id": card.card_id, "from": "HAND", "to": "BATTLEFIELD"},
         )
         for parsed_repl in replacements:
-            effect = build_replacement_from_parsed(parsed_repl, card)
+            effect = build_replacement_from_parsed(parsed_repl, card, game=self._game)
             # Apply self-referencing effects immediately (e.g., ETB tapped)
             if effect.predicate(event):
                 effect.handler(event)

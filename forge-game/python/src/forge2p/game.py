@@ -58,9 +58,20 @@ class Game:
         def _life_event_cb(player: Player, kind: str, amount: int) -> None:
             from .events import Event, EventType
             if kind == "gain":
+                # Apply life gain replacement effects (e.g., Angel of Vitality +1)
+                pre_event = Event(
+                    EventType.LIFE_GAINED,
+                    {"player_id": player.player_id, "amount": amount},
+                )
+                replaced = self.replacement_handler.apply(pre_event)
+                new_amount = replaced.payload.get("amount", amount)
+                # Adjust life if replacement modified the amount
+                if new_amount != amount:
+                    player.life += (new_amount - amount)
                 self.trigger_handler.dispatch(Event(
                     EventType.LIFE_GAINED,
-                    {"player_id": player.player_id, "amount": amount, "new_total": player.life},
+                    {"player_id": player.player_id, "amount": new_amount,
+                     "new_total": player.life},
                 ))
             else:
                 self.trigger_handler.dispatch(Event(
