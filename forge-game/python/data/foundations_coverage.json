@@ -1,10 +1,10 @@
 {
-  "total_cards": 506,
-  "fully_supported": 383,
-  "simple_cards": 23,
-  "supported_cards": 360,
-  "partial_cards": 110,
-  "unsupported_cards": 13,
+  "total_cards": 528,
+  "fully_supported": 419,
+  "simple_cards": 25,
+  "supported_cards": 394,
+  "partial_cards": 99,
+  "unsupported_cards": 10,
   "simple_card_names": [
     "Aegis Turtle",
     "Bear Cub",
@@ -14,10 +14,12 @@
     "Fire Elemental",
     "Gigantosaurus",
     "Goblin Boarders",
+    "Grizzly Bears",
     "Healer's Hawk",
     "Highborn Vampire",
     "Leonin Skyhunter",
     "Magnigoth Sentry",
+    "Monastery Swiftspear",
     "Raging Redcap",
     "Savannah Lions",
     "Serra Angel",
@@ -47,6 +49,7 @@
     "Angelic Destiny",
     "Angelic Edict",
     "Anthem of Champions",
+    "Apocalypse Hydra",
     "Arahbo, the First Fang",
     "Arcane Epiphany",
     "Arcanis the Omnipotent",
@@ -69,6 +72,7 @@
     "Billowing Shriekmass",
     "Bite Down",
     "Blanchwood Armor",
+    "Blood Artist",
     "Bloodthirsty Conqueror",
     "Bloodtithe Collector",
     "Boltwave",
@@ -87,11 +91,13 @@
     "Cat Collector",
     "Cathar Commando",
     "Cemetery Recruitment",
+    "Cephalid Inkmage",
     "Chart a Course",
     "Circuitous Route",
     "Clinquant Skymage",
     "Cloudblazer",
     "Confiscate",
+    "Consuming Aberration",
     "Corsair Captain",
     "Counterspell",
     "Courageous Goblin",
@@ -117,7 +123,9 @@
     "Dictate of Kruphix",
     "Disenchant",
     "Dive Down",
+    "Divination",
     "Divine Resilience",
+    "Doom Blade",
     "Dragon Fodder",
     "Dragon Mage",
     "Dragon Trainer",
@@ -143,6 +151,7 @@
     "Empyrean Eagle",
     "Enigma Drake",
     "Erudite Wizard",
+    "Etali, Primal Storm",
     "Evolving Wilds",
     "Exclusion Mage",
     "Exemplar of Light",
@@ -160,6 +169,7 @@
     "Fierce Empath",
     "Fiery Annihilation",
     "Finale of Revelation",
+    "Firebolt",
     "Firebrand Archer",
     "Fireshrieker",
     "Firespitter Whelp",
@@ -168,9 +178,11 @@
     "Fleeting Distraction",
     "Fleeting Flight",
     "Frenzied Goblin",
+    "Frost Breath",
     "Fumigate",
     "Gatekeeper of Malakir",
     "Gateway Sneak",
+    "Genesis Wave",
     "Ghalta, Primal Hunger",
     "Ghitu Lavarunner",
     "Giada, Font of Hope",
@@ -179,6 +191,7 @@
     "Gleaming Barrier",
     "Gnarlback Rhino",
     "Gnarlid Colony",
+    "Goblin Bushwhacker",
     "Goblin Firebomb",
     "Goblin Negotiation",
     "Goblin Oriflamme",
@@ -189,6 +202,7 @@
     "Grappling Kraken",
     "Grow from the Ashes",
     "Guarded Heir",
+    "Gutless Plunderer",
     "Guttersnipe",
     "Halana and Alena, Partners",
     "Harmless Offering",
@@ -225,6 +239,7 @@
     "Kaito, Cunning Infiltrator",
     "Kalastria Highborn",
     "Kargan Dragonrider",
+    "Kellan, Planar Trailblazer",
     "Kindled Fury",
     "Kiora, the Rising Tide",
     "Kitesail Corsair",
@@ -233,10 +248,13 @@
     "Krenko, Mob Boss",
     "Lathliss, Dragon Queen",
     "Lathril, Blade of the Elves",
+    "Lava Spike",
     "Leonin Vanguard",
     "Lightning Bolt",
+    "Lightshell Duo",
     "Linden, the Steadfast Queen",
     "Llanowar Elves",
+    "Loot, Exuberant Explorer",
     "Luminous Rebuke",
     "Lunar Insight",
     "Lyra Dawnbringer",
@@ -246,6 +264,7 @@
     "Make Your Move",
     "Make a Stand",
     "Marauding Blight-Priest",
+    "Mardu Hordechief",
     "Massacre Wurm",
     "Mentor of the Meek",
     "Micromancer",
@@ -261,6 +280,7 @@
     "Moment of Triumph",
     "Mortify",
     "Muldrotha, the Gravetide",
+    "Murder",
     "Myojin of Night's Reach",
     "Mystic Archaeologist",
     "Mystical Teachings",
@@ -300,6 +320,7 @@
     "Ravenous Giant",
     "Reassembling Skeleton",
     "Reclamation Sage",
+    "Redcap Gutter-Dweller",
     "Refute",
     "Regal Caracal",
     "Release the Dogs",
@@ -313,31 +334,37 @@
     "Ruby, Daring Tracker",
     "Run Away Together",
     "Rune-Scarred Demon",
+    "Rune-Sealed Wall",
     "Sanguine Indulgence",
     "Sanguine Syphoner",
     "Savage Ventmaw",
     "Scavenging Ooze",
     "Scorching Dragonfire",
     "Scrawling Crawler",
+    "Searing Spear",
     "Searslicer Goblin",
     "Seismic Rupture",
     "Seize the Spoils",
     "Self-Reflection",
     "Shipwreck Dowser",
     "Shivan Dragon",
+    "Shock",
     "Skeleton Archer",
     "Skyknight Squire",
     "Skyship Buccaneer",
     "Snakeskin Veil",
     "Solemn Simulacrum",
+    "Soul Warden",
     "Soul-Guide Lantern",
     "Soul-Shackled Zombie",
     "Soulstone Sanctuary",
     "Sower of Chaos",
     "Spectral Sailor",
     "Sphinx of Forgotten Lore",
+    "Spinner of Souls",
     "Spitfire Lagac",
     "Springbloom Druid",
+    "Squad Rallier",
     "Stab",
     "Stasis Snare",
     "Steel Hellkite",
@@ -351,6 +378,7 @@
     "Surrak, the Hunt Caller",
     "Suspicious Shambler",
     "Swiftfoot Boots",
+    "Swords to Plowshares",
     "Tatyova, Benthic Druid",
     "Taurean Mauler",
     "Tempest Djinn",
@@ -361,14 +389,17 @@
     "Three Tree Mascot",
     "Thrill of Possibility",
     "Tinybones, Bauble Burglar",
+    "Titanic Growth",
     "Tolarian Terror",
     "Towering Thunderfist",
     "Tragic Banshee",
+    "Tragic Slip",
     "Treetop Snarespinner",
     "Tribute to Hunger",
     "Trygon Predator",
     "Twinblade Blessing",
     "Twinblade Paladin",
+    "Uncharted Voyage",
     "Undying Malice",
     "Unflinching Courage",
     "Unsummon",
@@ -379,14 +410,19 @@
     "Vampire Soulcaller",
     "Vampire Spawn",
     "Vampiric Rites",
+    "Vanguard Seraph",
     "Vengeful Bloodwitch",
     "Venom Connoisseur",
     "Viashino Pyromancer",
     "Vile Entomber",
+    "Vivien Reid",
     "Volley Veteran",
     "Voracious Greatshark",
+    "Wary Thespian",
+    "Werebear",
     "Wildheart Invoker",
     "Wildwood Scourge",
+    "Wingmate Roc",
     "Witness Protection",
     "Youthful Valkyrie",
     "Zombify",
@@ -505,15 +541,8 @@
       ]
     },
     {
-      "name": "Cephalid Inkmage",
-      "unsupported": [
-        "api:Surveil"
-      ]
-    },
-    {
       "name": "Chandra, Flameshaper",
       "unsupported": [
-        "api:Dig",
         "api:ChooseCard"
       ]
     },
@@ -531,12 +560,6 @@
       ]
     },
     {
-      "name": "Consuming Aberration",
-      "unsupported": [
-        "api:DigUntil"
-      ]
-    },
-    {
       "name": "Crystal Barricade",
       "unsupported": [
         "replacement_effect"
@@ -551,9 +574,7 @@
     {
       "name": "Curator of Destinies",
       "unsupported": [
-        "replacement_effect",
-        "api:PeekAndReveal",
-        "api:TwoPiles"
+        "replacement_effect"
       ]
     },
     {
@@ -618,13 +639,6 @@
       ]
     },
     {
-      "name": "Etali, Primal Storm",
-      "unsupported": [
-        "api:Dig",
-        "api:Play"
-      ]
-    },
-    {
       "name": "Faebloom Trick",
       "unsupported": [
         "api:ImmediateTrigger"
@@ -635,6 +649,12 @@
       "unsupported": [
         "api:Charm",
         "api:PutCounterAll"
+      ]
+    },
+    {
+      "name": "Fireball",
+      "unsupported": [
+        "static:RaiseCost"
       ]
     },
     {
@@ -675,15 +695,15 @@
       ]
     },
     {
-      "name": "Gruul Guildgate",
+      "name": "Grim Affliction",
       "unsupported": [
-        "replacement_effect"
+        "api:Proliferate"
       ]
     },
     {
-      "name": "Gutless Plunderer",
+      "name": "Gruul Guildgate",
       "unsupported": [
-        "api:Dig"
+        "replacement_effect"
       ]
     },
     {
@@ -711,12 +731,6 @@
       ]
     },
     {
-      "name": "Kellan, Planar Trailblazer",
-      "unsupported": [
-        "api:Dig"
-      ]
-    },
-    {
       "name": "Koma, World-Eater",
       "unsupported": [
         "replacement_effect"
@@ -736,22 +750,10 @@
       ]
     },
     {
-      "name": "Lightshell Duo",
-      "unsupported": [
-        "api:Surveil"
-      ]
-    },
-    {
       "name": "Liliana, Dreadhorde General",
       "unsupported": [
         "api:ChooseCard",
         "api:SacrificeAll"
-      ]
-    },
-    {
-      "name": "Loot, Exuberant Explorer",
-      "unsupported": [
-        "api:Dig"
       ]
     },
     {
@@ -823,12 +825,6 @@
       ]
     },
     {
-      "name": "Redcap Gutter-Dweller",
-      "unsupported": [
-        "api:Dig"
-      ]
-    },
-    {
       "name": "Rugged Highlands",
       "unsupported": [
         "replacement_effect"
@@ -886,12 +882,6 @@
       ]
     },
     {
-      "name": "Spinner of Souls",
-      "unsupported": [
-        "api:DigUntil"
-      ]
-    },
-    {
       "name": "Starlight Snare",
       "unsupported": [
         "replacement_effect"
@@ -900,7 +890,6 @@
     {
       "name": "Strongbox Raider",
       "unsupported": [
-        "api:Dig",
         "api:ChooseCard"
       ]
     },
@@ -1002,27 +991,9 @@
       ]
     },
     {
-      "name": "Uncharted Voyage",
-      "unsupported": [
-        "api:Surveil"
-      ]
-    },
-    {
       "name": "Valorous Stance",
       "unsupported": [
         "api:Charm"
-      ]
-    },
-    {
-      "name": "Vanguard Seraph",
-      "unsupported": [
-        "api:Surveil"
-      ]
-    },
-    {
-      "name": "Vivien Reid",
-      "unsupported": [
-        "api:Dig"
       ]
     },
     {
@@ -1035,12 +1006,6 @@
       "name": "Wardens of the Cycle",
       "unsupported": [
         "api:Charm"
-      ]
-    },
-    {
-      "name": "Wary Thespian",
-      "unsupported": [
-        "api:Surveil"
       ]
     },
     {
@@ -1091,12 +1056,6 @@
       ]
     },
     {
-      "name": "Genesis Wave",
-      "unsupported": [
-        "api:Dig"
-      ]
-    },
-    {
       "name": "Giant Cindermaw",
       "unsupported": [
         "static:CantGainLife"
@@ -1123,22 +1082,10 @@
       ]
     },
     {
-      "name": "Rune-Sealed Wall",
-      "unsupported": [
-        "api:Surveil"
-      ]
-    },
-    {
       "name": "Sphinx of the Final Word",
       "unsupported": [
         "replacement_effect",
         "replacement_effect"
-      ]
-    },
-    {
-      "name": "Squad Rallier",
-      "unsupported": [
-        "api:Dig"
       ]
     },
     {
@@ -1172,14 +1119,6 @@
       15
     ],
     [
-      "api:Dig",
-      10
-    ],
-    [
-      "api:Surveil",
-      6
-    ],
-    [
       "api:DelayedTrigger",
       4
     ],
@@ -1205,10 +1144,6 @@
     ],
     [
       "api:Attach",
-      2
-    ],
-    [
-      "api:DigUntil",
       2
     ],
     [
@@ -1241,6 +1176,18 @@
     ],
     [
       "api:ChangeTargets",
+      1
+    ],
+    [
+      "keyword:Affinity:Cat",
+      1
+    ],
+    [
+      "keyword:Crew:3",
+      1
+    ],
+    [
+      "api:LosesGame",
       1
     ]
   ]

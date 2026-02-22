@@ -195,7 +195,7 @@ Currently in the ability engine: 17 handlers. You'll add Dig, DigUntil, Surveil,
 
 ### Phase 7: Integration Testing + Coverage Verification
 
-- [ ] **Write comprehensive integration tests**
+- [x] **Write comprehensive integration tests**
   - Full game with Dig: cast tutor spell → dig 3, pick creature → hand
   - Surveil on ETB: creature enters → surveil 2 → mill 1, keep 1
   - DigUntil in game: mill until land, put land in hand
@@ -203,7 +203,7 @@ Currently in the ability engine: 17 handlers. You'll add Dig, DigUntil, Surveil,
   - Multiple Dig effects in same game: no interference
   - Verify RL environment works with SELECT_DIG_CARD interaction
 
-- [ ] **Re-run coverage analysis**
+- [x] **Re-run coverage analysis**
   - Run coverage tool to verify 18+ cards newly supported
   - Update `python/data/foundations_coverage.json`
   - Document results in commit message

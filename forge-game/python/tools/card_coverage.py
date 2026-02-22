@@ -25,6 +25,7 @@ SUPPORTED_API_TYPES = {
     "ChangeZone", "ChangeZoneAll", "Fight", "DamageAll",
     "Tap", "Untap", "Cleanup", "Effect",
     "GainControl", "Animate", "CopyPermanent",
+    "Dig", "DigUntil", "Surveil", "Play", "PeekAndReveal", "TwoPiles",
 }
 
 # Supported trigger modes (implemented by W3's TriggerParser)
