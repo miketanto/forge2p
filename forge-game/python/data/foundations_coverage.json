@@ -1,10 +1,10 @@
 {
   "total_cards": 528,
-  "fully_supported": 435,
+  "fully_supported": 419,
   "simple_cards": 25,
-  "supported_cards": 410,
-  "partial_cards": 82,
-  "unsupported_cards": 11,
+  "supported_cards": 394,
+  "partial_cards": 99,
+  "unsupported_cards": 10,
   "simple_card_names": [
     "Aegis Turtle",
     "Bear Cub",
@@ -57,10 +57,8 @@
     "Archway Angel",
     "Armasaur Guide",
     "Ashroot Animist",
-    "Authority of the Consuls",
     "Axgard Cavalry",
     "Ayli, Eternal Pilgrim",
-    "Azorius Guildgate",
     "Bake into a Pie",
     "Ball Lightning",
     "Ballyrush Banneret",
@@ -75,12 +73,9 @@
     "Bite Down",
     "Blanchwood Armor",
     "Blood Artist",
-    "Bloodfell Caves",
     "Bloodthirsty Conqueror",
     "Bloodtithe Collector",
-    "Blossoming Sands",
     "Boltwave",
-    "Boros Guildgate",
     "Brass's Bounty",
     "Brineborn Cutthroat",
     "Broken Wings",
@@ -96,11 +91,13 @@
     "Cat Collector",
     "Cathar Commando",
     "Cemetery Recruitment",
+    "Cephalid Inkmage",
     "Chart a Course",
     "Circuitous Route",
     "Clinquant Skymage",
     "Cloudblazer",
     "Confiscate",
+    "Consuming Aberration",
     "Corsair Captain",
     "Counterspell",
     "Courageous Goblin",
@@ -124,10 +121,7 @@
     "Desecration Demon",
     "Devout Decree",
     "Dictate of Kruphix",
-    "Dimir Guildgate",
-    "Diregraf Ghoul",
     "Disenchant",
-    "Dismal Backwater",
     "Dive Down",
     "Divination",
     "Divine Resilience",
@@ -157,6 +151,7 @@
     "Empyrean Eagle",
     "Enigma Drake",
     "Erudite Wizard",
+    "Etali, Primal Storm",
     "Evolving Wilds",
     "Exclusion Mage",
     "Exemplar of Light",
@@ -187,6 +182,7 @@
     "Fumigate",
     "Gatekeeper of Malakir",
     "Gateway Sneak",
+    "Genesis Wave",
     "Ghalta, Primal Hunger",
     "Ghitu Lavarunner",
     "Giada, Font of Hope",
@@ -201,13 +197,12 @@
     "Goblin Oriflamme",
     "Goblin Smuggler",
     "Goldvein Pick",
-    "Golgari Guildgate",
     "Good-Fortune Unicorn",
     "Gorehorn Raider",
     "Grappling Kraken",
     "Grow from the Ashes",
-    "Gruul Guildgate",
     "Guarded Heir",
+    "Gutless Plunderer",
     "Guttersnipe",
     "Halana and Alena, Partners",
     "Harmless Offering",
@@ -237,15 +232,14 @@
     "Inspiring Paladin",
     "Into the Roil",
     "Involuntary Employment",
-    "Izzet Guildgate",
     "Jazal Goldmane",
     "Joraga Invocation",
     "Joust Through",
     "Juggernaut",
-    "Jungle Hollow",
     "Kaito, Cunning Infiltrator",
     "Kalastria Highborn",
     "Kargan Dragonrider",
+    "Kellan, Planar Trailblazer",
     "Kindled Fury",
     "Kiora, the Rising Tide",
     "Kitesail Corsair",
@@ -257,8 +251,10 @@
     "Lava Spike",
     "Leonin Vanguard",
     "Lightning Bolt",
+    "Lightshell Duo",
     "Linden, the Steadfast Queen",
     "Llanowar Elves",
+    "Loot, Exuberant Explorer",
     "Luminous Rebuke",
     "Lunar Insight",
     "Lyra Dawnbringer",
@@ -299,7 +295,6 @@
     "Omniscience",
     "Opt",
     "Ordeal of Nylea",
-    "Orzhov Guildgate",
     "Overrun",
     "Ovika, Enigma Goliath",
     "Pacifism",
@@ -318,7 +313,6 @@
     "Quick Study",
     "Quick-Draw Katana",
     "Raise the Past",
-    "Rakdos Guildgate",
     "Ramos, Dragon Engine",
     "Rampaging Baloths",
     "Rapacious Dragon",
@@ -326,6 +320,7 @@
     "Ravenous Giant",
     "Reassembling Skeleton",
     "Reclamation Sage",
+    "Redcap Gutter-Dweller",
     "Refute",
     "Regal Caracal",
     "Release the Dogs",
@@ -337,26 +332,23 @@
     "River's Rebuke",
     "Rogue's Passage",
     "Ruby, Daring Tracker",
-    "Rugged Highlands",
     "Run Away Together",
     "Rune-Scarred Demon",
+    "Rune-Sealed Wall",
     "Sanguine Indulgence",
     "Sanguine Syphoner",
     "Savage Ventmaw",
     "Scavenging Ooze",
     "Scorching Dragonfire",
-    "Scoured Barrens",
     "Scrawling Crawler",
     "Searing Spear",
     "Searslicer Goblin",
     "Seismic Rupture",
     "Seize the Spoils",
-    "Selesnya Guildgate",
     "Self-Reflection",
     "Shipwreck Dowser",
     "Shivan Dragon",
     "Shock",
-    "Simic Guildgate",
     "Skeleton Archer",
     "Skyknight Squire",
     "Skyship Buccaneer",
@@ -369,8 +361,10 @@
     "Sower of Chaos",
     "Spectral Sailor",
     "Sphinx of Forgotten Lore",
+    "Spinner of Souls",
     "Spitfire Lagac",
     "Springbloom Druid",
+    "Squad Rallier",
     "Stab",
     "Stasis Snare",
     "Steel Hellkite",
@@ -384,24 +378,12 @@
     "Surrak, the Hunt Caller",
     "Suspicious Shambler",
     "Swiftfoot Boots",
-    "Swiftwater Cliffs",
     "Swords to Plowshares",
     "Tatyova, Benthic Druid",
     "Taurean Mauler",
     "Tempest Djinn",
-    "Temple of Abandon",
-    "Temple of Deceit",
-    "Temple of Enlightenment",
-    "Temple of Epiphany",
-    "Temple of Malady",
-    "Temple of Malice",
-    "Temple of Mystery",
-    "Temple of Plenty",
-    "Temple of Silence",
-    "Temple of Triumph",
     "Terror of Mount Velus",
     "Think Twice",
-    "Thornwood Falls",
     "Thoughtseize",
     "Thrashing Brontodon",
     "Three Tree Mascot",
@@ -412,12 +394,12 @@
     "Towering Thunderfist",
     "Tragic Banshee",
     "Tragic Slip",
-    "Tranquil Cove",
     "Treetop Snarespinner",
     "Tribute to Hunger",
     "Trygon Predator",
     "Twinblade Blessing",
     "Twinblade Paladin",
+    "Uncharted Voyage",
     "Undying Malice",
     "Unflinching Courage",
     "Unsummon",
@@ -428,16 +410,18 @@
     "Vampire Soulcaller",
     "Vampire Spawn",
     "Vampiric Rites",
+    "Vanguard Seraph",
     "Vengeful Bloodwitch",
     "Venom Connoisseur",
     "Viashino Pyromancer",
     "Vile Entomber",
+    "Vivien Reid",
     "Volley Veteran",
     "Voracious Greatshark",
+    "Wary Thespian",
     "Werebear",
     "Wildheart Invoker",
     "Wildwood Scourge",
-    "Wind-Scarred Crag",
     "Wingmate Roc",
     "Witness Protection",
     "Youthful Valkyrie",
@@ -460,6 +444,7 @@
     {
       "name": "Angel of Vitality",
       "unsupported": [
+        "replacement_effect",
         "api:ReplaceEffect"
       ]
     },
@@ -483,6 +468,18 @@
       ]
     },
     {
+      "name": "Authority of the Consuls",
+      "unsupported": [
+        "replacement_effect"
+      ]
+    },
+    {
+      "name": "Azorius Guildgate",
+      "unsupported": [
+        "replacement_effect"
+      ]
+    },
+    {
       "name": "Banner of Kinship",
       "unsupported": [
         "replacement_effect",
@@ -502,6 +499,18 @@
       ]
     },
     {
+      "name": "Bloodfell Caves",
+      "unsupported": [
+        "replacement_effect"
+      ]
+    },
+    {
+      "name": "Blossoming Sands",
+      "unsupported": [
+        "replacement_effect"
+      ]
+    },
+    {
       "name": "Bolt Bend",
       "unsupported": [
         "api:ChangeTargets"
@@ -511,6 +520,12 @@
       "name": "Boros Charm",
       "unsupported": [
         "api:Charm"
+      ]
+    },
+    {
+      "name": "Boros Guildgate",
+      "unsupported": [
+        "replacement_effect"
       ]
     },
     {
@@ -526,15 +541,8 @@
       ]
     },
     {
-      "name": "Cephalid Inkmage",
-      "unsupported": [
-        "api:Surveil"
-      ]
-    },
-    {
       "name": "Chandra, Flameshaper",
       "unsupported": [
-        "api:Dig",
         "api:ChooseCard"
       ]
     },
@@ -552,12 +560,6 @@
       ]
     },
     {
-      "name": "Consuming Aberration",
-      "unsupported": [
-        "api:DigUntil"
-      ]
-    },
-    {
       "name": "Crystal Barricade",
       "unsupported": [
         "replacement_effect"
@@ -572,9 +574,7 @@
     {
       "name": "Curator of Destinies",
       "unsupported": [
-        "replacement_effect",
-        "api:PeekAndReveal",
-        "api:TwoPiles"
+        "replacement_effect"
       ]
     },
     {
@@ -603,6 +603,24 @@
       ]
     },
     {
+      "name": "Dimir Guildgate",
+      "unsupported": [
+        "replacement_effect"
+      ]
+    },
+    {
+      "name": "Diregraf Ghoul",
+      "unsupported": [
+        "replacement_effect"
+      ]
+    },
+    {
+      "name": "Dismal Backwater",
+      "unsupported": [
+        "replacement_effect"
+      ]
+    },
+    {
       "name": "Drakuseth, Maw of Flames",
       "unsupported": [
         "api:DamageResolve"
@@ -618,13 +636,6 @@
       "name": "Eaten Alive",
       "unsupported": [
         "keyword:AlternateAdditionalCost:Sac<1/Creature>:3 B"
-      ]
-    },
-    {
-      "name": "Etali, Primal Storm",
-      "unsupported": [
-        "api:Dig",
-        "api:Play"
       ]
     },
     {
@@ -678,9 +689,9 @@
       ]
     },
     {
-      "name": "Gratuitous Violence",
+      "name": "Golgari Guildgate",
       "unsupported": [
-        "api:ReplaceEffect"
+        "replacement_effect"
       ]
     },
     {
@@ -690,9 +701,9 @@
       ]
     },
     {
-      "name": "Gutless Plunderer",
+      "name": "Gruul Guildgate",
       "unsupported": [
-        "api:Dig"
+        "replacement_effect"
       ]
     },
     {
@@ -708,9 +719,15 @@
       ]
     },
     {
-      "name": "Kellan, Planar Trailblazer",
+      "name": "Izzet Guildgate",
       "unsupported": [
-        "api:Dig"
+        "replacement_effect"
+      ]
+    },
+    {
+      "name": "Jungle Hollow",
+      "unsupported": [
+        "replacement_effect"
       ]
     },
     {
@@ -733,12 +750,6 @@
       ]
     },
     {
-      "name": "Lightshell Duo",
-      "unsupported": [
-        "api:Surveil"
-      ]
-    },
-    {
       "name": "Liliana, Dreadhorde General",
       "unsupported": [
         "api:ChooseCard",
@@ -746,14 +757,9 @@
       ]
     },
     {
-      "name": "Loot, Exuberant Explorer",
-      "unsupported": [
-        "api:Dig"
-      ]
-    },
-    {
       "name": "Maze's End",
       "unsupported": [
+        "replacement_effect",
         "api:WinsGame"
       ]
     },
@@ -773,6 +779,12 @@
       "name": "Nine-Lives Familiar",
       "unsupported": [
         "api:DelayedTrigger"
+      ]
+    },
+    {
+      "name": "Orzhov Guildgate",
+      "unsupported": [
+        "replacement_effect"
       ]
     },
     {
@@ -807,9 +819,21 @@
       ]
     },
     {
-      "name": "Redcap Gutter-Dweller",
+      "name": "Rakdos Guildgate",
       "unsupported": [
-        "api:Dig"
+        "replacement_effect"
+      ]
+    },
+    {
+      "name": "Rugged Highlands",
+      "unsupported": [
+        "replacement_effect"
+      ]
+    },
+    {
+      "name": "Scoured Barrens",
+      "unsupported": [
+        "replacement_effect"
       ]
     },
     {
@@ -822,6 +846,18 @@
       "name": "Seeker's Folly",
       "unsupported": [
         "api:Charm"
+      ]
+    },
+    {
+      "name": "Selesnya Guildgate",
+      "unsupported": [
+        "replacement_effect"
+      ]
+    },
+    {
+      "name": "Simic Guildgate",
+      "unsupported": [
+        "replacement_effect"
       ]
     },
     {
@@ -846,12 +882,6 @@
       ]
     },
     {
-      "name": "Spinner of Souls",
-      "unsupported": [
-        "api:DigUntil"
-      ]
-    },
-    {
       "name": "Starlight Snare",
       "unsupported": [
         "replacement_effect"
@@ -860,8 +890,13 @@
     {
       "name": "Strongbox Raider",
       "unsupported": [
-        "api:Dig",
         "api:ChooseCard"
+      ]
+    },
+    {
+      "name": "Swiftwater Cliffs",
+      "unsupported": [
+        "replacement_effect"
       ]
     },
     {
@@ -871,45 +906,94 @@
       ]
     },
     {
+      "name": "Temple of Abandon",
+      "unsupported": [
+        "replacement_effect"
+      ]
+    },
+    {
+      "name": "Temple of Deceit",
+      "unsupported": [
+        "replacement_effect"
+      ]
+    },
+    {
+      "name": "Temple of Enlightenment",
+      "unsupported": [
+        "replacement_effect"
+      ]
+    },
+    {
+      "name": "Temple of Epiphany",
+      "unsupported": [
+        "replacement_effect"
+      ]
+    },
+    {
+      "name": "Temple of Malady",
+      "unsupported": [
+        "replacement_effect"
+      ]
+    },
+    {
+      "name": "Temple of Malice",
+      "unsupported": [
+        "replacement_effect"
+      ]
+    },
+    {
+      "name": "Temple of Mystery",
+      "unsupported": [
+        "replacement_effect"
+      ]
+    },
+    {
+      "name": "Temple of Plenty",
+      "unsupported": [
+        "replacement_effect"
+      ]
+    },
+    {
+      "name": "Temple of Silence",
+      "unsupported": [
+        "replacement_effect"
+      ]
+    },
+    {
+      "name": "Temple of Triumph",
+      "unsupported": [
+        "replacement_effect"
+      ]
+    },
+    {
+      "name": "Thornwood Falls",
+      "unsupported": [
+        "replacement_effect"
+      ]
+    },
+    {
       "name": "Thousand-Year Storm",
       "unsupported": [
         "api:CopySpellAbility"
       ]
     },
     {
-      "name": "Twinflame Tyrant",
+      "name": "Tranquil Cove",
       "unsupported": [
-        "api:ReplaceEffect"
+        "replacement_effect"
       ]
     },
     {
       "name": "Uncharted Haven",
       "unsupported": [
+        "replacement_effect",
         "api:ChooseColor"
-      ]
-    },
-    {
-      "name": "Uncharted Voyage",
-      "unsupported": [
-        "api:Surveil"
       ]
     },
     {
       "name": "Valorous Stance",
       "unsupported": [
         "api:Charm"
-      ]
-    },
-    {
-      "name": "Vanguard Seraph",
-      "unsupported": [
-        "api:Surveil"
-      ]
-    },
-    {
-      "name": "Vivien Reid",
-      "unsupported": [
-        "api:Dig"
       ]
     },
     {
@@ -925,12 +1009,6 @@
       ]
     },
     {
-      "name": "Wary Thespian",
-      "unsupported": [
-        "api:Surveil"
-      ]
-    },
-    {
       "name": "Wildborn Preserver",
       "unsupported": [
         "api:ImmediateTrigger"
@@ -938,6 +1016,12 @@
     },
     {
       "name": "Wilt-Leaf Liege",
+      "unsupported": [
+        "replacement_effect"
+      ]
+    },
+    {
+      "name": "Wind-Scarred Crag",
       "unsupported": [
         "replacement_effect"
       ]
@@ -972,15 +1056,16 @@
       ]
     },
     {
-      "name": "Genesis Wave",
-      "unsupported": [
-        "api:Dig"
-      ]
-    },
-    {
       "name": "Giant Cindermaw",
       "unsupported": [
         "static:CantGainLife"
+      ]
+    },
+    {
+      "name": "Gratuitous Violence",
+      "unsupported": [
+        "replacement_effect",
+        "api:ReplaceEffect"
       ]
     },
     {
@@ -997,22 +1082,10 @@
       ]
     },
     {
-      "name": "Rune-Sealed Wall",
-      "unsupported": [
-        "api:Surveil"
-      ]
-    },
-    {
       "name": "Sphinx of the Final Word",
       "unsupported": [
         "replacement_effect",
         "replacement_effect"
-      ]
-    },
-    {
-      "name": "Squad Rallier",
-      "unsupported": [
-        "api:Dig"
       ]
     },
     {
@@ -1027,24 +1100,23 @@
       "unsupported": [
         "api:EndTurn"
       ]
+    },
+    {
+      "name": "Twinflame Tyrant",
+      "unsupported": [
+        "replacement_effect",
+        "api:ReplaceEffect"
+      ]
     }
   ],
   "most_common_unsupported": [
     [
       "replacement_effect",
-      16
+      53
     ],
     [
       "api:Charm",
       15
-    ],
-    [
-      "api:Dig",
-      10
-    ],
-    [
-      "api:Surveil",
-      6
     ],
     [
       "api:DelayedTrigger",
@@ -1072,10 +1144,6 @@
     ],
     [
       "api:Attach",
-      2
-    ],
-    [
-      "api:DigUntil",
       2
     ],
     [
@@ -1108,6 +1176,18 @@
     ],
     [
       "api:ChangeTargets",
+      1
+    ],
+    [
+      "keyword:Affinity:Cat",
+      1
+    ],
+    [
+      "keyword:Crew:3",
+      1
+    ],
+    [
+      "api:LosesGame",
       1
     ]
   ]

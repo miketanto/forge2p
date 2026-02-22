@@ -64,3 +64,15 @@ class ApiType(Enum):
     # Conditional / branching
     Branch = "Branch"
     GenericChoice = "GenericChoice"
+
+    # Library search
+    Dig = "Dig"
+    DigUntil = "DigUntil"
+    Surveil = "Surveil"
+
+    # Play from non-hand zone
+    Play = "Play"
+
+    # Peek and reveal
+    PeekAndReveal = "PeekAndReveal"
+    TwoPiles = "TwoPiles"

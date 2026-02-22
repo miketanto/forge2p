@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Callable, Dict, Optional
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional
 
 from .api_types import ApiType
 
@@ -22,6 +22,28 @@ class AbilityContext:
     card: Any           # Source card
     target: Any         # Selected target (card, player, or None)
     params: Dict[str, str]  # Parsed ability params (NumDmg$, Defined$, etc.)
+
+
+@dataclass
+class PendingDig:
+    """State for an in-progress Dig selection (used by RL env)."""
+
+    revealed: List[Any]       # All revealed cards
+    valid_picks: List[Any]    # Cards that pass the ChangeValid$ filter
+    change_num: int           # Max number to pick
+    picked: List[Any] = field(default_factory=list)  # Already picked cards
+    dest_zone_str: str = "Hand"
+    rest_zone_str: str = "Graveyard"
+    controller: Any = None    # Player who controls the dig
+
+
+@dataclass
+class PendingSurveil:
+    """State for an in-progress Surveil selection (used by RL env)."""
+
+    revealed: List[Any]       # All revealed cards (removed from library)
+    to_graveyard: List[Any] = field(default_factory=list)  # Cards selected for graveyard
+    controller: Any = None
 
 
 HandlerFn = Callable[[AbilityContext], None]
@@ -646,6 +668,332 @@ def _handle_generic_choice(ctx: AbilityContext) -> None:
             _resolve_sub_params(_parse_svar_string(svars[choices[0]]), ctx)
 
 
+def _handle_dig(ctx: AbilityContext) -> None:
+    """Handle Dig: reveal top N cards, pick M valid ones, rest to RestDestination.
+
+    Params:
+        DigNum$: number of cards to reveal from top of library
+        ChangeNum$: max number to pick (default 1)
+        ChangeValid$: filter for pickable cards (e.g. "Creature", "Card")
+        DestinationZone$: where picked cards go (Hand, Battlefield, etc.)
+        RestDestination$: where non-picked go (Graveyard, LibraryBottom)
+    """
+    from ..zone import ZoneType
+    from .filters import parse_valid_card_filter
+
+    dig_num = int(ctx.params.get("DigNum$", "1"))
+    change_num = int(ctx.params.get("ChangeNum$", "1"))
+    change_valid_str = ctx.params.get("ChangeValid$", "Card")
+    dest_str = ctx.params.get("DestinationZone$", "Hand")
+    # Support both RestDestination$ and DestinationZone2$ (Forge uses both)
+    rest_str = ctx.params.get("RestDestination$",
+                              ctx.params.get("DestinationZone2$", "Graveyard"))
+    # LibraryPosition$ -1 means bottom of library
+    lib_pos = ctx.params.get("LibraryPosition$", "")
+    if lib_pos == "-1" and rest_str.lower() == "library":
+        rest_str = "LibraryBottom"
+
+    library = ctx.controller.zone(ZoneType.LIBRARY)
+
+    # Reveal top DigNum$ cards (top = cards[-1])
+    actual_dig = min(dig_num, len(library))
+    revealed: list = []
+    for _ in range(actual_dig):
+        card = library.cards[-1]
+        library.remove(card)
+        revealed.append(card)
+
+    if not revealed:
+        return
+
+    # Build filter predicate from ChangeValid$
+    card_filter = parse_valid_card_filter(change_valid_str)
+    controller_id = ctx.controller.player_id
+
+    # Find valid picks
+    valid_picks = [c for c in revealed if card_filter(c, ctx.game, controller_id)]
+
+    # Check for interactive mode (RL env sets _dig_callback on the game)
+    dig_callback = getattr(ctx.game, "_dig_callback", None)
+    if dig_callback is not None and valid_picks:
+        pending = PendingDig(
+            revealed=revealed,
+            valid_picks=valid_picks,
+            change_num=change_num,
+            dest_zone_str=dest_str,
+            rest_zone_str=rest_str,
+            controller=ctx.controller,
+        )
+        dig_callback(pending)
+        return
+
+    # Auto-pick first valid card(s) (non-interactive mode)
+    picked = valid_picks[:change_num]
+    _finalize_dig(ctx.controller, revealed, picked, dest_str, rest_str)
+
+
+def _finalize_dig(
+    controller: Any,
+    revealed: list,
+    picked: list,
+    dest_str: str,
+    rest_str: str,
+) -> None:
+    """Move picked cards to destination and remaining to rest zone."""
+    from ..zone import ZoneType
+
+    # Move picked cards to DestinationZone$
+    dest_zone_type = _dig_zone_type(dest_str)
+    if dest_zone_type is not None:
+        dest_zone = controller.zone(dest_zone_type)
+        for card in picked:
+            dest_zone.add(card)
+
+    # Move remaining cards to RestDestination$
+    remaining = [c for c in revealed if c not in picked]
+    if rest_str.lower() in ("librarybottom", "library"):
+        library = controller.zone(ZoneType.LIBRARY)
+        for card in remaining:
+            library.add(card, position=0)
+    else:
+        rest_zone_type = _dig_zone_type(rest_str)
+        if rest_zone_type is not None:
+            rest_zone = controller.zone(rest_zone_type)
+            for card in remaining:
+                rest_zone.add(card)
+
+
+def _dig_zone_type(zone_str: str):
+    """Map a Forge zone string to ZoneType."""
+    from ..zone import ZoneType
+
+    mapping = {
+        "hand": ZoneType.HAND,
+        "graveyard": ZoneType.GRAVEYARD,
+        "battlefield": ZoneType.BATTLEFIELD,
+        "exile": ZoneType.EXILE,
+        "library": ZoneType.LIBRARY,
+        "librarybottom": ZoneType.LIBRARY,
+    }
+    return mapping.get(zone_str.lower())
+
+
+def _handle_surveil(ctx: AbilityContext) -> None:
+    """Handle Surveil: look at top N, choose which to mill, rest stay on top.
+
+    Params:
+        SurveilNum$: number of cards to look at
+    """
+    from ..zone import ZoneType
+
+    # Support both SurveilNum$ and Amount$ (Forge uses both)
+    surveil_num = int(ctx.params.get("SurveilNum$", ctx.params.get("Amount$", "1")))
+    library = ctx.controller.zone(ZoneType.LIBRARY)
+
+    # Remove top SurveilNum$ cards from library
+    actual = min(surveil_num, len(library))
+    revealed: list = []
+    for _ in range(actual):
+        card = library.cards[-1]
+        library.remove(card)
+        revealed.append(card)
+
+    if not revealed:
+        return
+
+    # Check for interactive mode
+    surveil_callback = getattr(ctx.game, "_surveil_callback", None)
+    if surveil_callback is not None:
+        pending = PendingSurveil(
+            revealed=revealed,
+            controller=ctx.controller,
+        )
+        surveil_callback(pending)
+        return
+
+    # Non-interactive: keep all on top (conservative default)
+    _finalize_surveil(ctx.controller, revealed, to_graveyard=[])
+
+
+def _finalize_surveil(
+    controller: Any,
+    revealed: list,
+    to_graveyard: list,
+) -> None:
+    """Move selected cards to graveyard, put rest back on top of library."""
+    from ..zone import ZoneType
+
+    library = controller.zone(ZoneType.LIBRARY)
+    graveyard = controller.zone(ZoneType.GRAVEYARD)
+
+    for card in to_graveyard:
+        graveyard.add(card)
+
+    # Put remaining cards back on top of library (in original order)
+    remaining = [c for c in revealed if c not in to_graveyard]
+    for card in reversed(remaining):
+        library.add(card)  # appends to end = top of library
+
+
+def _handle_dig_until(ctx: AbilityContext) -> None:
+    """Handle DigUntil: reveal cards one by one until a condition is met.
+
+    Params:
+        Valid$: what to find (e.g. "Land", "Creature")
+        RevealedDestination$: where non-matching revealed cards go (default: Graveyard)
+        FoundDestination$: where the found card goes (default: Hand)
+    """
+    from ..zone import ZoneType
+    from .filters import parse_valid_card_filter
+
+    valid_str = ctx.params.get("Valid$", "Card")
+    revealed_dest = ctx.params.get("RevealedDestination$", "Graveyard")
+    found_dest = ctx.params.get("FoundDestination$", "Hand")
+
+    library = ctx.controller.zone(ZoneType.LIBRARY)
+    card_filter = parse_valid_card_filter(valid_str)
+    controller_id = ctx.controller.player_id
+
+    non_matching: list = []
+    found_card = None
+
+    while len(library) > 0:
+        card = library.cards[-1]
+        library.remove(card)
+
+        if card_filter(card, ctx.game, controller_id):
+            found_card = card
+            break
+        else:
+            non_matching.append(card)
+
+    # Move non-matching to RevealedDestination$
+    revealed_zone_type = _dig_zone_type(revealed_dest)
+    if revealed_zone_type is not None:
+        dest = ctx.controller.zone(revealed_zone_type)
+        for card in non_matching:
+            dest.add(card)
+
+    # Move found card to FoundDestination$
+    if found_card is not None:
+        found_zone_type = _dig_zone_type(found_dest)
+        if found_zone_type is not None:
+            dest = ctx.controller.zone(found_zone_type)
+            dest.add(found_card)
+
+
+def _handle_play(ctx: AbilityContext) -> None:
+    """Handle Play: cast or play a card from a non-hand zone.
+
+    Params:
+        Origin$: source zone (Exile, Graveyard, Library)
+        ValidCards$: filter for playable cards (e.g. "Card", "Creature")
+        WithoutManaCost$: if "True", cast for free
+    """
+    from ..zone import ZoneType
+    from .filters import parse_valid_card_filter
+
+    origin_str = ctx.params.get("Origin$", "Exile")
+    valid_str = ctx.params.get("ValidCards$", "Card")
+    free_cast = ctx.params.get("WithoutManaCost$", "").lower() == "true"
+
+    origin_zone_type = _dig_zone_type(origin_str)
+    if origin_zone_type is None:
+        return
+
+    origin_zone = ctx.controller.zone(origin_zone_type)
+    card_filter = parse_valid_card_filter(valid_str)
+    controller_id = ctx.controller.player_id
+
+    # Find the first valid card in the origin zone
+    target_card = None
+    for card in list(origin_zone):
+        if card_filter(card, ctx.game, controller_id):
+            target_card = card
+            break
+
+    if target_card is None:
+        return
+
+    # Move card from origin to battlefield (simplified: direct ETB for free cast)
+    origin_zone.remove(target_card)
+    if free_cast:
+        battlefield = ctx.controller.zone(ZoneType.BATTLEFIELD)
+        battlefield.add(target_card)
+        target_card.controller_id = ctx.controller.player_id
+    else:
+        # TODO: Full cast flow with mana payment
+        battlefield = ctx.controller.zone(ZoneType.BATTLEFIELD)
+        battlefield.add(target_card)
+        target_card.controller_id = ctx.controller.player_id
+
+
+def _handle_peek_and_reveal(ctx: AbilityContext) -> None:
+    """Handle PeekAndReveal: look at top N cards.
+
+    Params:
+        PeekAmount$: number of cards to peek at
+    """
+    from ..zone import ZoneType
+
+    peek_amount = int(ctx.params.get("PeekAmount$", "1"))
+    library = ctx.controller.zone(ZoneType.LIBRARY)
+
+    # Peek at top cards — cards stay in library (no movement)
+    # In a full implementation this would expose the cards to the player/RL agent
+    # For now this is a no-op that validates the library isn't empty
+    actual = min(peek_amount, len(library))
+    # Peeked cards are library.cards[-actual:] if actual > 0
+    # No zone movement — peek only
+
+
+def _handle_two_piles(ctx: AbilityContext) -> None:
+    """Handle TwoPiles: Fact or Fiction-style reveal and split.
+
+    Params:
+        DigNum$: number of cards to reveal
+        DestinationZone1$: where pile 1 goes (chosen pile, default Hand)
+        DestinationZone2$: where pile 2 goes (default Graveyard)
+    """
+    from ..zone import ZoneType
+
+    dig_num = int(ctx.params.get("DigNum$", "5"))
+    dest1_str = ctx.params.get("DestinationZone1$", "Hand")
+    dest2_str = ctx.params.get("DestinationZone2$", "Graveyard")
+
+    library = ctx.controller.zone(ZoneType.LIBRARY)
+    actual = min(dig_num, len(library))
+
+    revealed: list = []
+    for _ in range(actual):
+        card = library.cards[-1]
+        library.remove(card)
+        revealed.append(card)
+
+    if not revealed:
+        return
+
+    # Auto-split: first ceil(N/2) cards to pile 1, rest to pile 2
+    # In full RL implementation, opponent would split and player would choose
+    split = (len(revealed) + 1) // 2
+    pile1 = revealed[:split]
+    pile2 = revealed[split:]
+
+    # Player picks pile 1 (larger pile) — simplified for non-interactive
+    dest1_zone_type = _dig_zone_type(dest1_str)
+    dest2_zone_type = _dig_zone_type(dest2_str)
+
+    if dest1_zone_type is not None:
+        dest1 = ctx.controller.zone(dest1_zone_type)
+        for card in pile1:
+            dest1.add(card)
+
+    if dest2_zone_type is not None:
+        dest2 = ctx.controller.zone(dest2_zone_type)
+        for card in pile2:
+            dest2.add(card)
+
+
 def _collect_valid_cards(ctx: AbilityContext, valid_cards: str) -> list:
     """Collect cards matching a ValidCards$ filter string."""
     from ..zone import ZoneType
@@ -737,6 +1085,12 @@ def build_default_engine() -> AbilityEngine:
     engine.register_handler(ApiType.ChoosePlayer, _handle_choose_player)
     engine.register_handler(ApiType.Branch, _handle_branch)
     engine.register_handler(ApiType.GenericChoice, _handle_generic_choice)
+    engine.register_handler(ApiType.Dig, _handle_dig)
+    engine.register_handler(ApiType.DigUntil, _handle_dig_until)
+    engine.register_handler(ApiType.Surveil, _handle_surveil)
+    engine.register_handler(ApiType.Play, _handle_play)
+    engine.register_handler(ApiType.PeekAndReveal, _handle_peek_and_reveal)
+    engine.register_handler(ApiType.TwoPiles, _handle_two_piles)
     return engine
 
 

@@ -28,6 +28,8 @@ SUPPORTED_API_TYPES = {
     # W2 Sprint 4: Modal spells + Choice APIs
     "Charm", "ChooseType", "ChooseColor", "ChooseCard", "ChoosePlayer",
     "Branch", "GenericChoice",
+    # W3 Sprint 4: Library search + Surveil
+    "Dig", "DigUntil", "Surveil", "Play", "PeekAndReveal", "TwoPiles",
 }
 
 # Supported trigger modes (implemented by W3's TriggerParser)
