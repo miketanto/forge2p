@@ -1,58 +1,42 @@
 # Sprint Board
 
-## Current Sprint: Sprint 3 - Card Script Engine (Forge-Compatible)
+## Current Sprint: Sprint 4 - Coverage Gap Closure (COMPLETED)
 
-**Goal:** Build a Forge-compatible card script parser and execution engine so we can directly download and use Forge's 18,000+ `.txt` card scripts. Target: 100+ MTG Foundations cards playable from scripts.
-**Merge Order:** W1 -> W2 -> W3 -> W4 (W1 builds parser that W2/W3 consume; W4 validates everything)
+**Goal:** Close the remaining 123-card coverage gap from Sprint 3 (75.7% → 100%). Implement replacement effects, modal spells, library search, delayed triggers, spell copying, and missing keywords/statics.
+**Merge Order:** W1 -> W2 -> W3 -> W4
+**Starting Tests:** 596
+**Final Tests:** 813
 
 | Worker | Workstream | Branch | Status | Notes |
 |--------|-----------|--------|--------|-------|
-| W1 | Card Script Parser + Card Database | `w1/sprint-3/card-script-parser` | MERGED | Parse Forge `.txt` format, CardScript dataclasses, CardDatabase, SVar resolution |
-| W2 | Ability Engine (SP$/AB$/DB$) | `w2/sprint-3/ability-engine` | MERGED | ApiType enum, 20+ effect handlers (DealDamage, Pump, GainLife, etc.), Cost$ parsing |
-| W3 | Trigger + Static + Filter Parsing | `w3/sprint-3/trigger-static-parser` | MERGED | ValidCard$ filters, T: → Trigger, S: → StaticEffect, R: → ReplacementEffect |
-| W4 | Card Library + Integration Testing | `w4/sprint-3/card-library` | MERGED | 504 MTG Foundations scripts, token system, coverage analysis (75.7%), 75 integration tests |
-
-### Architecture
-
-New `card_script/` package under `forge2p/`:
-```
-forge2p/card_script/
-├── __init__.py              # W1
-├── parser.py                # W1: Parse .txt → CardScript objects
-├── card_database.py         # W1: Load cards from folder, lookup by name
-├── api_types.py             # W2: ApiType enum (DealDamage, Pump, etc.)
-├── ability_engine.py        # W2: Execute parsed abilities against game state
-├── filters.py               # W3: ValidCard$/ValidTgts$ filter parsing
-├── trigger_parser.py        # W3: T: lines → Trigger registration
-├── static_parser.py         # W3: S: lines → StaticEffect registration
-├── token_scripts.py         # W4: Token creation from script names
-└── card_library.py          # W4: Library utilities
-```
-
-### Dependencies
-```
-W1 (parser + data structures) ──provides──> ParsedAbility, ParsedTrigger, CardScript
-  ├── W2 (ability engine) uses ParsedAbility to execute effects
-  ├── W3 (trigger/static parser) uses ParsedTrigger/ParsedStatic to register with engine
-  └── W4 (card library) uses CardDatabase to load and validate scripts
-
-W2 and W3 can develop in parallel (different subsystems)
-W4 depends on W1+W2+W3 for full integration (but can download scripts independently)
-
-Merge order: W1 → W2 → W3 → W4
-```
+| W1 | Replacement Effects + Enters-Tapped Lands | `w1/sprint-4/replacement-effects` | MERGED | R: line execution, Event$ Moved/DamageDone, ETB tapped (guildgates, gainlands, temples), zone redirections, conditional replacements (51 new tests) |
+| W2 | Modal Spells (Charm) + Choice APIs | `w2/sprint-4/charm-choice-apis` | MERGED | Charm handler + SELECT_CHARM_MODE RL integration, ChooseType/Color/Card/Player, Branch, GenericChoice (55 new tests) |
+| W3 | Library Search (Dig) + Surveil | `w3/sprint-4/dig-surveil` | MERGED | Dig/DigUntil/Surveil/Play/PeekAndReveal/TwoPiles + SELECT_DIG_CARD RL integration (33 new tests) |
+| W4 | Delayed Triggers + Copy + Misc APIs + Keywords | `w4/sprint-4/delayed-copy-misc` | MERGED | DelayedTrigger, CopySpellAbility, MultiplyCounter, Affinity, Crew, Protection, 15+ new ApiTypes, 100% coverage (78 new tests) |
 
 ### Merge Checklist
-- [x] W1 merged to master (398 tests passing)
-- [x] W2 merged to master (444 tests passing)
-- [x] W3 merged to master (521 tests passing)
-- [x] W4 merged to master (596 tests passing)
+- [x] W1 merged to master (647 tests passing)
+- [x] W2 merged to master (702 tests passing)
+- [x] W3 merged to master (735 tests passing)
+- [x] W4 merged to master (813 tests passing)
 - [x] Integration tests pass across all merged features
-- [x] Coverage report: 383/506 cards supported (75.7%)
+- [x] Final coverage: 528/528 MTG Foundations cards (100%)
 
 ---
 
 ## Completed Sprints
+
+### Sprint 4 — Coverage Gap Closure (COMPLETED)
+
+**Goal:** Close remaining coverage gaps from Sprint 3.
+**Result:** 813/813 tests passing. All 4 workstreams merged successfully. 100% MTG Foundations card coverage achieved (528/528 cards).
+
+| Worker | Workstream | Branch | Status | Notes |
+|--------|-----------|--------|--------|-------|
+| W1 | Replacement Effects + Enters-Tapped Lands | `w1/sprint-4/replacement-effects` | MERGED | R: line parser, ETB tapped lands/creatures, damage doubling, zone redirections (51 new tests) |
+| W2 | Modal Spells (Charm) + Choice APIs | `w2/sprint-4/charm-choice-apis` | MERGED | Charm + 6 Choice APIs, SELECT_CHARM_MODE RL integration (55 new tests) |
+| W3 | Library Search (Dig) + Surveil | `w3/sprint-4/dig-surveil` | MERGED | Dig/DigUntil/Surveil/Play/PeekAndReveal/TwoPiles, SELECT_DIG_CARD RL integration (33 new tests) |
+| W4 | Delayed Triggers + Copy + Misc APIs + Keywords | `w4/sprint-4/delayed-copy-misc` | MERGED | DelayedTrigger, CopySpell, 15+ new ApiTypes, Affinity/Crew/Protection keywords (78 new tests) |
 
 ### Sprint 3 — Card Script Engine (COMPLETED)
 
