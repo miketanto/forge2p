@@ -76,3 +76,31 @@ class ApiType(Enum):
     # Peek and reveal
     PeekAndReveal = "PeekAndReveal"
     TwoPiles = "TwoPiles"
+
+    # Delayed trigger
+    DelayedTrigger = "DelayedTrigger"
+
+    # Immediate trigger (reflexive — fires right away)
+    ImmediateTrigger = "ImmediateTrigger"
+
+    # Spell copying
+    CopySpellAbility = "CopySpellAbility"
+
+    # Counter manipulation (extended)
+    MultiplyCounter = "MultiplyCounter"
+    PutCounterAll = "PutCounterAll"
+
+    # Zone + Combat + Game state
+    SacrificeAll = "SacrificeAll"
+    UntapAll = "UntapAll"
+    Attach = "Attach"
+    AddPhase = "AddPhase"
+
+    # Game-ending + control
+    LosesGame = "LosesGame"
+    WinsGame = "WinsGame"
+    EndTurn = "EndTurn"
+    ChangeTargets = "ChangeTargets"
+    RevealHand = "RevealHand"
+    NameCard = "NameCard"
+    Poison = "Poison"

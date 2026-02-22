@@ -80,6 +80,12 @@ def map_trigger_mode(parsed: ParsedTrigger) -> EventType:
         return EventType.LIFE_LOST
     elif mode == "Phase":
         return EventType.PHASE_CHANGED
+    elif mode == "Untaps":
+        return EventType.PHASE_CHANGED  # untap step fires PHASE_CHANGED
+    elif mode == "Always":
+        return EventType.PHASE_CHANGED  # upkeep/each turn fires PHASE_CHANGED
+    elif mode == "DamageDealtOnce":
+        return EventType.DAMAGE_DEALT
     else:
         # Default fallback
         return EventType.CARD_MOVED

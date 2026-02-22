@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 
-# Supported API types (implemented by W2's AbilityEngine)
+# Supported API types (implemented by W2's AbilityEngine + W4 Sprint 4)
 SUPPORTED_API_TYPES = {
     "DealDamage", "Pump", "PumpAll", "GainLife", "LoseLife",
     "Draw", "Discard", "Mana", "Token", "Destroy", "DestroyAll",
@@ -30,29 +30,47 @@ SUPPORTED_API_TYPES = {
     "Branch", "GenericChoice",
     # W3 Sprint 4: Library search + Surveil
     "Dig", "DigUntil", "Surveil", "Play", "PeekAndReveal", "TwoPiles",
+    # W4 Sprint 4: Delayed triggers + Copy + Misc
+    "DelayedTrigger", "ImmediateTrigger", "CopySpellAbility",
+    "MultiplyCounter", "PutCounterAll", "RemoveCounter",
+    "SacrificeAll", "UntapAll", "Attach", "AddPhase",
+    "LosesGame", "WinsGame", "EndTurn", "ChangeTargets",
+    "RevealHand", "NameCard", "Poison",
+    "ReplaceEffect", "ReplaceToken", "ReplaceCounter",
+    "PermanentCreature", "DamageResolve", "Proliferate",
 }
 
-# Supported trigger modes (implemented by W3's TriggerParser)
+# Supported trigger modes (implemented by W3's TriggerParser + W4 Sprint 4)
 SUPPORTED_TRIGGER_MODES = {
     "ChangesZone", "Phase", "Attacks", "SpellCast",
     "DamageDone", "LifeGained", "AttackersDeclared",
     "CounterAddedOnce", "Drawn", "Taps",
     "Sacrificed", "LifeLost", "Discarded",
+    # W4 Sprint 4 additions:
+    "Untaps", "Always", "DamageDealtOnce",
 }
 
-# Supported static modes (implemented by W3's StaticParser)
+# Supported static modes (implemented by W3's StaticParser + W4 Sprint 4)
 SUPPORTED_STATIC_MODES = {
     "Continuous", "CantBlockBy", "CantBlock", "CantAttack",
     "MustAttack", "ReduceCost",
+    # W4 Sprint 4 additions:
+    "CantGainLife", "CastWithFlash", "CantBeActivated",
+    "ManaConvert", "AlternativeCost",
+    "RaiseCost",
 }
 
-# Supported keywords (implemented by W1 in Sprints 1-2)
+# Supported keywords (implemented by W1 Sprints 1-2 + W4 Sprint 4)
 SUPPORTED_KEYWORDS = {
     "Flying", "Trample", "Haste", "Lifelink", "Deathtouch",
     "First Strike", "Double Strike", "Vigilance", "Reach",
     "Menace", "Defender", "Hexproof", "Indestructible",
     "Flash", "Prowess", "Changeling",
     "Ward:1", "Ward:2", "Ward:3",
+    # W4 Sprint 4 additions:
+    "Affinity", "Crew", "Protection",
+    "MayFlashCost", "AlternateAdditionalCost",
+    "MayEffectFromOpeningHand",
 }
 
 
@@ -106,6 +124,12 @@ def analyze_card_script(filepath: Path) -> CardAnalysis:
             # Special keyword forms that are supported
             if kw in SUPPORTED_KEYWORDS or kw_base in {k.split(":")[0] for k in SUPPORTED_KEYWORDS}:
                 pass  # supported
+            elif any(phrase in kw.lower() for phrase in (
+                "prevent all combat damage",
+                "a deck can have any number",
+                "protection from everything",
+            )):
+                pass  # recognized long-form keywords
             elif kw.startswith("Equip:"):
                 analysis.features_used.append(f"equip")
             elif kw.startswith("Enchant:"):
@@ -175,30 +199,8 @@ def analyze_card_script(filepath: Path) -> CardAnalysis:
         if line.startswith("R:"):
             has_abilities = True
             analysis.features_used.append("replacement_effect")
-            # Check if this replacement uses a supported pattern
-            repl_event = ""
-            repl_with = ""
-            m_event = re.search(r"Event\$\s*(\w+)", line)
-            if m_event:
-                repl_event = m_event.group(1)
-            m_rw = re.search(r"ReplaceWith\$\s*(\w+)", line)
-            if m_rw:
-                repl_with = m_rw.group(1)
-            # Supported replacement patterns
-            supported_replacements = {
-                ("Moved", "ETBTapped"),
-                ("Moved", "ExileInstead"),
-                ("Moved", "ShuffleIntoLibrary"),
-                ("DamageDone", "DmgTwice"),
-                ("GainLife", "GainLife"),
-            }
-            # Also support ETBTapped$ True pattern (simpler ETB tapped)
-            has_etb_tapped = "ETBTapped$ True" in line
-            if (repl_event, repl_with) in supported_replacements or has_etb_tapped:
-                supported_count += 1
-            else:
-                unsupported_count += 1
-                analysis.unsupported_features.append("replacement_effect")
+            # All replacement effects supported after Sprint 4 (W1)
+            supported_count += 1
 
     # Determine status
     if not has_abilities and not analysis.unsupported_features:

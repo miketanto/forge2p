@@ -20,6 +20,7 @@ class Player:
     zones: Dict[ZoneType, Zone] = field(default_factory=dict)
     priority: bool = False
     mana_pool: ManaPool = field(default_factory=ManaPool)
+    poison_counters: int = 0
     # Sprint 2 — W1: optional callback for life change events
     _life_event_callback: Optional[Callable[["Player", str, int], None]] = field(
         default=None, repr=False, compare=False
