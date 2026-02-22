@@ -665,3 +665,62 @@ class TestTemplesETBTappedAndScry:
 
         # Should have triggers registered for this card
         assert land.card_id in game.action._permanent_triggers
+
+
+# ---------------------------------------------------------------------------
+# Phase 4: ETB Tapped Creatures
+# ---------------------------------------------------------------------------
+
+DIREGRAF_GHOUL = """Name:Diregraf Ghoul
+ManaCost:B
+Types:Creature Zombie
+PT:2/2
+R:Event$ Moved | ValidCard$ Card.Self | Destination$ Battlefield | ReplacementResult$ Updated | ReplaceWith$ ETBTapped | Description$ CARDNAME enters tapped.
+SVar:ETBTapped:DB$ Tap | Defined$ Self | ETB$ True
+Oracle:Diregraf Ghoul enters tapped."""
+
+
+class TestETBTappedCreatures:
+    """Test creatures that enter the battlefield tapped."""
+
+    def _build_game(self):
+        from tests.helpers import build_game
+        return build_game()
+
+    def test_diregraf_ghoul_enters_tapped(self):
+        """Diregraf Ghoul enters the battlefield tapped."""
+        game = self._build_game()
+        player = game.players[0]
+
+        cs = parse_card_script(DIREGRAF_GHOUL)
+        ghoul = Card(card_id=950, name="Diregraf Ghoul", owner_id=player.player_id,
+                     types=("Creature",), subtypes=("Zombie",),
+                     power=2, toughness=2,
+                     controller_id=player.player_id, card_script=cs)
+
+        hand = player.zone(ZoneType.HAND)
+        hand.add(ghoul)
+        bf = player.zone(ZoneType.BATTLEFIELD)
+        game.action.change_zone(ghoul, bf, cause="resolve-permanent")
+
+        assert ghoul.tapped is True
+        assert ghoul.zone.zone_type == ZoneType.BATTLEFIELD
+        assert ghoul.power == 2
+        assert ghoul.toughness == 2
+
+    def test_creature_without_etb_tapped_enters_untapped(self):
+        """Normal creature without R: ETBTapped enters untapped."""
+        game = self._build_game()
+        player = game.players[0]
+
+        bear = Card(card_id=951, name="Grizzly Bears", owner_id=player.player_id,
+                    types=("Creature",), subtypes=("Bear",),
+                    power=2, toughness=2, mana_cost="1G",
+                    controller_id=player.player_id)
+
+        hand = player.zone(ZoneType.HAND)
+        hand.add(bear)
+        bf = player.zone(ZoneType.BATTLEFIELD)
+        game.action.change_zone(bear, bf, cause="resolve-permanent")
+
+        assert bear.tapped is False
