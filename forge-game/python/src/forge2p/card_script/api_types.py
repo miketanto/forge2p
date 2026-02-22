@@ -51,3 +51,16 @@ class ApiType(Enum):
 
     # Library manipulation
     Scry = "Scry"
+
+    # Modal spells
+    Charm = "Charm"
+
+    # Choice APIs
+    ChooseType = "ChooseType"
+    ChooseColor = "ChooseColor"
+    ChooseCard = "ChooseCard"
+    ChoosePlayer = "ChoosePlayer"
+
+    # Conditional / branching
+    Branch = "Branch"
+    GenericChoice = "GenericChoice"

@@ -82,6 +82,9 @@ class AbilityEngine:
         svars: Optional[Dict[str, str]] = None,
     ) -> None:
         """Execute an ability and follow SubAbility$ chains using SVars."""
+        # Inject svars into params so Charm handler can access them
+        if svars and params.get("api_type") == "Charm":
+            params["_svars"] = svars  # type: ignore[assignment]
         self.execute(params, game, controller, card, target)
 
         # Follow SubAbility$ chain
@@ -89,6 +92,43 @@ class AbilityEngine:
         if sub_key and svars and sub_key in svars:
             sub_params = _parse_svar_string(svars[sub_key])
             self.execute_with_svars(sub_params, game, controller, card, target, svars)
+
+    def execute_charm(
+        self,
+        params: Dict[str, str],
+        game: Any,
+        controller: Any,
+        card: Any,
+        target: Any = None,
+        svars: Optional[Dict[str, str]] = None,
+        chosen_mode: Optional[int] = None,
+    ) -> None:
+        """Execute a Charm ability, picking the chosen mode's SVar.
+
+        Parameters
+        ----------
+        params : dict
+            Parsed ability params. Supports two formats:
+            - ``Choices$``: comma-separated SVar names (real Forge scripts)
+            - ``CharmChoice1$``, ``CharmChoice2$``, etc. (numbered format)
+        svars : dict
+            SVar name → ability string mapping for the card.
+        chosen_mode : int or None
+            1-indexed mode to pick. If None, auto-picks mode 1.
+        """
+        modes = _collect_charm_modes(params)
+
+        if not modes or not svars:
+            return
+
+        # Pick mode(s)
+        mode_idx = (chosen_mode or 1) - 1  # convert to 0-indexed
+        mode_idx = max(0, min(mode_idx, len(modes) - 1))
+
+        svar_name = modes[mode_idx]
+        svar_value = svars.get(svar_name, "")
+        if svar_value:
+            self.resolve_svar(svar_value, game, controller, card, target)
 
     def resolve_svar(
         self,
@@ -404,6 +444,208 @@ def _handle_token(ctx: AbilityContext) -> None:
     )
 
 
+def _collect_charm_modes(params: Dict[str, str]) -> list:
+    """Extract charm mode SVar names from params.
+
+    Supports two formats:
+    - ``Choices$``: comma-separated SVar names (e.g. ``"DBDmg,DBDestroy"``)
+    - ``CharmChoice1$``, ``CharmChoice2$``, etc. (numbered format)
+    """
+    # Format 1: Choices$ (real Forge scripts)
+    choices_str = params.get("Choices$", "")
+    if choices_str:
+        return [c.strip() for c in choices_str.split(",") if c.strip()]
+
+    # Format 2: CharmChoice1$, CharmChoice2$, etc.
+    modes: list[str] = []
+    for i in range(1, 10):
+        key = f"CharmChoice{i}$"
+        if key in params:
+            modes.append(params[key])
+        else:
+            break
+    return modes
+
+
+def _handle_charm(ctx: AbilityContext) -> None:
+    """Handle Charm: modal spell that auto-picks mode 1.
+
+    For full RL interaction (mode selection via action slots), use
+    ``engine.execute_charm()`` directly.  When called through the
+    standard ``execute()`` path (e.g. via ``execute_with_svars``),
+    this auto-picks mode 1.
+    """
+    svars: Dict[str, str] = ctx.params.get("_svars") or {}  # type: ignore[assignment]
+
+    if not svars and ctx.card and hasattr(ctx.card, "card_script") and ctx.card.card_script:
+        svars = getattr(ctx.card.card_script, "svars", {}) or {}
+
+    modes = _collect_charm_modes(ctx.params)
+
+    if not modes or not svars:
+        return
+
+    # Auto-pick mode 1
+    svar_name = modes[0]
+    svar_value = svars.get(svar_name, "")
+    if svar_value:
+        _resolve_sub_params(_parse_svar_string(svar_value), ctx)
+
+
+def _resolve_sub_params(sub_params: Dict[str, str], parent_ctx: AbilityContext) -> None:
+    """Execute parsed sub-ability params using a fresh default engine."""
+    engine = build_default_engine()
+    engine.execute(sub_params, parent_ctx.game, parent_ctx.controller,
+                   parent_ctx.card, parent_ctx.target)
+
+
+# Common creature types for ChooseType (for RL action mapping)
+COMMON_CREATURE_TYPES = [
+    "Human", "Goblin", "Elf", "Soldier", "Wizard", "Zombie", "Beast",
+    "Spirit", "Knight", "Dragon", "Angel", "Demon", "Cat", "Bird",
+    "Elemental", "Merfolk", "Vampire", "Warrior", "Cleric", "Rogue",
+]
+
+
+def _handle_choose_type(ctx: AbilityContext) -> None:
+    """Handle ChooseType: set chosen creature type on the card.
+
+    Reads ``Type$`` to know what kind of type to choose (usually ``Creature``).
+    For non-RL contexts, auto-picks the most common type among the controller's
+    creatures, or defaults to the first common type.
+    """
+    card = ctx.card
+    if card is None:
+        return
+
+    # Auto-pick: find the most common creature subtype on controller's battlefield
+    from ..zone import ZoneType
+    chosen = "Human"  # default fallback
+    if ctx.game and ctx.controller:
+        bf = ctx.controller.zone(ZoneType.BATTLEFIELD)
+        type_counts: Dict[str, int] = {}
+        for c in bf:
+            if c.is_creature() and c.card_id != card.card_id:
+                for st in c.subtypes:
+                    type_counts[st] = type_counts.get(st, 0) + 1
+        if type_counts:
+            chosen = max(type_counts, key=type_counts.get)  # type: ignore[arg-type]
+
+    card.chosen_type = chosen
+
+
+def _handle_choose_color(ctx: AbilityContext) -> None:
+    """Handle ChooseColor: set chosen color on the card.
+
+    For non-RL contexts, auto-picks the most common color among the
+    controller's mana sources, or defaults to the first available.
+    """
+    card = ctx.card
+    if card is None:
+        return
+
+    # Auto-pick: check what colors the controller can produce
+    chosen = "W"  # default fallback
+    if ctx.game and ctx.controller:
+        from ..zone import ZoneType
+        bf = ctx.controller.zone(ZoneType.BATTLEFIELD)
+        color_counts: Dict[str, int] = {}
+        for c in bf:
+            if c.mana_production:
+                for color in c.mana_production:
+                    if color.upper() in "WUBRG":
+                        color_counts[color.upper()] = color_counts.get(color.upper(), 0) + 1
+        if color_counts:
+            chosen = max(color_counts, key=color_counts.get)  # type: ignore[arg-type]
+
+    card.chosen_color = chosen
+
+
+def _handle_choose_card(ctx: AbilityContext) -> None:
+    """Handle ChooseCard: choose a card from a revealed set.
+
+    For non-RL contexts, auto-picks the first card from the revealed set.
+    """
+    # For now, this is a stub — auto-pick first valid option
+    pass
+
+
+def _handle_choose_player(ctx: AbilityContext) -> None:
+    """Handle ChoosePlayer: choose a target player.
+
+    For non-RL contexts, auto-picks the opponent.
+    """
+    # Store chosen player as controller's opponent by default
+    if ctx.game and ctx.controller:
+        opponents = ctx.game.opponents(ctx.controller.player_id)
+        if opponents:
+            ctx.params["_chosen_player"] = opponents[0]
+
+
+def _handle_branch(ctx: AbilityContext) -> None:
+    """Handle Branch: conditional if/else that executes one of two SVars.
+
+    Checks ``BranchConditionSVar$`` against ``BranchConditionSVarCompare$``.
+    Executes ``TrueSubAbility$`` or ``FalseSubAbility$`` accordingly.
+    """
+    svars: Dict[str, str] = ctx.params.get("_svars") or {}  # type: ignore[assignment]
+    if not svars and ctx.card and hasattr(ctx.card, "card_script") and ctx.card.card_script:
+        svars = getattr(ctx.card.card_script, "svars", {}) or {}
+
+    # Evaluate condition
+    condition_svar = ctx.params.get("BranchConditionSVar$", "")
+    compare = ctx.params.get("BranchConditionSVarCompare$", "GE1")
+    true_key = ctx.params.get("TrueSubAbility$", "")
+    false_key = ctx.params.get("FalseSubAbility$", "")
+
+    # Simple condition evaluation: check if SVar resolves to >= 1
+    condition_met = False
+    if condition_svar:
+        svar_value = svars.get(condition_svar, "")
+        # Try to parse as a number
+        try:
+            val = int(svar_value)
+            if compare == "GE1":
+                condition_met = val >= 1
+            elif compare.startswith("GE"):
+                threshold = int(compare[2:])
+                condition_met = val >= threshold
+            else:
+                condition_met = val >= 1
+        except (ValueError, TypeError):
+            # If SVar is not a number, treat as false
+            condition_met = False
+
+    branch_key = true_key if condition_met else false_key
+    if branch_key and svars and branch_key in svars:
+        _resolve_sub_params(_parse_svar_string(svars[branch_key]), ctx)
+
+
+def _handle_generic_choice(ctx: AbilityContext) -> None:
+    """Handle GenericChoice: player makes a choice from options.
+
+    For non-RL contexts, auto-picks the fallback ability if available,
+    otherwise picks the first choice.
+    """
+    svars: Dict[str, str] = ctx.params.get("_svars") or {}  # type: ignore[assignment]
+    if not svars and ctx.card and hasattr(ctx.card, "card_script") and ctx.card.card_script:
+        svars = getattr(ctx.card.card_script, "svars", {}) or {}
+
+    fallback = ctx.params.get("FallbackAbility$", "")
+    choices_str = ctx.params.get("Choices$", "")
+
+    # Auto-pick: use fallback if available
+    if fallback and fallback in svars:
+        _resolve_sub_params(_parse_svar_string(svars[fallback]), ctx)
+        return
+
+    # Otherwise pick first choice
+    if choices_str:
+        choices = [c.strip() for c in choices_str.split(",") if c.strip()]
+        if choices and choices[0] in svars:
+            _resolve_sub_params(_parse_svar_string(svars[choices[0]]), ctx)
+
+
 def _collect_valid_cards(ctx: AbilityContext, valid_cards: str) -> list:
     """Collect cards matching a ValidCards$ filter string."""
     from ..zone import ZoneType
@@ -488,6 +730,13 @@ def build_default_engine() -> AbilityEngine:
     engine.register_handler(ApiType.PutCounter, _handle_put_counter)
     engine.register_handler(ApiType.Token, _handle_token)
     engine.register_handler(ApiType.Scry, _handle_scry)
+    engine.register_handler(ApiType.Charm, _handle_charm)
+    engine.register_handler(ApiType.ChooseType, _handle_choose_type)
+    engine.register_handler(ApiType.ChooseColor, _handle_choose_color)
+    engine.register_handler(ApiType.ChooseCard, _handle_choose_card)
+    engine.register_handler(ApiType.ChoosePlayer, _handle_choose_player)
+    engine.register_handler(ApiType.Branch, _handle_branch)
+    engine.register_handler(ApiType.GenericChoice, _handle_generic_choice)
     return engine
 
 

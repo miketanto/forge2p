@@ -62,6 +62,8 @@ class Card:
     was_kicked: bool = False
     x_value: int = 0
     card_script: Optional[Any] = None  # CardScript reference for script-based ability lookup
+    chosen_type: Optional[str] = None   # For ChooseType (e.g., "Goblin")
+    chosen_color: Optional[str] = None  # For ChooseColor (e.g., "R")
 
     def get_alternate_costs(self) -> List[AlternateCost]:
         """Return alternate casting costs derived from card attributes."""

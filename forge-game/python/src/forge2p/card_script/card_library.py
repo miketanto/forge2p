@@ -245,6 +245,17 @@ def register_card_effects_from_script(filepath: Path) -> None:
                 lambda ctx, target: _destroy_all_effect(ctx),
             )
 
+        elif line.startswith("A:") and "SP$ Charm" in line:
+            # Parse SVars from the script
+            svars = _parse_svars(lines)
+            # Parse Choices$ to get mode names
+            choices_m = re.search(r"Choices\$\s*(\S+)", line)
+            if choices_m:
+                register_spell_effect(
+                    name,
+                    lambda ctx, target, _svars=svars, _line=line: _charm_effect(ctx, target, _svars, _line),
+                )
+
         elif line.startswith("A:") and "SP$ Destroy" in line and "DestroyAll" not in line:
             register_spell_effect(
                 name,
@@ -315,3 +326,37 @@ def _mana_effect(ctx, produced: str):
     """Add mana to player's pool. ctx is an ActivatedAbilityContext."""
     controller = ctx.controller
     controller.mana_pool.add(produced)
+
+
+def _parse_svars(lines: list[str]) -> dict[str, str]:
+    """Extract SVar definitions from script lines.
+
+    ``SVar:Mode1:DB$ GainLife | ...`` → ``{"Mode1": "DB$ GainLife | ..."}``
+    """
+    svars: dict[str, str] = {}
+    for line in lines:
+        line = line.strip()
+        if line.startswith("SVar:"):
+            parts = line.split(":", 2)
+            if len(parts) >= 3:
+                svars[parts[1]] = parts[2]
+    return svars
+
+
+def _charm_effect(ctx, target, svars: dict[str, str], ability_line: str):
+    """Execute a Charm spell effect by auto-picking mode 1.
+
+    ctx is a SpellContext from game_action_util.
+    """
+    from .ability_engine import build_default_engine, _parse_svar_string
+
+    engine = build_default_engine()
+
+    # Parse the ability line to extract params
+    params = {"api_type": "Charm"}
+    # Extract Choices$
+    choices_m = re.search(r"Choices\$\s*(\S+)", ability_line)
+    if choices_m:
+        params["Choices$"] = choices_m.group(1)
+
+    engine.execute_charm(params, ctx.game, ctx.controller, ctx.source, target=target, svars=svars)
