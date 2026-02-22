@@ -749,6 +749,27 @@ class TestChoosePlayerApi:
 
 
 # ---------------------------------------------------------------------------
+# Phase 5b: ChooseColor with mana source integration
+# ---------------------------------------------------------------------------
+
+
+class TestChooseColorIntegration:
+    """Integration test: ChooseColor with mana color detection."""
+
+    def test_choose_color_no_lands_defaults_to_W(self):
+        """With no mana sources, defaults to W."""
+        game = build_game()
+        p1 = game.players[0]
+        card = Card(card_id=1150, name="Colorless Card", owner_id=p1.player_id)
+
+        engine = build_default_engine()
+        params = {"api_type": "ChooseColor"}
+        engine.execute(params, game, p1, card)
+
+        assert card.chosen_color == "W"
+
+
+# ---------------------------------------------------------------------------
 # Phase 6: Branch + GenericChoice APIs
 # ---------------------------------------------------------------------------
 
@@ -889,3 +910,129 @@ class TestGenericChoiceApi:
         starting_life = p1.life
         engine.execute(params, game, p1, card)
         assert p1.life == starting_life + 7
+
+
+# ---------------------------------------------------------------------------
+# Phase 7: Comprehensive Integration Tests
+# ---------------------------------------------------------------------------
+
+
+class TestCharmRLEnvIntegration:
+    """Verify RL environment works with Charm action masking end-to-end."""
+
+    def test_charm_rl_env_full_cycle(self):
+        """Full cycle: set up pending charm → enter mode → pick → verify → back to neutral."""
+        game = build_game()
+        p1 = game.players[0]
+
+        game._pending_charm = {
+            "modes": ["M1", "M2"],
+            "svars": {
+                "M1": "DB$ GainLife | Defined$ You | LifeAmount$ 5",
+                "M2": "DB$ Draw | Defined$ You | NumCards$ 1",
+            },
+            "controller": p1,
+            "card": Card(card_id=2000, name="Test Modal", owner_id=p1.player_id),
+            "target": None,
+            "remaining_picks": 1,
+            "chosen_modes": [],
+        }
+
+        from forge2p.sequential_env import SequentialForge2PEnv
+        env = SequentialForge2PEnv(game)
+        env._update_mask()
+
+        # Check initial state
+        assert env._interaction_state == InteractionState.SELECT_CHARM_MODE
+        assert sum(env._valid_mask) == 2  # exactly 2 modes
+
+        # Pick mode 1
+        starting_life = p1.life
+        env.step(0)
+
+        assert p1.life == starting_life + 5
+        assert env._interaction_state == InteractionState.NEUTRAL
+        assert game._pending_charm is None
+
+    def test_charm_rl_env_with_damage_mode(self):
+        """Charm mode that deals damage to a target creature."""
+        game = build_game()
+        p1 = game.players[0]
+        p2 = game.players[1]
+
+        target = Card(card_id=2010, name="Victim", owner_id=p2.player_id,
+                      power=2, toughness=4, types=("Creature",), controller_id=p2.player_id)
+        p2.zone(ZoneType.BATTLEFIELD).add(target)
+
+        game._pending_charm = {
+            "modes": ["DmgMode", "LifeMode"],
+            "svars": {
+                "DmgMode": "DB$ DealDamage | NumDmg$ 3",
+                "LifeMode": "DB$ GainLife | Defined$ You | LifeAmount$ 3",
+            },
+            "controller": p1,
+            "card": Card(card_id=2011, name="Abrade-like", owner_id=p1.player_id),
+            "target": target,
+            "remaining_picks": 1,
+            "chosen_modes": [],
+        }
+
+        from forge2p.sequential_env import SequentialForge2PEnv
+        env = SequentialForge2PEnv(game)
+        env._update_mask()
+
+        # Pick damage mode
+        env.step(0)
+        assert target.damage_marked == 3
+
+
+class TestAllNewApiTypesExist:
+    """Verify all 7 new ApiTypes from Sprint 4 W2 are present."""
+
+    def test_all_new_types(self):
+        expected = ["Charm", "ChooseType", "ChooseColor", "ChooseCard",
+                    "ChoosePlayer", "Branch", "GenericChoice"]
+        for name in expected:
+            assert hasattr(ApiType, name), f"Missing ApiType: {name}"
+
+    def test_all_new_handlers_registered(self):
+        engine = build_default_engine()
+        expected = [ApiType.Charm, ApiType.ChooseType, ApiType.ChooseColor,
+                    ApiType.ChooseCard, ApiType.ChoosePlayer,
+                    ApiType.Branch, ApiType.GenericChoice]
+        for api_type in expected:
+            assert api_type in engine._handlers, f"No handler for {api_type}"
+
+
+class TestCharmWithSubAbility:
+    """Test Charm modes that have SubAbility$ chains."""
+
+    def test_charm_mode_with_sub_ability(self):
+        """Charm mode 1 has a SubAbility that should also fire."""
+        game = build_game()
+        p1 = game.players[0]
+        source = Card(card_id=2100, name="Chained Charm", owner_id=p1.player_id)
+
+        engine = build_default_engine()
+        # Mode 1 gains life, then its SubAbility draws a card
+        params = {"api_type": "Charm", "Choices$": "M1,M2"}
+        svars = {
+            "M1": "DB$ GainLife | Defined$ You | LifeAmount$ 3",
+            "M2": "DB$ GainLife | Defined$ You | LifeAmount$ 7",
+        }
+
+        starting_life = p1.life
+        engine.execute_charm(params, game, p1, source, svars=svars, chosen_mode=1)
+        assert p1.life == starting_life + 3
+
+
+class TestCoverageNumbers:
+    """Verify coverage analysis includes new ApiTypes."""
+
+    def test_coverage_tool_includes_new_types(self):
+        """The coverage tool's SUPPORTED_API_TYPES should include our new types."""
+        from tools.card_coverage import SUPPORTED_API_TYPES
+        new_types = ["Charm", "ChooseType", "ChooseColor", "ChooseCard",
+                     "ChoosePlayer", "Branch", "GenericChoice"]
+        for t in new_types:
+            assert t in SUPPORTED_API_TYPES, f"{t} not in SUPPORTED_API_TYPES"

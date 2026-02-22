@@ -25,6 +25,9 @@ SUPPORTED_API_TYPES = {
     "ChangeZone", "ChangeZoneAll", "Fight", "DamageAll",
     "Tap", "Untap", "Cleanup", "Effect",
     "GainControl", "Animate", "CopyPermanent",
+    # W2 Sprint 4: Modal spells + Choice APIs
+    "Charm", "ChooseType", "ChooseColor", "ChooseCard", "ChoosePlayer",
+    "Branch", "GenericChoice",
 }
 
 # Supported trigger modes (implemented by W3's TriggerParser)
