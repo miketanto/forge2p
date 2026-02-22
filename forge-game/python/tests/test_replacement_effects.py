@@ -838,3 +838,175 @@ R:Event$ Moved | ValidCard$ Card.Self | Destination$ Graveyard | ReplaceWith$ Sh
         library = player.zone(ZoneType.LIBRARY)
         assert creature in library.cards
         assert creature not in gy.cards
+
+
+# ---------------------------------------------------------------------------
+# Phase 6: Event$ DamageDone — Damage Replacement
+# ---------------------------------------------------------------------------
+
+GRATUITOUS_VIOLENCE = """Name:Gratuitous Violence
+ManaCost:2 R R R
+Types:Enchantment
+R:Event$ DamageDone | ActiveZones$ Battlefield | ValidSource$ Creature.YouCtrl+inZoneBattlefield | ValidTarget$ Permanent,Player | ReplaceWith$ DmgTwice | Description$ If a creature you control would deal damage to a permanent or player, it deals double that damage to that permanent or player instead.
+SVar:DmgTwice:DB$ ReplaceEffect | VarName$ DamageAmount | VarValue$ X
+SVar:X:ReplaceCount$DamageAmount/Twice
+Oracle:If a creature you control would deal damage to a permanent or player, it deals double that damage to that permanent or player instead."""
+
+
+class TestDamageDoneReplacement:
+    """Test Event$ DamageDone replacement effects (damage doubling)."""
+
+    def _build_game(self):
+        from tests.helpers import build_game
+        return build_game()
+
+    def test_build_damage_done_replacement(self):
+        """Build a DamageDone replacement effect from parsed R: line."""
+        from forge2p.card_script.replacement_parser import build_replacement_from_parsed
+
+        cs = parse_card_script(GRATUITOUS_VIOLENCE)
+        assert len(cs.replacements) == 1
+
+        card = Card(card_id=980, name="Gratuitous Violence", owner_id=0,
+                    types=("Enchantment",), controller_id=0, card_script=cs)
+
+        effect = build_replacement_from_parsed(cs.replacements[0], card)
+        assert isinstance(effect, ReplacementEffect)
+        assert "double" in effect.description.lower()
+
+    def test_damage_done_predicate_matches(self):
+        """DamageDone predicate matches DAMAGE_DEALT events."""
+        from forge2p.card_script.replacement_parser import build_replacement_from_parsed
+
+        card = Card(card_id=980, name="Gratuitous Violence", owner_id=0,
+                    types=("Enchantment",), controller_id=0)
+
+        parsed = ParsedReplacement(
+            event="DamageDone",
+            params={
+                "ValidSource": "Creature.YouCtrl+inZoneBattlefield",
+                "ReplaceWith": "DmgTwice",
+            },
+            description="Double damage.",
+        )
+
+        effect = build_replacement_from_parsed(parsed, card)
+
+        # Should match DAMAGE_DEALT from controller's creature
+        event_match = Event(EventType.DAMAGE_DEALT, {
+            "source_id": 100, "source_controller_id": 0,
+            "target_id": 1, "target_type": "player", "amount": 3,
+        })
+        assert effect.predicate(event_match) is True
+
+        # Should NOT match: different controller
+        event_other = Event(EventType.DAMAGE_DEALT, {
+            "source_id": 100, "source_controller_id": 1,
+            "target_id": 0, "target_type": "player", "amount": 3,
+        })
+        assert effect.predicate(event_other) is False
+
+        # Should NOT match: non-DAMAGE_DEALT event
+        event_moved = Event(EventType.CARD_MOVED, {
+            "card_id": 100, "from": "HAND", "to": "BATTLEFIELD",
+        })
+        assert effect.predicate(event_moved) is False
+
+    def test_double_damage_handler(self):
+        """DmgTwice handler doubles the damage amount in the event payload."""
+        from forge2p.card_script.replacement_parser import build_replacement_from_parsed
+
+        card = Card(card_id=980, name="Gratuitous Violence", owner_id=0,
+                    types=("Enchantment",), controller_id=0)
+
+        parsed = ParsedReplacement(
+            event="DamageDone",
+            params={
+                "ValidSource": "Creature.YouCtrl+inZoneBattlefield",
+                "ReplaceWith": "DmgTwice",
+            },
+            description="Double damage.",
+        )
+
+        effect = build_replacement_from_parsed(parsed, card)
+
+        event = Event(EventType.DAMAGE_DEALT, {
+            "source_id": 100, "source_controller_id": 0,
+            "target_id": 1, "target_type": "player", "amount": 3,
+        })
+
+        result = effect.handler(event)
+        assert result.payload["amount"] == 6  # 3 * 2
+
+    def test_gratuitous_violence_doubles_creature_damage(self):
+        """Full integration: Gratuitous Violence on battlefield doubles creature damage."""
+        from forge2p.game_action_util import deal_damage
+
+        game = self._build_game()
+        player = game.players[0]
+        opponent = game.players[1]
+        life_before = opponent.life
+
+        # Put Gratuitous Violence on battlefield and register its replacement
+        cs = parse_card_script(GRATUITOUS_VIOLENCE)
+        enchantment = Card(card_id=980, name="Gratuitous Violence",
+                           owner_id=player.player_id,
+                           types=("Enchantment",), controller_id=player.player_id,
+                           card_script=cs)
+
+        bf = player.zone(ZoneType.BATTLEFIELD)
+        hand = player.zone(ZoneType.HAND)
+        hand.add(enchantment)
+        game.action.change_zone(enchantment, bf, cause="resolve-permanent")
+
+        # Create an attacking creature
+        creature = Card(card_id=981, name="Grizzly Bears",
+                        owner_id=player.player_id,
+                        types=("Creature",), power=3, toughness=3,
+                        controller_id=player.player_id)
+        bf.add(creature)
+
+        # Deal 3 damage to opponent — should be doubled to 6
+        deal_damage(opponent, 3, source_id=creature.card_id,
+                    source_controller_id=player.player_id, game=game)
+
+        assert opponent.life == life_before - 6
+
+    def test_damage_without_replacement_not_doubled(self):
+        """Without Gratuitous Violence, damage is not doubled."""
+        from forge2p.game_action_util import deal_damage
+
+        game = self._build_game()
+        opponent = game.players[1]
+        life_before = opponent.life
+
+        deal_damage(opponent, 3, source_id=100, game=game)
+
+        assert opponent.life == life_before - 3
+
+    def test_replacement_only_applies_to_controller(self):
+        """Gratuitous Violence only doubles damage from controller's sources."""
+        from forge2p.game_action_util import deal_damage
+
+        game = self._build_game()
+        player = game.players[0]  # Controller of Gratuitous Violence
+        opponent = game.players[1]
+
+        # Put Gratuitous Violence on P0's battlefield
+        cs = parse_card_script(GRATUITOUS_VIOLENCE)
+        enchantment = Card(card_id=980, name="Gratuitous Violence",
+                           owner_id=player.player_id,
+                           types=("Enchantment",), controller_id=player.player_id,
+                           card_script=cs)
+
+        hand = player.zone(ZoneType.HAND)
+        hand.add(enchantment)
+        bf = player.zone(ZoneType.BATTLEFIELD)
+        game.action.change_zone(enchantment, bf, cause="resolve-permanent")
+
+        # Opponent's creature deals damage — should NOT be doubled
+        life_before = player.life
+        deal_damage(player, 3, source_id=200,
+                    source_controller_id=opponent.player_id, game=game)
+
+        assert player.life == life_before - 3  # Not doubled

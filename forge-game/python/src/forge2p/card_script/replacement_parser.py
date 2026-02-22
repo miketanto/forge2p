@@ -35,6 +35,8 @@ def build_replacement_from_parsed(
 
     if event_type == "Moved":
         return _build_moved_replacement(parsed, source_card, description)
+    elif event_type == "DamageDone":
+        return _build_damage_done_replacement(parsed, source_card, description)
 
     # Fallback: no-op replacement
     return ReplacementEffect(
@@ -89,6 +91,51 @@ def _build_moved_replacement(
         handler = lambda event: event
 
     return ReplacementEffect(predicate=predicate, handler=handler, description=description)
+
+
+def _build_damage_done_replacement(
+    parsed: "ParsedReplacement",
+    source_card: "Card",
+    description: str,
+) -> ReplacementEffect:
+    """Build a replacement effect for Event$ DamageDone (damage modification)."""
+    valid_source = parsed.params.get("ValidSource", "")
+    replace_with = parsed.params.get("ReplaceWith", "")
+    controller_id = source_card.controller_id
+
+    # Parse ValidSource to determine which sources trigger the replacement
+    # Common patterns:
+    # - Creature.YouCtrl+inZoneBattlefield (Gratuitous Violence)
+    # - Card.YouCtrl,Emblem.YouCtrl (Twinflame Tyrant)
+    requires_you_ctrl = "YouCtrl" in valid_source
+    requires_creature = valid_source.startswith("Creature")
+
+    def predicate(event: Event) -> bool:
+        if event.type != EventType.DAMAGE_DEALT:
+            return False
+        # Check controller filter
+        if requires_you_ctrl:
+            src_controller = event.payload.get("source_controller_id")
+            if src_controller is not None and src_controller != controller_id:
+                return False
+        return True
+
+    # Build handler based on ReplaceWith$
+    if replace_with == "DmgTwice":
+        handler = _make_double_damage_handler()
+    else:
+        handler = lambda event: event
+
+    return ReplacementEffect(predicate=predicate, handler=handler, description=description)
+
+
+def _make_double_damage_handler():
+    """Create a handler that doubles the damage amount."""
+    def handler(event: Event) -> Event:
+        new_payload = dict(event.payload)
+        new_payload["amount"] = new_payload.get("amount", 0) * 2
+        return Event(event.type, new_payload)
+    return handler
 
 
 def _make_etb_tapped_handler(source_card: "Card"):
