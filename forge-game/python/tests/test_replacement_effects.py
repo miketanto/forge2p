@@ -1216,3 +1216,216 @@ class TestAngelOfVitality:
         player.gain_life(3)
 
         assert player.life == life_before + 3
+
+
+# ---------------------------------------------------------------------------
+# Phase 8: Comprehensive Integration Tests
+# ---------------------------------------------------------------------------
+
+
+class TestIntegrationReplacementEffects:
+    """End-to-end integration tests for replacement effects in game context."""
+
+    def _build_game(self):
+        from tests.helpers import build_game
+        return build_game()
+
+    def test_gainland_full_game_flow(self):
+        """Play a gainland: enters tapped, gain 1 life, can't tap same turn."""
+        game = self._build_game()
+        player = game.players[0]
+        life_before = player.life
+
+        land = _make_land_from_script(BLOODFELL_CAVES, 1200, player.player_id)
+        hand = player.zone(ZoneType.HAND)
+        hand.add(land)
+        bf = player.zone(ZoneType.BATTLEFIELD)
+        game.action.change_zone(land, bf, cause="play-land")
+
+        # Enters tapped
+        assert land.tapped is True
+        assert land.zone.zone_type == ZoneType.BATTLEFIELD
+        # Gains 1 life
+        assert player.life == life_before + 1
+        # Can't tap for mana (already tapped)
+        assert land.tapped is True
+
+    def test_temple_full_game_flow(self):
+        """Play a temple: enters tapped, scry 1 trigger fires."""
+        game = self._build_game()
+        player = game.players[0]
+
+        land = _make_land_from_script(TEMPLE_OF_MALICE, 1201, player.player_id)
+        hand = player.zone(ZoneType.HAND)
+        hand.add(land)
+        bf = player.zone(ZoneType.BATTLEFIELD)
+        game.action.change_zone(land, bf, cause="play-land")
+
+        # Enters tapped
+        assert land.tapped is True
+        # Triggers should be registered
+        assert land.card_id in game.action._permanent_triggers
+
+    def test_authority_plus_gainland_interaction(self):
+        """Authority of the Consuls + gainland: authority only taps creatures."""
+        game = self._build_game()
+        p0 = game.players[0]
+        p1 = game.players[1]
+
+        # P0 has Authority of the Consuls
+        cs = parse_card_script(AUTHORITY_OF_THE_CONSULS)
+        authority = Card(card_id=1210, name="Authority of the Consuls",
+                         owner_id=p0.player_id, types=("Enchantment",),
+                         controller_id=p0.player_id, card_script=cs)
+        hand0 = p0.zone(ZoneType.HAND)
+        hand0.add(authority)
+        bf0 = p0.zone(ZoneType.BATTLEFIELD)
+        game.action.change_zone(authority, bf0, cause="resolve-permanent")
+
+        # P1 plays a gainland — should NOT be tapped by Authority (it's not a creature)
+        land = _make_land_from_script(BLOODFELL_CAVES, 1211, p1.player_id)
+        hand1 = p1.zone(ZoneType.HAND)
+        hand1.add(land)
+        bf1 = p1.zone(ZoneType.BATTLEFIELD)
+        game.action.change_zone(land, bf1, cause="play-land")
+
+        # Land should be tapped by its OWN replacement effect, not Authority
+        assert land.tapped is True
+
+        # P1 plays a creature — SHOULD be tapped by Authority
+        creature = Card(card_id=1212, name="Grizzly Bears",
+                        owner_id=p1.player_id, types=("Creature",),
+                        power=2, toughness=2, controller_id=p1.player_id)
+        hand1.add(creature)
+        game.action.change_zone(creature, bf1, cause="resolve-permanent")
+        assert creature.tapped is True
+
+    def test_angel_plus_gainland_interaction(self):
+        """Angel of Vitality + gainland: gainland's 1 life becomes 2."""
+        game = self._build_game()
+        player = game.players[0]
+
+        # Put Angel of Vitality on battlefield
+        cs_angel = parse_card_script(ANGEL_OF_VITALITY)
+        angel = Card(card_id=1220, name="Angel of Vitality",
+                     owner_id=player.player_id, types=("Creature",),
+                     subtypes=("Angel",), power=2, toughness=2,
+                     controller_id=player.player_id, card_script=cs_angel)
+        hand = player.zone(ZoneType.HAND)
+        hand.add(angel)
+        bf = player.zone(ZoneType.BATTLEFIELD)
+        game.action.change_zone(angel, bf, cause="resolve-permanent")
+
+        # Now play a gainland — should gain 2 life (1 + 1 from Angel)
+        life_before = player.life
+        land = _make_land_from_script(BLOODFELL_CAVES, 1221, player.player_id)
+        hand.add(land)
+        game.action.change_zone(land, bf, cause="play-land")
+
+        assert land.tapped is True
+        assert player.life == life_before + 2  # 1 base + 1 from Angel
+
+    def test_zone_redirect_exile_instead_of_graveyard(self):
+        """Card with ExileInstead goes to exile when it would go to graveyard."""
+        game = self._build_game()
+        player = game.players[0]
+
+        cs = parse_card_script("""Name:Exile Creature
+ManaCost:1 B
+Types:Creature Zombie
+PT:2/2
+R:Event$ Moved | ValidCard$ Card.Self | Destination$ Graveyard | ReplaceWith$ ExileInstead | Description$ If CARDNAME would be put into a graveyard, exile it instead.""")
+
+        creature = Card(card_id=1230, name="Exile Creature",
+                        owner_id=player.player_id, types=("Creature",),
+                        power=2, toughness=2, controller_id=player.player_id,
+                        card_script=cs)
+
+        hand = player.zone(ZoneType.HAND)
+        hand.add(creature)
+        bf = player.zone(ZoneType.BATTLEFIELD)
+        game.action.change_zone(creature, bf, cause="resolve-permanent")
+
+        # Now destroy it — should go to exile instead of graveyard
+        gy = player.zone(ZoneType.GRAVEYARD)
+        game.action.change_zone(creature, gy, cause="destroyed")
+
+        exile = player.zone(ZoneType.EXILE)
+        assert creature in exile.cards
+        assert creature not in gy.cards
+
+    def test_damage_replacement_with_spell(self):
+        """Gratuitous Violence doubles spell damage from controller's creatures."""
+        from forge2p.game_action_util import deal_damage
+
+        game = self._build_game()
+        p0 = game.players[0]
+        p1 = game.players[1]
+
+        # Put Gratuitous Violence on P0's battlefield
+        cs = parse_card_script(GRATUITOUS_VIOLENCE)
+        enchantment = Card(card_id=1240, name="Gratuitous Violence",
+                           owner_id=p0.player_id, types=("Enchantment",),
+                           controller_id=p0.player_id, card_script=cs)
+        hand = p0.zone(ZoneType.HAND)
+        hand.add(enchantment)
+        bf = p0.zone(ZoneType.BATTLEFIELD)
+        game.action.change_zone(enchantment, bf, cause="resolve-permanent")
+
+        # P0's creature deals 2 damage to opponent — should be doubled to 4
+        life_before = p1.life
+        deal_damage(p1, 2, source_id=1241,
+                    source_controller_id=p0.player_id, game=game)
+        assert p1.life == life_before - 4
+
+    def test_multiple_etb_tapped_lands_no_conflict(self):
+        """Playing multiple enters-tapped lands in sequence works correctly."""
+        game = self._build_game()
+        player = game.players[0]
+
+        land1 = _make_land_from_script(AZORIUS_GUILDGATE, 1250, player.player_id)
+        land2 = _make_land_from_script(BOROS_GUILDGATE, 1251, player.player_id)
+        land3 = _make_land_from_script(DIMIR_GUILDGATE, 1252, player.player_id)
+
+        hand = player.zone(ZoneType.HAND)
+        bf = player.zone(ZoneType.BATTLEFIELD)
+
+        for land in [land1, land2, land3]:
+            hand.add(land)
+            game.action.change_zone(land, bf, cause="play-land")
+
+        assert land1.tapped is True
+        assert land2.tapped is True
+        assert land3.tapped is True
+        assert all(l.zone.zone_type == ZoneType.BATTLEFIELD for l in [land1, land2, land3])
+
+    def test_replacement_cleanup_on_leave(self):
+        """Replacement effects are removed when the source permanent leaves."""
+        game = self._build_game()
+        p0 = game.players[0]
+        p1 = game.players[1]
+
+        # Put Authority of the Consuls on battlefield
+        cs = parse_card_script(AUTHORITY_OF_THE_CONSULS)
+        authority = Card(card_id=1260, name="Authority of the Consuls",
+                         owner_id=p0.player_id, types=("Enchantment",),
+                         controller_id=p0.player_id, card_script=cs)
+        hand0 = p0.zone(ZoneType.HAND)
+        hand0.add(authority)
+        bf0 = p0.zone(ZoneType.BATTLEFIELD)
+        game.action.change_zone(authority, bf0, cause="resolve-permanent")
+
+        # Destroy Authority
+        gy = p0.zone(ZoneType.GRAVEYARD)
+        game.action.change_zone(authority, gy, cause="destroyed")
+
+        # Now opponent's creature should enter untapped
+        creature = Card(card_id=1261, name="Grizzly Bears",
+                        owner_id=p1.player_id, types=("Creature",),
+                        power=2, toughness=2, controller_id=p1.player_id)
+        hand1 = p1.zone(ZoneType.HAND)
+        hand1.add(creature)
+        bf1 = p1.zone(ZoneType.BATTLEFIELD)
+        game.action.change_zone(creature, bf1, cause="resolve-permanent")
+
+        assert creature.tapped is False

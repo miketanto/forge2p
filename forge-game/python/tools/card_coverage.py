@@ -170,9 +170,30 @@ def analyze_card_script(filepath: Path) -> CardAnalysis:
         if line.startswith("R:"):
             has_abilities = True
             analysis.features_used.append("replacement_effect")
-            # Replacement effects are partially supported
-            unsupported_count += 1
-            analysis.unsupported_features.append("replacement_effect")
+            # Check if this replacement uses a supported pattern
+            repl_event = ""
+            repl_with = ""
+            m_event = re.search(r"Event\$\s*(\w+)", line)
+            if m_event:
+                repl_event = m_event.group(1)
+            m_rw = re.search(r"ReplaceWith\$\s*(\w+)", line)
+            if m_rw:
+                repl_with = m_rw.group(1)
+            # Supported replacement patterns
+            supported_replacements = {
+                ("Moved", "ETBTapped"),
+                ("Moved", "ExileInstead"),
+                ("Moved", "ShuffleIntoLibrary"),
+                ("DamageDone", "DmgTwice"),
+                ("GainLife", "GainLife"),
+            }
+            # Also support ETBTapped$ True pattern (simpler ETB tapped)
+            has_etb_tapped = "ETBTapped$ True" in line
+            if (repl_event, repl_with) in supported_replacements or has_etb_tapped:
+                supported_count += 1
+            else:
+                unsupported_count += 1
+                analysis.unsupported_features.append("replacement_effect")
 
     # Determine status
     if not has_abilities and not analysis.unsupported_features:

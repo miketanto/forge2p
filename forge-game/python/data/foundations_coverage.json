@@ -1,10 +1,10 @@
 {
-  "total_cards": 506,
-  "fully_supported": 383,
-  "simple_cards": 23,
-  "supported_cards": 360,
-  "partial_cards": 110,
-  "unsupported_cards": 13,
+  "total_cards": 528,
+  "fully_supported": 435,
+  "simple_cards": 25,
+  "supported_cards": 410,
+  "partial_cards": 82,
+  "unsupported_cards": 11,
   "simple_card_names": [
     "Aegis Turtle",
     "Bear Cub",
@@ -14,10 +14,12 @@
     "Fire Elemental",
     "Gigantosaurus",
     "Goblin Boarders",
+    "Grizzly Bears",
     "Healer's Hawk",
     "Highborn Vampire",
     "Leonin Skyhunter",
     "Magnigoth Sentry",
+    "Monastery Swiftspear",
     "Raging Redcap",
     "Savannah Lions",
     "Serra Angel",
@@ -47,6 +49,7 @@
     "Angelic Destiny",
     "Angelic Edict",
     "Anthem of Champions",
+    "Apocalypse Hydra",
     "Arahbo, the First Fang",
     "Arcane Epiphany",
     "Arcanis the Omnipotent",
@@ -54,8 +57,10 @@
     "Archway Angel",
     "Armasaur Guide",
     "Ashroot Animist",
+    "Authority of the Consuls",
     "Axgard Cavalry",
     "Ayli, Eternal Pilgrim",
+    "Azorius Guildgate",
     "Bake into a Pie",
     "Ball Lightning",
     "Ballyrush Banneret",
@@ -69,9 +74,13 @@
     "Billowing Shriekmass",
     "Bite Down",
     "Blanchwood Armor",
+    "Blood Artist",
+    "Bloodfell Caves",
     "Bloodthirsty Conqueror",
     "Bloodtithe Collector",
+    "Blossoming Sands",
     "Boltwave",
+    "Boros Guildgate",
     "Brass's Bounty",
     "Brineborn Cutthroat",
     "Broken Wings",
@@ -115,9 +124,14 @@
     "Desecration Demon",
     "Devout Decree",
     "Dictate of Kruphix",
+    "Dimir Guildgate",
+    "Diregraf Ghoul",
     "Disenchant",
+    "Dismal Backwater",
     "Dive Down",
+    "Divination",
     "Divine Resilience",
+    "Doom Blade",
     "Dragon Fodder",
     "Dragon Mage",
     "Dragon Trainer",
@@ -160,6 +174,7 @@
     "Fierce Empath",
     "Fiery Annihilation",
     "Finale of Revelation",
+    "Firebolt",
     "Firebrand Archer",
     "Fireshrieker",
     "Firespitter Whelp",
@@ -168,6 +183,7 @@
     "Fleeting Distraction",
     "Fleeting Flight",
     "Frenzied Goblin",
+    "Frost Breath",
     "Fumigate",
     "Gatekeeper of Malakir",
     "Gateway Sneak",
@@ -179,15 +195,18 @@
     "Gleaming Barrier",
     "Gnarlback Rhino",
     "Gnarlid Colony",
+    "Goblin Bushwhacker",
     "Goblin Firebomb",
     "Goblin Negotiation",
     "Goblin Oriflamme",
     "Goblin Smuggler",
     "Goldvein Pick",
+    "Golgari Guildgate",
     "Good-Fortune Unicorn",
     "Gorehorn Raider",
     "Grappling Kraken",
     "Grow from the Ashes",
+    "Gruul Guildgate",
     "Guarded Heir",
     "Guttersnipe",
     "Halana and Alena, Partners",
@@ -218,10 +237,12 @@
     "Inspiring Paladin",
     "Into the Roil",
     "Involuntary Employment",
+    "Izzet Guildgate",
     "Jazal Goldmane",
     "Joraga Invocation",
     "Joust Through",
     "Juggernaut",
+    "Jungle Hollow",
     "Kaito, Cunning Infiltrator",
     "Kalastria Highborn",
     "Kargan Dragonrider",
@@ -233,6 +254,7 @@
     "Krenko, Mob Boss",
     "Lathliss, Dragon Queen",
     "Lathril, Blade of the Elves",
+    "Lava Spike",
     "Leonin Vanguard",
     "Lightning Bolt",
     "Linden, the Steadfast Queen",
@@ -246,6 +268,7 @@
     "Make Your Move",
     "Make a Stand",
     "Marauding Blight-Priest",
+    "Mardu Hordechief",
     "Massacre Wurm",
     "Mentor of the Meek",
     "Micromancer",
@@ -261,6 +284,7 @@
     "Moment of Triumph",
     "Mortify",
     "Muldrotha, the Gravetide",
+    "Murder",
     "Myojin of Night's Reach",
     "Mystic Archaeologist",
     "Mystical Teachings",
@@ -275,6 +299,7 @@
     "Omniscience",
     "Opt",
     "Ordeal of Nylea",
+    "Orzhov Guildgate",
     "Overrun",
     "Ovika, Enigma Goliath",
     "Pacifism",
@@ -293,6 +318,7 @@
     "Quick Study",
     "Quick-Draw Katana",
     "Raise the Past",
+    "Rakdos Guildgate",
     "Ramos, Dragon Engine",
     "Rampaging Baloths",
     "Rapacious Dragon",
@@ -311,6 +337,7 @@
     "River's Rebuke",
     "Rogue's Passage",
     "Ruby, Daring Tracker",
+    "Rugged Highlands",
     "Run Away Together",
     "Rune-Scarred Demon",
     "Sanguine Indulgence",
@@ -318,18 +345,24 @@
     "Savage Ventmaw",
     "Scavenging Ooze",
     "Scorching Dragonfire",
+    "Scoured Barrens",
     "Scrawling Crawler",
+    "Searing Spear",
     "Searslicer Goblin",
     "Seismic Rupture",
     "Seize the Spoils",
+    "Selesnya Guildgate",
     "Self-Reflection",
     "Shipwreck Dowser",
     "Shivan Dragon",
+    "Shock",
+    "Simic Guildgate",
     "Skeleton Archer",
     "Skyknight Squire",
     "Skyship Buccaneer",
     "Snakeskin Veil",
     "Solemn Simulacrum",
+    "Soul Warden",
     "Soul-Guide Lantern",
     "Soul-Shackled Zombie",
     "Soulstone Sanctuary",
@@ -351,19 +384,35 @@
     "Surrak, the Hunt Caller",
     "Suspicious Shambler",
     "Swiftfoot Boots",
+    "Swiftwater Cliffs",
+    "Swords to Plowshares",
     "Tatyova, Benthic Druid",
     "Taurean Mauler",
     "Tempest Djinn",
+    "Temple of Abandon",
+    "Temple of Deceit",
+    "Temple of Enlightenment",
+    "Temple of Epiphany",
+    "Temple of Malady",
+    "Temple of Malice",
+    "Temple of Mystery",
+    "Temple of Plenty",
+    "Temple of Silence",
+    "Temple of Triumph",
     "Terror of Mount Velus",
     "Think Twice",
+    "Thornwood Falls",
     "Thoughtseize",
     "Thrashing Brontodon",
     "Three Tree Mascot",
     "Thrill of Possibility",
     "Tinybones, Bauble Burglar",
+    "Titanic Growth",
     "Tolarian Terror",
     "Towering Thunderfist",
     "Tragic Banshee",
+    "Tragic Slip",
+    "Tranquil Cove",
     "Treetop Snarespinner",
     "Tribute to Hunger",
     "Trygon Predator",
@@ -385,8 +434,11 @@
     "Vile Entomber",
     "Volley Veteran",
     "Voracious Greatshark",
+    "Werebear",
     "Wildheart Invoker",
     "Wildwood Scourge",
+    "Wind-Scarred Crag",
+    "Wingmate Roc",
     "Witness Protection",
     "Youthful Valkyrie",
     "Zombify",
@@ -408,7 +460,6 @@
     {
       "name": "Angel of Vitality",
       "unsupported": [
-        "replacement_effect",
         "api:ReplaceEffect"
       ]
     },
@@ -432,18 +483,6 @@
       ]
     },
     {
-      "name": "Authority of the Consuls",
-      "unsupported": [
-        "replacement_effect"
-      ]
-    },
-    {
-      "name": "Azorius Guildgate",
-      "unsupported": [
-        "replacement_effect"
-      ]
-    },
-    {
       "name": "Banner of Kinship",
       "unsupported": [
         "replacement_effect",
@@ -463,18 +502,6 @@
       ]
     },
     {
-      "name": "Bloodfell Caves",
-      "unsupported": [
-        "replacement_effect"
-      ]
-    },
-    {
-      "name": "Blossoming Sands",
-      "unsupported": [
-        "replacement_effect"
-      ]
-    },
-    {
       "name": "Bolt Bend",
       "unsupported": [
         "api:ChangeTargets"
@@ -484,12 +511,6 @@
       "name": "Boros Charm",
       "unsupported": [
         "api:Charm"
-      ]
-    },
-    {
-      "name": "Boros Guildgate",
-      "unsupported": [
-        "replacement_effect"
       ]
     },
     {
@@ -582,24 +603,6 @@
       ]
     },
     {
-      "name": "Dimir Guildgate",
-      "unsupported": [
-        "replacement_effect"
-      ]
-    },
-    {
-      "name": "Diregraf Ghoul",
-      "unsupported": [
-        "replacement_effect"
-      ]
-    },
-    {
-      "name": "Dismal Backwater",
-      "unsupported": [
-        "replacement_effect"
-      ]
-    },
-    {
       "name": "Drakuseth, Maw of Flames",
       "unsupported": [
         "api:DamageResolve"
@@ -638,6 +641,12 @@
       ]
     },
     {
+      "name": "Fireball",
+      "unsupported": [
+        "static:RaiseCost"
+      ]
+    },
+    {
       "name": "Fishing Pole",
       "unsupported": [
         "trigger:Untaps",
@@ -669,15 +678,15 @@
       ]
     },
     {
-      "name": "Golgari Guildgate",
+      "name": "Gratuitous Violence",
       "unsupported": [
-        "replacement_effect"
+        "api:ReplaceEffect"
       ]
     },
     {
-      "name": "Gruul Guildgate",
+      "name": "Grim Affliction",
       "unsupported": [
-        "replacement_effect"
+        "api:Proliferate"
       ]
     },
     {
@@ -696,18 +705,6 @@
       "name": "Hare Apparent",
       "unsupported": [
         "keyword:A deck can have any number of cards named CARDNAME."
-      ]
-    },
-    {
-      "name": "Izzet Guildgate",
-      "unsupported": [
-        "replacement_effect"
-      ]
-    },
-    {
-      "name": "Jungle Hollow",
-      "unsupported": [
-        "replacement_effect"
       ]
     },
     {
@@ -757,7 +754,6 @@
     {
       "name": "Maze's End",
       "unsupported": [
-        "replacement_effect",
         "api:WinsGame"
       ]
     },
@@ -777,12 +773,6 @@
       "name": "Nine-Lives Familiar",
       "unsupported": [
         "api:DelayedTrigger"
-      ]
-    },
-    {
-      "name": "Orzhov Guildgate",
-      "unsupported": [
-        "replacement_effect"
       ]
     },
     {
@@ -817,27 +807,9 @@
       ]
     },
     {
-      "name": "Rakdos Guildgate",
-      "unsupported": [
-        "replacement_effect"
-      ]
-    },
-    {
       "name": "Redcap Gutter-Dweller",
       "unsupported": [
         "api:Dig"
-      ]
-    },
-    {
-      "name": "Rugged Highlands",
-      "unsupported": [
-        "replacement_effect"
-      ]
-    },
-    {
-      "name": "Scoured Barrens",
-      "unsupported": [
-        "replacement_effect"
       ]
     },
     {
@@ -850,18 +822,6 @@
       "name": "Seeker's Folly",
       "unsupported": [
         "api:Charm"
-      ]
-    },
-    {
-      "name": "Selesnya Guildgate",
-      "unsupported": [
-        "replacement_effect"
-      ]
-    },
-    {
-      "name": "Simic Guildgate",
-      "unsupported": [
-        "replacement_effect"
       ]
     },
     {
@@ -905,81 +865,9 @@
       ]
     },
     {
-      "name": "Swiftwater Cliffs",
-      "unsupported": [
-        "replacement_effect"
-      ]
-    },
-    {
       "name": "Sylvan Scavenging",
       "unsupported": [
         "api:Charm"
-      ]
-    },
-    {
-      "name": "Temple of Abandon",
-      "unsupported": [
-        "replacement_effect"
-      ]
-    },
-    {
-      "name": "Temple of Deceit",
-      "unsupported": [
-        "replacement_effect"
-      ]
-    },
-    {
-      "name": "Temple of Enlightenment",
-      "unsupported": [
-        "replacement_effect"
-      ]
-    },
-    {
-      "name": "Temple of Epiphany",
-      "unsupported": [
-        "replacement_effect"
-      ]
-    },
-    {
-      "name": "Temple of Malady",
-      "unsupported": [
-        "replacement_effect"
-      ]
-    },
-    {
-      "name": "Temple of Malice",
-      "unsupported": [
-        "replacement_effect"
-      ]
-    },
-    {
-      "name": "Temple of Mystery",
-      "unsupported": [
-        "replacement_effect"
-      ]
-    },
-    {
-      "name": "Temple of Plenty",
-      "unsupported": [
-        "replacement_effect"
-      ]
-    },
-    {
-      "name": "Temple of Silence",
-      "unsupported": [
-        "replacement_effect"
-      ]
-    },
-    {
-      "name": "Temple of Triumph",
-      "unsupported": [
-        "replacement_effect"
-      ]
-    },
-    {
-      "name": "Thornwood Falls",
-      "unsupported": [
-        "replacement_effect"
       ]
     },
     {
@@ -989,15 +877,14 @@
       ]
     },
     {
-      "name": "Tranquil Cove",
+      "name": "Twinflame Tyrant",
       "unsupported": [
-        "replacement_effect"
+        "api:ReplaceEffect"
       ]
     },
     {
       "name": "Uncharted Haven",
       "unsupported": [
-        "replacement_effect",
         "api:ChooseColor"
       ]
     },
@@ -1056,12 +943,6 @@
       ]
     },
     {
-      "name": "Wind-Scarred Crag",
-      "unsupported": [
-        "replacement_effect"
-      ]
-    },
-    {
       "name": "Wishclaw Talisman",
       "unsupported": [
         "api:ChoosePlayer"
@@ -1100,13 +981,6 @@
       "name": "Giant Cindermaw",
       "unsupported": [
         "static:CantGainLife"
-      ]
-    },
-    {
-      "name": "Gratuitous Violence",
-      "unsupported": [
-        "replacement_effect",
-        "api:ReplaceEffect"
       ]
     },
     {
@@ -1153,19 +1027,12 @@
       "unsupported": [
         "api:EndTurn"
       ]
-    },
-    {
-      "name": "Twinflame Tyrant",
-      "unsupported": [
-        "replacement_effect",
-        "api:ReplaceEffect"
-      ]
     }
   ],
   "most_common_unsupported": [
     [
       "replacement_effect",
-      53
+      16
     ],
     [
       "api:Charm",
