@@ -432,7 +432,13 @@ def _handle_dig(ctx: AbilityContext) -> None:
     change_num = int(ctx.params.get("ChangeNum$", "1"))
     change_valid_str = ctx.params.get("ChangeValid$", "Card")
     dest_str = ctx.params.get("DestinationZone$", "Hand")
-    rest_str = ctx.params.get("RestDestination$", "Graveyard")
+    # Support both RestDestination$ and DestinationZone2$ (Forge uses both)
+    rest_str = ctx.params.get("RestDestination$",
+                              ctx.params.get("DestinationZone2$", "Graveyard"))
+    # LibraryPosition$ -1 means bottom of library
+    lib_pos = ctx.params.get("LibraryPosition$", "")
+    if lib_pos == "-1" and rest_str.lower() == "library":
+        rest_str = "LibraryBottom"
 
     library = ctx.controller.zone(ZoneType.LIBRARY)
 
@@ -527,7 +533,8 @@ def _handle_surveil(ctx: AbilityContext) -> None:
     """
     from ..zone import ZoneType
 
-    surveil_num = int(ctx.params.get("SurveilNum$", "1"))
+    # Support both SurveilNum$ and Amount$ (Forge uses both)
+    surveil_num = int(ctx.params.get("SurveilNum$", ctx.params.get("Amount$", "1")))
     library = ctx.controller.zone(ZoneType.LIBRARY)
 
     # Remove top SurveilNum$ cards from library

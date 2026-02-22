@@ -937,3 +937,199 @@ class TestTwoPiles:
             game=game, controller=p1, card=source,
         )
         assert len(p1.zone(ZoneType.HAND)) == 0
+
+
+class TestForgeCardPatterns:
+    """Test with parameter patterns from actual Forge card scripts."""
+
+    def test_squad_rallier_pattern(self):
+        """Squad Rallier: Dig 4, pick 1 creature → hand, rest → library bottom.
+        Uses DestinationZone2$ and LibraryPosition$ -1 from real Forge script.
+        """
+        p1 = _make_player(1)
+        p2 = _make_player(2)
+        library = p1.zone(ZoneType.LIBRARY)
+        # Stack: top→ Creature, NonCreature, Creature, NonCreature (4 cards)
+        c1 = Card(card_id=101, name="Bear", owner_id=1, types=["Creature"], power=2, toughness=2)
+        c2 = Card(card_id=102, name="Bolt", owner_id=1, types=["Instant"])
+        c3 = Card(card_id=103, name="Elf", owner_id=1, types=["Creature"], power=1, toughness=1)
+        c4 = Card(card_id=104, name="Shock", owner_id=1, types=["Instant"])
+        for c in [c4, c3, c2, c1]:  # add in reverse so c1 is on top
+            library.add(c)
+
+        game = _make_game(p1, p2)
+        engine = build_default_engine()
+        source = Card(card_id=999, name="Squad Rallier", owner_id=1)
+
+        engine.execute(
+            params={
+                "api_type": "Dig",
+                "DigNum$": "4",
+                "ChangeNum$": "1",
+                "ChangeValid$": "Creature",
+                "DestinationZone$": "Hand",
+                "DestinationZone2$": "Library",
+                "LibraryPosition$": "-1",
+            },
+            game=game, controller=p1, card=source,
+        )
+
+        hand = p1.zone(ZoneType.HAND)
+        assert len(hand) == 1
+        assert hand.cards[0].is_creature()
+        # Rest should be at bottom of library (position 0)
+        assert len(library) == 3
+
+    def test_gutless_plunderer_pattern(self):
+        """Gutless Plunderer: Dig 3, pick 1 card → top of library, rest → graveyard.
+        Uses DestinationZone2$ Graveyard and DestinationZone$ Library.
+        """
+        p1 = _make_player(1)
+        p2 = _make_player(2)
+        library = p1.zone(ZoneType.LIBRARY)
+        c1 = Card(card_id=101, name="Alpha", owner_id=1, types=["Creature"], power=1, toughness=1)
+        c2 = Card(card_id=102, name="Beta", owner_id=1, types=["Instant"])
+        c3 = Card(card_id=103, name="Gamma", owner_id=1, types=["Sorcery"])
+        for c in [c3, c2, c1]:
+            library.add(c)
+
+        game = _make_game(p1, p2)
+        engine = build_default_engine()
+        source = Card(card_id=999, name="Gutless Plunderer", owner_id=1)
+
+        engine.execute(
+            params={
+                "api_type": "Dig",
+                "DigNum$": "3",
+                "ChangeNum$": "1",
+                "ChangeValid$": "Card",
+                "DestinationZone$": "Library",
+                "DestinationZone2$": "Graveyard",
+            },
+            game=game, controller=p1, card=source,
+        )
+
+        graveyard = p1.zone(ZoneType.GRAVEYARD)
+        # 1 card picked → library, 2 rest → graveyard
+        assert len(library) == 1
+        assert len(graveyard) == 2
+
+    def test_cephalid_inkmage_surveil_amount(self):
+        """Cephalid Inkmage: DB$ Surveil | Amount$ 3.
+        Uses Amount$ instead of SurveilNum$ — tests compatibility.
+        """
+        p1 = _make_player(1)
+        p2 = _make_player(2)
+        library = p1.zone(ZoneType.LIBRARY)
+        c1 = Card(card_id=101, name="Card A", owner_id=1, types=["Creature"], power=1, toughness=1)
+        c2 = Card(card_id=102, name="Card B", owner_id=1, types=["Instant"])
+        c3 = Card(card_id=103, name="Card C", owner_id=1, types=["Sorcery"])
+        for c in [c3, c2, c1]:
+            library.add(c)
+
+        game = _make_game(p1, p2)
+        engine = build_default_engine()
+        source = Card(card_id=999, name="Cephalid Inkmage", owner_id=1)
+
+        engine.execute(
+            params={
+                "api_type": "Surveil",
+                "Amount$": "3",
+            },
+            game=game, controller=p1, card=source,
+        )
+
+        # Auto-mode surveil keeps all on top
+        assert len(library) == 3
+        assert len(p1.zone(ZoneType.GRAVEYARD)) == 0
+
+    def test_multiple_digs_no_interference(self):
+        """Two consecutive Dig effects should not interfere with each other."""
+        p1 = _make_player(1)
+        p2 = _make_player(2)
+        library = p1.zone(ZoneType.LIBRARY)
+        for i in range(10):
+            c = Card(card_id=100 + i, name=f"Card {i}", owner_id=1,
+                     types=["Creature"], power=1, toughness=1)
+            library.add(c)
+
+        game = _make_game(p1, p2)
+        engine = build_default_engine()
+        source = Card(card_id=999, name="Double Dig", owner_id=1)
+
+        # First dig: 3 cards, pick 1 creature → hand
+        engine.execute(
+            params={
+                "api_type": "Dig",
+                "DigNum$": "3",
+                "ChangeNum$": "1",
+                "ChangeValid$": "Creature",
+                "DestinationZone$": "Hand",
+                "RestDestination$": "Graveyard",
+            },
+            game=game, controller=p1, card=source,
+        )
+
+        assert len(p1.zone(ZoneType.HAND)) == 1
+        assert len(p1.zone(ZoneType.GRAVEYARD)) == 2
+        assert len(library) == 7
+
+        # Second dig: 3 more cards, pick 1 creature → hand
+        engine.execute(
+            params={
+                "api_type": "Dig",
+                "DigNum$": "3",
+                "ChangeNum$": "1",
+                "ChangeValid$": "Creature",
+                "DestinationZone$": "Hand",
+                "RestDestination$": "Graveyard",
+            },
+            game=game, controller=p1, card=source,
+        )
+
+        assert len(p1.zone(ZoneType.HAND)) == 2
+        assert len(p1.zone(ZoneType.GRAVEYARD)) == 4
+        assert len(library) == 4
+
+    def test_dig_then_surveil_combo(self):
+        """Dig followed by Surveil — both should work correctly in sequence."""
+        p1 = _make_player(1)
+        p2 = _make_player(2)
+        library = p1.zone(ZoneType.LIBRARY)
+        for i in range(8):
+            c = Card(card_id=100 + i, name=f"Card {i}", owner_id=1,
+                     types=["Creature"], power=1, toughness=1)
+            library.add(c)
+
+        game = _make_game(p1, p2)
+        engine = build_default_engine()
+        source = Card(card_id=999, name="Combo Card", owner_id=1)
+
+        # Dig 3, pick 1 → hand
+        engine.execute(
+            params={
+                "api_type": "Dig",
+                "DigNum$": "3",
+                "ChangeNum$": "1",
+                "ChangeValid$": "Creature",
+                "DestinationZone$": "Hand",
+                "RestDestination$": "Graveyard",
+            },
+            game=game, controller=p1, card=source,
+        )
+
+        assert len(p1.zone(ZoneType.HAND)) == 1
+        assert len(library) == 5
+
+        # Surveil 2 (auto-mode keeps all on top)
+        engine.execute(
+            params={
+                "api_type": "Surveil",
+                "SurveilNum$": "2",
+            },
+            game=game, controller=p1, card=source,
+        )
+
+        # Surveil auto-keeps → library still 5
+        assert len(library) == 5
+        assert len(p1.zone(ZoneType.HAND)) == 1
