@@ -236,11 +236,8 @@ class SequentialObservationEncoder(nn.Module):
         if state_name in INTERACTION_STATES:
             vec[INTERACTION_STATES.index(state_name)] = 1.0
         card_id = pending.get("card_id")
-        if card_id is not None and game is not None:
-            try:
-                card = game.find_card(int(card_id))
-            except (ValueError, TypeError):
-                card = None
+        if card_id is not None:
+            card = self._lookup_card(observation, game, card_id)
             if card is not None:
                 base = len(INTERACTION_STATES)
                 effect = effect_vector_for(card)
@@ -308,23 +305,74 @@ class SequentialObservationEncoder(nn.Module):
         zone_entries = player_entry.get("zones", {}).get(zone_name, [])
         cards: List[Card] = []
         
-        if game is not None:
-            # If we have the game object, we can get the exact cards.
-            # However, we must ensure we are looking at the *same* player and zone as the observation.
-            # The observation is a snapshot.
-            # Ideally, we use the IDs in the observation to find the cards in the game.
-            for entry in zone_entries:
-                card_id = entry.get("id")
-                if card_id is not None:
-                    try:
-                        card = game.find_card(int(card_id))
-                        if card:
-                            cards.append(card)
-                    except:
-                        pass
-        else:
-            # Fallback to reconstruction from observation (less accurate for complex states)
-            # For now, we skip reconstruction as we expect 'game' to be available in self-play.
-            pass
-            
+        for entry in zone_entries:
+            card_id = entry.get("id")
+            if card_id is None:
+                continue
+            card = None
+            if game is not None:
+                try:
+                    card = game.find_card(int(card_id))
+                except (ValueError, TypeError):
+                    card = None
+            if card is None:
+                # Re-encodable path (game is None, or card not found): reconstruct from the
+                # serialized snapshot. This lets the PPO update re-run the encoder over stored
+                # observations (train the encoder + BPTT). Must reproduce the same descriptor
+                # as the live card — verified by an encode(obs,game)==encode(obs,None) parity check.
+                card = self._card_from_entry(entry)
+            if card is not None:
+                cards.append(card)
         return cards
+
+    @staticmethod
+    def _card_from_entry(entry: dict) -> Optional[Card]:
+        """Reconstruct a Card from a serialized observation entry (for re-encoding)."""
+        def _int(v, default=None):
+            if v is None or v == "":
+                return default
+            try:
+                return int(v)
+            except (ValueError, TypeError):
+                return default
+        cid = _int(entry.get("id"))
+        if cid is None:
+            return None
+        card = Card(
+            card_id=cid,
+            name=entry.get("name", "Unknown"),
+            owner_id=_int(entry.get("owner"), 0) or 0,
+            controller_id=_int(entry.get("controller")),
+            mana_cost=entry.get("mana_cost") or None,
+            mana_production=entry.get("mana_production") or None,
+            types=tuple(entry.get("types", ())),
+            subtypes=tuple(entry.get("subtypes", ())),
+            power=_int(entry.get("power")),
+            toughness=_int(entry.get("toughness")),
+            tapped=bool(entry.get("tapped", False)),
+            summoning_sick=bool(entry.get("summoning_sick", False)),
+            damage_marked=_int(entry.get("damage_marked"), 0) or 0,
+            target_types=tuple(entry.get("target_types", ())),
+            keywords={str(k).upper() for k in entry.get("keywords", ())},
+        )
+        counters = entry.get("counters") or {}
+        if isinstance(counters, dict):
+            card.counters = {str(k): int(v) for k, v in counters.items()}
+        return card
+
+    def _lookup_card(self, observation: dict, game: Optional[Game], card_id) -> Optional[Card]:
+        """Find a card by id from the live game, or reconstruct it from the obs snapshot."""
+        if game is not None:
+            try:
+                card = game.find_card(int(card_id))
+                if card is not None:
+                    return card
+            except (ValueError, TypeError):
+                pass
+        cid = str(card_id)
+        for player in observation.get("players", {}).values():
+            for zone_entries in player.get("zones", {}).values():
+                for entry in zone_entries:
+                    if str(entry.get("id")) == cid:
+                        return self._card_from_entry(entry)
+        return None
