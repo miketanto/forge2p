@@ -20,7 +20,7 @@ from forge2p.features.observation_encoder import CardTemplateVocab
 from forge2p.features.sequential_encoder import SequentialObservationEncoder
 from forge2p.phase import PhaseType
 from forge2p.rl.aggro_bot import AggroBot
-from forge2p.rl.metrics_logger import MetricsLogger
+from forge2p.rl.metrics_logger import MetricsLogger, TimingMetrics
 from forge2p.rl.rl_self_play import DEVICE, SelfPlayEnv, compute_epsilon
 
 
@@ -298,6 +298,7 @@ def run_episode(
     episode_seed: Optional[int] = None,
     gamma: float = 0.99,
     gae_lambda: float = 0.95,
+    timing_metrics: Optional[TimingMetrics] = None,
 ) -> Tuple[List[Transition], int]:
     if episode_seed is not None:
         observation, info = env.reset(seed=episode_seed)
@@ -351,6 +352,11 @@ def run_episode(
                 deterministic=deterministic,
             )
         hidden_pool[acting_player] = next_state
+        # Behavioral instant-timing metrics: observe the AGENT's decision BEFORE it is
+        # applied, while the pre-action interaction state and target are still resolvable
+        # (record_step self-filters to the agent's own priority). See metrics_logger.py.
+        if timing_metrics is not None and not use_opponent:
+            timing_metrics.record_step(env, action_idx, agent_id)
         new_observation, _, terminated, truncated, info = env.step(action_idx)
         if not use_opponent:
             transitions.append(
@@ -740,6 +746,10 @@ def train_self_play(config: Optional[PPOSelfPlayEncoderConfig] = None) -> None:
             opponent_policy = fixed_bot
             opponent_path = None
 
+        # Behavioral instant-timing metrics only make sense on the timing deck
+        # (the mirror has no instants); skip the overhead otherwise.
+        timing_metrics = TimingMetrics() if cfg.scenario == "timing" else None
+
         transitions, winner = run_episode(
             env,
             policy,
@@ -748,6 +758,7 @@ def train_self_play(config: Optional[PPOSelfPlayEncoderConfig] = None) -> None:
             episode_seed=episode_seed,
             gamma=cfg.gamma,
             gae_lambda=cfg.gae_lambda,
+            timing_metrics=timing_metrics,
         )
         buffer.extend(transitions)
         win_history.append(1.0 if winner == env.game.players[0].player_id else 0.0)
@@ -772,6 +783,15 @@ def train_self_play(config: Optional[PPOSelfPlayEncoderConfig] = None) -> None:
                 buffer_len=len(buffer),
                 opponent=("checkpoint" if opponent_path is not None else "self"),
             )
+            if timing_metrics is not None:
+                # Raw per-episode counts -> timing.csv (derive rates offline; see
+                # docs/INSTANT_TIMING_PLAN.md step 4). win lets us correlate the
+                # CTAB/RSBT learning curves with the win-rate gap (the headline figure).
+                logger.log_timing(
+                    episode=episode,
+                    win=win_history[-1],
+                    **timing_metrics.finalize_episode(),
+                )
 
         # Progress Bar Logic
         elapsed = time.time() - start_time
