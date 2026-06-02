@@ -90,6 +90,8 @@ _DEFAULTS: Dict[str, EffectDescriptor] = {
     "volt strike": _dmg(3),       # transfer-eval twin of Lightning Bolt (same effect, new name)
     "drill shot": _dmg(3),
     "thornblast": _dmg(3),        # green-flavored 3-damage burn (L4a transfer twin)
+    "searing blast": _dmg(5),     # L5 novel damage card (interpolated magnitude)
+    "wild surge": _buff(2, 2),    # L5 novel buff card (interpolated magnitude)
     "shock": _dmg(2),
     "firebolt": _dmg(2),
     "burst lightning": _dmg(2),

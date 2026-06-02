@@ -68,6 +68,12 @@ GREEN_FLAVOR = {"land": "Forest", "mana": "G", "agent_cre": "Grizzly", "agent_co
 # targeting (Phase 1) generalizes to a class the race agent never trained on.
 RED_BUFF_FLAVOR = {**RED_FLAVOR, "instant": "Combat Trick", "instant_cost": "R",
                    "instant_targets": ("Creature",)}
+# L5: novel UNSEEN cards with partially-similar (interpolated) effect vectors. Does behavior
+# track the effect vector (damage->enemy/face, buff->own) or the agent's fixed habit?
+L5_DAMAGE_FLAVOR = {**RED_FLAVOR, "instant": "Searing Blast", "instant_cost": "R",
+                    "instant_targets": ("Player", "Creature")}   # 5 dmg (vs trained 3)
+L5_BUFF_FLAVOR = {**RED_FLAVOR, "instant": "Wild Surge", "instant_cost": "R",
+                  "instant_targets": ("Creature",)}              # +2/+2 (novel buff)
 
 
 def build_race_env(La: int, Lo: int, Ca: int, opp_powers: Sequence[int],

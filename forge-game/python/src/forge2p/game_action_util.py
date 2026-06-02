@@ -505,8 +505,23 @@ def _register_default_content() -> None:
         from .card import TemporaryEffect
         target.temporary_effects.append(TemporaryEffect(power_mod=3, toughness_mod=3))
 
+    def searing_blast(context: SpellContext, target: Optional[object]) -> None:
+        # L5 novel card: 5 damage (a damage-class effect vector the agent never trained on).
+        if target is None:
+            raise ValueError("Searing Blast requires a target")
+        deal_damage(target, 5, source_id=context.source.card_id, game=context.game)
+
+    def wild_surge(context: SpellContext, target: Optional[object]) -> None:
+        # L5 novel card: +2/+2 EOT (a buff-class effect vector with a novel magnitude).
+        if target is None or not (isinstance(target, Card) and target.is_creature()):
+            raise ValueError("Wild Surge requires a creature target")
+        from .card import TemporaryEffect
+        target.temporary_effects.append(TemporaryEffect(power_mod=2, toughness_mod=2))
+
     register_spell_effect("Drill Shot", drill_shot)
     register_spell_effect("Lightning Bolt", lightning_bolt)
+    register_spell_effect("Searing Blast", searing_blast)  # L5 novel damage card (5 dmg)
+    register_spell_effect("Wild Surge", wild_surge)         # L5 novel buff card (+2/+2)
     # Volt Strike is a deliberate same-effect, different-name twin of Lightning Bolt
     # (3 damage). It exists for the card-understanding TRANSFER eval: train on Bolt, eval
     # on Volt Strike — if timing holds, the policy learned the effect, not the card name.
