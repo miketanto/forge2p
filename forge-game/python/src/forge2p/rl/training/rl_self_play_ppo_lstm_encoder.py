@@ -82,12 +82,14 @@ class PPOSelfPlayEncoderConfig:
     scenario: str = "mirror"  # "mirror" (legacy) or "timing" (Tempo vs Aggro instant-timing study)
     main_only_instants: bool = False  # MAIN_ONLY ablation arm: suppress off-turn instant casts (sorcery speed)
     use_name_embedding: bool = True   # False -> NAME-BLIND cards (seen by what they do, not their name)
+    board_pool: bool = False          # True -> pool each board's card features into the decision context
 
 
 def _build_observation_encoder(
     card_embedding_dim: int,
     global_dim: int = 64,
     use_name_embedding: bool = True,
+    board_pool: bool = False,
 ) -> SequentialObservationEncoder:
     vocab = CardTemplateVocab()
     return SequentialObservationEncoder(
@@ -97,6 +99,7 @@ def _build_observation_encoder(
         card_embedding_dim=card_embedding_dim,
         global_dim=global_dim,
         use_name_embedding=use_name_embedding,
+        board_pool=board_pool,
     )
 
 
@@ -692,6 +695,7 @@ def _policy_for_config(
     encoder = _build_observation_encoder(
         cfg.card_embedding_dim,
         use_name_embedding=cfg.use_name_embedding,
+        board_pool=cfg.board_pool,
     )
     # action_dim_override and use_card_action_embeddings are ignored as we use fixed slot architecture
     
@@ -706,9 +710,11 @@ def _policy_from_checkpoint(
     try:
         saved = torch.load(checkpoint_path, map_location=DEVICE)
         saved_cfg = saved.get("config", {}) if isinstance(saved, dict) else {}
+        from dataclasses import replace
         if "use_name_embedding" in saved_cfg:
-            from dataclasses import replace
             cfg = replace(cfg, use_name_embedding=bool(saved_cfg["use_name_embedding"]))
+        if "board_pool" in saved_cfg:
+            cfg = replace(cfg, board_pool=bool(saved_cfg["board_pool"]))
     except Exception:
         pass
     policy = _policy_for_config(cfg)
@@ -1160,6 +1166,13 @@ def main() -> None:
              "agent to read effects, not memorize card identities (intuition transfer).",
     )
     parser.add_argument(
+        "--board-pool",
+        action="store_true",
+        help="Pool each board's per-card functional features into the decision context so "
+             "the policy can SEE the board (not just life/mana). The net learns what to read "
+             "(no life_diff/clock hardcode) — minimal fix for the board-blind decision gap.",
+    )
+    parser.add_argument(
         "--main-only-instants",
         action="store_true",
         help="MAIN_ONLY ablation arm (step 5): suppress off-turn instant casts so instants "
@@ -1209,6 +1222,7 @@ def main() -> None:
         decision_point_mode=args.decision_point_mode,
         scenario=args.scenario,
         use_name_embedding=not args.name_blind,
+        board_pool=args.board_pool,
         main_only_instants=args.main_only_instants,
     )
     train_self_play(config)

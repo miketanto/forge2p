@@ -49,6 +49,7 @@ class SequentialObservationEncoder(nn.Module):
         card_embedding_dim: int = 32,
         global_dim: int = 64,
         use_name_embedding: bool = True,
+        board_pool: bool = False,
     ) -> None:
         super().__init__()
         self.vocab = card_vocab
@@ -60,12 +61,23 @@ class SequentialObservationEncoder(nn.Module):
         self.card_encoder = CardFeatureEncoder(card_vocab, embedding_dim=card_embedding_dim,
                                                use_name_embedding=use_name_embedding)
         self.card_dim = self.card_encoder.output_dim
-        
+
+        # board_pool=True wires the BOARD into the decision context: a learned mean+max pool
+        # of each side's per-card functional features is appended to the global vector, so
+        # the policy's LSTM/value see an aggregate of what's on each board (not just life/
+        # mana). This is the MINIMAL, unbiased fix for the "board never reaches the decision"
+        # gap — the net learns WHAT to read from the board (power for racing, a combo piece's
+        # effect, etc.); we do NOT hand it life_diff/clock-ratio (which would presume the
+        # board-life race is the only win axis and break for mill/combo). See INTUITION_FRAMEWORK.
+        self.board_pool = board_pool
+
         # Global Feature Encoder
         # Life (2) + Turn (1) + Phase (len) + Mana (2) + Stack (1) = 6 + len(phases)
         # + the pending-action block (the spell currently being resolved + interaction
         #   state) so target selection can be conditioned on what the spell does.
-        self.raw_global_dim = 2 + 1 + len(self.phase_order) + 2 + 1 + PENDING_ACTION_DIM
+        # + (board_pool) mean+max pool of own & opp board card features (4 * card_dim).
+        self.raw_global_dim = (2 + 1 + len(self.phase_order) + 2 + 1 + PENDING_ACTION_DIM
+                               + (4 * self.card_dim if board_pool else 0))
         self.global_mlp = nn.Sequential(
             nn.Linear(self.raw_global_dim, global_dim),
             nn.LayerNorm(global_dim),
@@ -125,23 +137,24 @@ class SequentialObservationEncoder(nn.Module):
         perspective = players[perspective_id]
         opponent = players[opponent_id] if opponent_id else {}
 
-        # 1. Global Features
-        global_vec = self._encode_global(observation, perspective, opponent, game)
-        global_emb = self.global_mlp(global_vec)
-
-        # 2. Card Slots
-        # Hand (mine)
+        # Card Slots (computed first so the board can be pooled INTO the global context).
         hand_cards = self._resolve_cards(game, perspective, "HAND")
         hand_embs = self._encode_slots(hand_cards, self.hand_size, is_mine=1.0)
-
-        # My Battlefield (mine)
         my_board_cards = self._resolve_cards(game, perspective, "BATTLEFIELD")
         my_board_embs = self._encode_slots(my_board_cards, self.board_size, is_mine=1.0)
-
-        # Opponent Battlefield (theirs)
         opp_board_cards = self._resolve_cards(game, opponent, "BATTLEFIELD")
         opp_board_embs = self._encode_slots(opp_board_cards, self.opp_board_size, is_mine=0.0)
-        
+
+        # 1. Global Features (+ learned board pool so the decision context sees the board).
+        global_vec = self._encode_global(observation, perspective, opponent, game)
+        if self.board_pool:
+            global_vec = torch.cat([
+                global_vec,
+                self._zone_pool(my_board_embs, my_board_cards),
+                self._zone_pool(opp_board_embs, opp_board_cards),
+            ], dim=-1)
+        global_emb = self.global_mlp(global_vec)
+
         # 3. Player Slots (Opponent, Self) - Matching Env Order 50, 51
         # Env: 50=Opponent, 51=Self
         opp_player_emb = self._encode_player(opponent, is_opponent=1.0)
@@ -200,6 +213,15 @@ class SequentialObservationEncoder(nn.Module):
         pending = self._encode_pending_action(observation, game)
 
         return torch.cat([life, turn, phase_vector, mana, stack, pending], dim=-1)
+
+    def _zone_pool(self, slot_embs: Tensor, cards: List[Card]) -> Tensor:
+        """Mean+max pool of a zone's PRESENT card features -> (2 * card_dim). Gives the
+        decision context a learned aggregate of the board (the net decides what to read)."""
+        n = min(len(cards), int(slot_embs.shape[0]))
+        if n == 0:
+            return torch.zeros(2 * self.card_dim, dtype=torch.float32, device=self.device)
+        present = slot_embs[:n]  # _encode_slots packs real cards first, zero-pads the rest
+        return torch.cat([present.mean(dim=0), present.max(dim=0).values], dim=-1)
 
     def _encode_pending_action(self, observation: dict, game: Optional[Game]) -> Tensor:
         """Encode the spell currently being resolved (if any) + the interaction state.
