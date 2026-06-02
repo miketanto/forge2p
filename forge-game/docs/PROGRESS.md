@@ -187,3 +187,23 @@ The strategy memo `docs/RL_STRATEGY.md` (dated 2025-02-22, **"Status: Discussion
 **What must be true first:** there are **currently no reported training results, no agent-strength evaluation, and no implemented priority-noise mitigation**. Today the contribution is "the environment + a rigorous problem framing," which is not yet a paper. The credibility gap to close is exactly steps 5/6/10 above: demonstrate that the mitigations yield a measurably stronger agent.
 
 **Prior work to position against:** Forge's own AI is rules-based heuristics; academic MTG work has focused on deckbuilding and small rule subsets (and the "MTG is Turing-complete" results underscore the game's formal complexity); CCG-RL literature centers on Hearthstone (simulator agents, large branching factor); AlphaZero/MuZero (perfect-information) and DeepStack/Pluribus (imperfect-information) anchor the algorithmic side. forge2p's distinguishing pitch is **(a) full-rules fidelity via Forge-script compatibility rather than a toy subset, and (b) a real public human-replay corpus (17lands) for imitation warm-start** — provided the learning results to back it materialize.
+
+---
+
+## 2026-06-02 — Instant-timing study: cold-start finding + TempoBot + ablation preview
+
+Steps 1–5 of `docs/INSTANT_TIMING_PLAN.md` are now CODE-complete (env decision-point gate, Combat Trick, timing decks, trainer plumbing, behavioral metrics, and the MAIN_ONLY ablation arm). Running it surfaced the real blocker — and a fix.
+
+**The blocker is a sparse-reward COLD START, not an unwinnable deck.** The `timing_v1` run (1500 ep, PPO from scratch, Tempo vs fixed AggroBot) sat at **0% win-rate the entire run** — never won once. Diagnosis (probes, not assumptions):
+- Uniform-**random** Tempo vs AggroBot: **0/200**. Games last **~11.7 turns** and the AggroBot ends at **~17–18 life** (barely scratched) — Tempo casts its removal/creatures but plays purely reactively and never closes.
+- **AggroBot driving the Tempo deck** (aggressive line on a control deck — wrong strategy): **0/100**.
+- So from-scratch PPO gets **no positive reward to bootstrap from**: exploration never stumbles into a win.
+
+**`TempoBot` (`rl/tempo_bot.py`) proves the deck is winnable and is the demonstrator that breaks the cold start.** A competent control heuristic (Murder the un-burnable 5/5 bombs, block to survive, snap the Combat Trick at the blocks-pending window, hold removal for the biggest threat, never self-burn):
+- **Beats AggroBot 70–76%** — the deck is fine; 0% was cold-start.
+- **Ablation hypothesis (H1) previewed on the heuristic:** RESPONSE_WINDOWS **76%** vs MAIN_ONLY **32%** over 150 games each — a **44 pp** margin purely from off-turn instant timing. The ablation machinery measures a large, real effect.
+- **Validates `TimingMetrics` end-to-end:** TempoBot scores **CTAB 1.0, RSBT 0.996, M6 0.0, RHIW-hold 1.0** — the expert reference a trained agent should climb toward.
+
+**Next action (revised):** do NOT relaunch from-scratch PPO on `timing` — it will sit at 0%. Instead behavior-clone `TempoBot` on the Tempo deck (mirror `imitation/bc_from_scripted.py`, which BC's AggroBot for the mirror), then PPO-fine-tune from that warm start, on the decision-point gate, for BOTH arms (`--main-only-instants` on/off), ≥5 seeds each. Success (per plan step 6): RESPONSE_WINDOWS beats MAIN_ONLY with non-overlapping Wilson CIs AND CTAB/RSBT curves climb with/ahead of the WR gap. The heuristic already shows the gap exists (44 pp); the open question is whether a *learning* agent discovers the timing.
+
+**Caveat / hazard:** a second session was committing to this same branch concurrently (observed: two trainer processes both wrote `training_runs/timing_v1/`, doubling `episodes.csv` rows — that run's CSV is unreliable, but every WR reading was 0% regardless). Coordinate before launching shared-name runs.
