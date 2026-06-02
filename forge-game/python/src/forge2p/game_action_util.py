@@ -512,6 +512,9 @@ def _register_default_content() -> None:
     # on Volt Strike — if timing holds, the policy learned the effect, not the card name.
     # Its effect signature is registered identically in effect_descriptors.py.
     register_spell_effect("Volt Strike", lightning_bolt)
+    # Thornblast: a GREEN-flavored 3-damage burn with a brand-new name, for the L4a
+    # transfer eval (green_read) — different cards, same effect class (damage).
+    register_spell_effect("Thornblast", lightning_bolt)
     register_spell_effect("Giant Growth", giant_growth)
     register_spell_effect("Combat Trick", combat_trick)
 

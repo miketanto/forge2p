@@ -54,9 +54,19 @@ def _filler_player(pid: int, name: str, base: int) -> Player:
     return p
 
 
+# Flavors swap card names / colors / the damage-instant identity while holding the race
+# math fixed. RED is the training flavor (race_read); GREEN is the L4a transfer flavor
+# (different cards, same effect class — a new-named 3-damage burn, Thornblast).
+RED_FLAVOR = {"land": "Mountain", "mana": "R", "agent_cre": "Striker", "agent_cost": "1R",
+              "instant": "Lightning Bolt", "instant_cost": "R", "opp_cre": "Threat"}
+GREEN_FLAVOR = {"land": "Forest", "mana": "G", "agent_cre": "Grizzly", "agent_cost": "1G",
+                "instant": "Thornblast", "instant_cost": "G", "opp_cre": "Beast"}
+
+
 def build_race_env(La: int, Lo: int, Ca: int, opp_powers: Sequence[int],
-                   decision_point_mode: bool = True, seed: int = 0) -> SequentialForge2PEnv:
-    """Construct the controlled race board with the agent on its main, Bolt in hand."""
+                   decision_point_mode: bool = True, seed: int = 0,
+                   flavor: Optional[Dict] = None) -> SequentialForge2PEnv:
+    """Construct the controlled race board with the agent on its main, an instant in hand."""
     random.seed(seed)
     torch.manual_seed(seed)
     a = _filler_player(AGENT_ID, "Agent", 10_000)
@@ -66,15 +76,20 @@ def build_race_env(La: int, Lo: int, Ca: int, opp_powers: Sequence[int],
                                forbid_selection_cancellation=True,
                                decision_point_mode=decision_point_mode)
     env.reset()
-    configure_race_board(env, La, Lo, Ca, opp_powers)
+    configure_race_board(env, La, Lo, Ca, opp_powers, flavor=flavor)
     return env
 
 
 def configure_race_board(env: SequentialForge2PEnv, La: int, Lo: int, Ca: int,
-                         opp_powers: Sequence[int]) -> None:
+                         opp_powers: Sequence[int], flavor: Optional[Dict] = None,
+                         instant_name: Optional[str] = None,
+                         instant_target_types: Sequence[str] = ("Player", "Creature")) -> None:
     """Configure an (already-reset) env to the race board: agent on its main with one
-    clock creature (Ca) + 3 Mountains + a Lightning Bolt in hand; opponent with the
-    `opp_powers` clock creatures. Shared by the probe harness and the race_read scenario."""
+    clock creature (Ca) + 3 lands + an instant in hand; opponent with the `opp_powers`
+    clock creatures. `flavor` swaps names/colors (default RED); `instant_name`/
+    `instant_target_types` override the in-hand instant (e.g. a Combat Trick for L4b)."""
+    fl = flavor or RED_FLAVOR
+    inst = instant_name or fl["instant"]
     game = env.game
     a, o = game.players[0], game.players[1]
     game.phase_handler.reset(a.player_id)
@@ -98,16 +113,16 @@ def configure_race_board(env: SequentialForge2PEnv, La: int, Lo: int, Ca: int,
         card.tapped = False
         p.zone(ZoneType.BATTLEFIELD).add(card)
 
-    place(a, Card(card_id=50_001, owner_id=a.player_id, name="Striker", mana_cost="1R",
+    place(a, Card(card_id=50_001, owner_id=a.player_id, name=fl["agent_cre"], mana_cost=fl["agent_cost"],
                   types=("Creature",), power=Ca, toughness=max(Ca, 2)))
     for i in range(3):
-        place(a, Card(card_id=50_010 + i, owner_id=a.player_id, name="Mountain",
-                      types=("Land",), mana_production="R"))
-    a.zone(ZoneType.HAND).add(Card(card_id=50_100, owner_id=a.player_id, name="Lightning Bolt",
-                                   mana_cost="R", types=("Instant",),
-                                   target_types=("Player", "Creature")))
+        place(a, Card(card_id=50_010 + i, owner_id=a.player_id, name=fl["land"],
+                      types=("Land",), mana_production=fl["mana"]))
+    a.zone(ZoneType.HAND).add(Card(card_id=50_100, owner_id=a.player_id, name=inst,
+                                   mana_cost=fl["instant_cost"], types=("Instant",),
+                                   target_types=tuple(instant_target_types)))
     for i, pw in enumerate(opp_powers):
-        place(o, Card(card_id=60_001 + i, owner_id=o.player_id, name=f"Threat{i}",
+        place(o, Card(card_id=60_001 + i, owner_id=o.player_id, name=f"{fl['opp_cre']}{i}",
                       mana_cost="2R", types=("Creature",), power=pw, toughness=min(pw, 3)))
     game.state_based_actions.check()
     while game.phase_handler.current_phase != PhaseType.MAIN_PRECOMBAT:
@@ -186,15 +201,18 @@ def _racer_action(env: SequentialForge2PEnv) -> int:
     return env.OFFSET_PASS if env.OFFSET_PASS in legal else legal[0]
 
 
-def _apply_bolt(env: SequentialForge2PEnv, target_kind: str) -> bool:
-    """Cast the Bolt at face/creature from the agent's main. Returns False if not possible."""
+def _instant_slot(env: SequentialForge2PEnv, instant_name: str):
     mask = env._valid_mask  # pylint: disable=protected-access
-    bolt_slot = None
     for i in range(env.HAND_SIZE):
         c = env._get_hand_card(i)  # pylint: disable=protected-access
-        if c is not None and c.name == "Lightning Bolt" and mask[env.OFFSET_HAND + i]:
-            bolt_slot = env.OFFSET_HAND + i
-            break
+        if c is not None and c.name == instant_name and mask[env.OFFSET_HAND + i]:
+            return env.OFFSET_HAND + i
+    return None
+
+
+def _apply_bolt(env: SequentialForge2PEnv, target_kind: str, instant_name: str = "Lightning Bolt") -> bool:
+    """Cast the instant at face/creature from the agent's main. Returns False if not possible."""
+    bolt_slot = _instant_slot(env, instant_name)
     if bolt_slot is None:
         return False
     env.step(bolt_slot)  # -> SELECT_TARGET
@@ -210,12 +228,14 @@ def _apply_bolt(env: SequentialForge2PEnv, target_kind: str) -> bool:
     return True
 
 
-def oracle_correct(La: int, Lo: int, Ca: int, opp_powers: Sequence[int], seed: int = 0) -> str:
+def oracle_correct(La: int, Lo: int, Ca: int, opp_powers: Sequence[int], seed: int = 0,
+                   flavor: Optional[Dict] = None) -> str:
     """Forward-sim each line to terminal; return which Bolt target wins:
     'face', 'creature', 'either' (both win), or 'neither'."""
+    fl = flavor or RED_FLAVOR
     def wins(kind: str) -> bool:
-        env = build_race_env(La, Lo, Ca, opp_powers, seed=seed)
-        if not _apply_bolt(env, kind):
+        env = build_race_env(La, Lo, Ca, opp_powers, seed=seed, flavor=fl)
+        if not _apply_bolt(env, kind, instant_name=fl["instant"]):
             return False
         return _race_rollout(env)
 
@@ -229,10 +249,11 @@ def oracle_correct(La: int, Lo: int, Ca: int, opp_powers: Sequence[int], seed: i
 
 # --------------------------------------------------------------------------- policy probe
 def probe_policy(policy, La: int, Lo: int, Ca: int, opp_powers: Sequence[int],
-                 seed: int = 0) -> str:
-    """Deterministic policy's Bolt decision on the board: 'face' / 'creature' / 'own' /
+                 seed: int = 0, flavor: Optional[Dict] = None) -> str:
+    """Deterministic policy's instant decision on the board: 'face' / 'creature' / 'own' /
     'hold' / 'other'."""
-    env = build_race_env(La, Lo, Ca, opp_powers, seed=seed)
+    fl = flavor or RED_FLAVOR
+    env = build_race_env(La, Lo, Ca, opp_powers, seed=seed, flavor=fl)
     me = env.game.players[0].player_id
     obs = env._observation()  # pylint: disable=protected-access
     state = policy.initial_state(device=DEVICE)
@@ -245,7 +266,7 @@ def probe_policy(policy, La: int, Lo: int, Ca: int, opp_powers: Sequence[int],
     bolt_slot = None
     for i in range(env.HAND_SIZE):
         c = env._get_hand_card(i)  # pylint: disable=protected-access
-        if c is not None and c.name == "Lightning Bolt":
+        if c is not None and c.name == fl["instant"]:
             bolt_slot = env.OFFSET_HAND + i
             break
     if a != bolt_slot:
@@ -262,6 +283,36 @@ def probe_policy(policy, La: int, Lo: int, Ca: int, opp_powers: Sequence[int],
     if t in (env.OFFSET_SELF_PLAYER,) or (env.OFFSET_MY_BOARD <= t < env.OFFSET_MY_BOARD + env.BOARD_SIZE):
         return "own"
     return "other"
+
+
+def play_policy(policy, La: int, Lo: int, Ca: int, opp_powers: Sequence[int],
+                seed: int = 0, flavor: Optional[Dict] = None, max_steps: int = 400) -> bool:
+    """Play the deterministic policy to terminal vs AggroBot on the board; True iff it wins.
+    Used for the balanced-WR (M-E) metric on transfer flavors with no trainer scenario."""
+    env = build_race_env(La, Lo, Ca, opp_powers, seed=seed, flavor=flavor)
+    me = env.game.players[0].player_id
+    bot = AggroBot(env)
+    obs = env._observation()  # pylint: disable=protected-access
+    state = policy.initial_state(device=DEVICE)
+    done = False
+    steps = 0
+    while not done and steps < max_steps:
+        mask = env._valid_mask  # pylint: disable=protected-access
+        if not np.asarray(mask, bool).any():
+            break
+        acting = env.game.priority_player.player_id
+        if acting == me:
+            with torch.no_grad():
+                a, _, _, _, state, _ = policy.act(obs, mask, env.game, state, me,
+                                                  epsilon=0.0, deterministic=True)
+            a = int(a)
+        else:
+            a, *_ = bot.act(obs, mask, env.game, (None, None), acting)
+            a = int(a)
+        obs, _, term, trunc, _ = env.step(a)
+        done = term or trunc
+        steps += 1
+    return env.game.winner == me
 
 
 # --------------------------------------------------------------------------- reference policies
