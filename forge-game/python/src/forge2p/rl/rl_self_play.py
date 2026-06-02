@@ -498,9 +498,12 @@ class SelfPlayEnv(SequentialForge2PEnv):
         elif variant == "mixed":
             # 4/4 + 3/3 attackers; agent holds Bolt + Combat Trick. Must Bolt the 3/3
             # (3 dmg kills it, not the 4/4) AND pump-block the 4/4. agent_life=3 so any
-            # unanswered attacker is lethal; opp_life=2 wins next turn after stabilizing.
+            # unanswered attacker is lethal -> must remove the Brute AND block the Ogre.
+            # opp_life=6 so Bolt-to-FACE (3 dmg) is NOT a lethal shortcut that bypasses
+            # the targeting decision; after killing both attackers the agent races the
+            # empty opponent down with its 2/2 (no lingering threat -> always closes).
             agent_life = 3
-            opp_life = 2
+            opp_life = 6
             ogre_power, ogre_tough = 4, 4
         else:
             agent_life = rng.choice([5, 6])
