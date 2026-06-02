@@ -112,17 +112,17 @@ class SequentialObservationEncoder(nn.Module):
         global_emb = self.global_mlp(global_vec)
 
         # 2. Card Slots
-        # Hand
+        # Hand (mine)
         hand_cards = self._resolve_cards(game, perspective, "HAND")
-        hand_embs = self._encode_slots(hand_cards, self.hand_size)
-        
-        # My Battlefield
+        hand_embs = self._encode_slots(hand_cards, self.hand_size, is_mine=1.0)
+
+        # My Battlefield (mine)
         my_board_cards = self._resolve_cards(game, perspective, "BATTLEFIELD")
-        my_board_embs = self._encode_slots(my_board_cards, self.board_size)
-        
-        # Opponent Battlefield
+        my_board_embs = self._encode_slots(my_board_cards, self.board_size, is_mine=1.0)
+
+        # Opponent Battlefield (theirs)
         opp_board_cards = self._resolve_cards(game, opponent, "BATTLEFIELD")
-        opp_board_embs = self._encode_slots(opp_board_cards, self.opp_board_size)
+        opp_board_embs = self._encode_slots(opp_board_cards, self.opp_board_size, is_mine=0.0)
         
         # 3. Player Slots (Opponent, Self) - Matching Env Order 50, 51
         # Env: 50=Opponent, 51=Self
@@ -180,7 +180,7 @@ class SequentialObservationEncoder(nn.Module):
 
         return torch.cat([life, turn, phase_vector, mana, stack], dim=-1)
 
-    def _encode_slots(self, cards: List[Card], max_slots: int) -> Tensor:
+    def _encode_slots(self, cards: List[Card], max_slots: int, is_mine: float = 0.0) -> Tensor:
         # Returns (max_slots, card_dim) tensor
         # If cards < max_slots, pad with zeros
         # If cards > max_slots, truncate (or we could handle overflow, but truncation is safer for fixed size)
@@ -201,7 +201,7 @@ class SequentialObservationEncoder(nn.Module):
         for i in range(count):
             card = cards[i]
             indices.append(self.vocab.index_for(card))
-            descriptors.append(self.card_encoder.descriptor_values(card))
+            descriptors.append(self.card_encoder.descriptor_values(card, is_mine))
             
         indices_tensor = torch.tensor(indices, dtype=torch.long, device=self.device)
         descriptors_tensor = torch.tensor(descriptors, dtype=torch.float32, device=self.device)

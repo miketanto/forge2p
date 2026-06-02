@@ -96,8 +96,14 @@ class CardFeatureEncoder(nn.Module):
         # [cmc, power_norm, toughness_norm, power_plus, power_minus,
         #  can_attack, can_block, is_creature, is_land, produces_mana,
         #  tapped, summoning_sick, damage_marked, counter_total,
-        #  targets_player, targets_creature]
-        self._descriptor_size = 16
+        #  targets_player, targets_creature,
+        #  is_controlled_by_me]
+        # The trailing is_controlled_by_me flag is the creature analog of the player
+        # is_opponent flag: the policy's slot scorer is applied identically to every slot
+        # (no positional embedding), so without an ownership feature an identical creature
+        # on my board vs the opponent's board produces identical logits and the agent
+        # cannot tell "my creature" from "their creature" when choosing a target.
+        self._descriptor_size = 17
         token_dim = self.embedding.embedding_dim + self._descriptor_size
         self._token_mlp = nn.Sequential(
             nn.LayerNorm(token_dim),
@@ -114,12 +120,12 @@ class CardFeatureEncoder(nn.Module):
     def descriptor_size(self) -> int:
         return self._descriptor_size
 
-    def encode_card(self, card: Card) -> Tensor:
+    def encode_card(self, card: Card, is_mine: float = 0.0) -> Tensor:
         device = self.embedding.weight.device
         index = self.vocab.index_for(card)
         index_tensor = torch.tensor(index, dtype=torch.long, device=device)
         template_vec = self.embedding(index_tensor)
-        descriptor = self._descriptor_tensor(card, device)
+        descriptor = self._descriptor_tensor(card, device, is_mine)
         combined = torch.cat([template_vec, descriptor], dim=-1)
         return self._project_tokens(combined)
 
@@ -130,7 +136,7 @@ class CardFeatureEncoder(nn.Module):
         combined = torch.cat([template_vecs, descriptors], dim=-1)
         return self._project_tokens(combined)
 
-    def descriptor_values(self, card: Card) -> List[float]:
+    def descriptor_values(self, card: Card, is_mine: float = 0.0) -> List[float]:
         cmc = _estimate_cmc(card.mana_cost) / 6.0
         raw_power = float(card.power or 0)
         raw_toughness = float(card.toughness or 0)
@@ -166,10 +172,11 @@ class CardFeatureEncoder(nn.Module):
             counter_total,
             targets_player,
             targets_creature,
+            float(is_mine),
         ]
 
-    def _descriptor_tensor(self, card: Card, device: torch.device) -> Tensor:
-        return torch.tensor(self.descriptor_values(card), dtype=torch.float32, device=device)
+    def _descriptor_tensor(self, card: Card, device: torch.device, is_mine: float = 0.0) -> Tensor:
+        return torch.tensor(self.descriptor_values(card, is_mine), dtype=torch.float32, device=device)
 
     def _project_tokens(self, combined: Tensor) -> Tensor:
         if combined.dim() == 1:
@@ -336,7 +343,8 @@ class ObservationEncoder(nn.Module):
         zone_features: List[Tensor] = []
         for label, owner, zone_name in self.zone_specs:
             cards = self._resolve_cards(game, perspective if owner == "SELF" else opponent, zone_name)
-            indices, descriptors, stats = self._prepare_zone(label, cards, zone_name)
+            is_mine = 1.0 if owner == "SELF" else 0.0
+            indices, descriptors, stats = self._prepare_zone(label, cards, zone_name, is_mine)
             zone_features.append(self.zone_encoders[label](indices, descriptors, stats))
 
         features = torch.cat([life_tensor, turn_tensor, phase_vector, mana_tensor, *zone_features], dim=-1)
@@ -463,7 +471,7 @@ class ObservationEncoder(nn.Module):
             return float(sum(pool.values()))
         return 0.0
 
-    def _prepare_zone(self, label: str, cards: Sequence[Card], zone_name: str) -> Tuple[Tensor, Tensor, Tensor]:
+    def _prepare_zone(self, label: str, cards: Sequence[Card], zone_name: str, is_mine: float = 0.0) -> Tuple[Tensor, Tensor, Tensor]:
         device = self.device
         if not cards:
             descriptor_dim = self.card_encoder.descriptor_size
@@ -490,7 +498,7 @@ class ObservationEncoder(nn.Module):
         for card in cards:
             if not self.use_zone_cache:
                 indices_list.append(self.vocab.index_for(card))
-                descriptors_list.append(self.card_encoder.descriptor_values(card))
+                descriptors_list.append(self.card_encoder.descriptor_values(card, is_mine))
             if card.is_creature():
                 creatures += 1.0
             if card.is_land():
@@ -535,7 +543,7 @@ class ObservationEncoder(nn.Module):
             descriptors_list = []
             for card in cards:
                 indices_list.append(self.vocab.index_for(card))
-                descriptors_list.append(self.card_encoder.descriptor_values(card))
+                descriptors_list.append(self.card_encoder.descriptor_values(card, is_mine))
 
         indices = torch.tensor(indices_list, dtype=torch.long, device=device)
         descriptors = torch.tensor(descriptors_list, dtype=torch.float32, device=device)

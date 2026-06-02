@@ -237,7 +237,7 @@ class TestCardFeatureEncoderCompatibility:
     """Test that cards created by the factory work with CardFeatureEncoder."""
 
     def test_descriptor_values(self, mapper):
-        """All Tier 2 cards should produce valid 16-element descriptor vectors."""
+        """All Tier 2 cards should produce valid descriptor vectors of the declared size."""
         from forge2p.features.observation_encoder import CardFeatureEncoder, CardTemplateVocab
 
         factory = ReplayCardFactory(mapper, cardsfolder="/nonexistent")
@@ -247,7 +247,9 @@ class TestCardFeatureEncoderCompatibility:
         for name in ["Aegis Turtle", "Island", "Kaito, Cunning Infiltrator", "Apothecary Stomper"]:
             card = factory.create_card(name)
             desc = encoder.descriptor_values(card)
-            assert len(desc) == 16, f"Descriptor for {name} has {len(desc)} elements, expected 16"
+            assert len(desc) == encoder.descriptor_size, (
+                f"Descriptor for {name} has {len(desc)} elements, expected {encoder.descriptor_size}"
+            )
             # All values should be finite floats
             assert all(isinstance(v, float) for v in desc), f"Non-float in descriptor for {name}"
 
