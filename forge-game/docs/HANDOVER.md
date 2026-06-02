@@ -8,12 +8,13 @@ You are picking up an in-progress research effort: training an RL agent to play 
 
 ## 0. The ONE next action
 
-We are mid-way through the **instant-timing study** (the project's central research contribution). The environment side is DONE and verified; the **trainer just needs the new knobs plumbed through, then launch a training run**. Concretely:
+We are mid-way through the **instant-timing study** (the project's central research contribution). The environment side is DONE and verified. **Trainer plumbing (steps 1–3) and the behavioral timing metrics are now DONE (2026-06-02, committed 45eca9dec0); the ONE next action is to LAUNCH the training run (step 4) and read the curves.**
 
-1. Add two fields to `PPOSelfPlayEncoderConfig` in `python/src/forge2p/rl/training/rl_self_play_ppo_lstm_encoder.py`: `decision_point_mode: bool = False` and `scenario: str = "mirror"`.
-2. Pass them into **every** `SelfPlayEnv(...)` construction in that file: in `train_self_play` (the main `env = SelfPlayEnv(...)`) and in `evaluate_vs_aggro` (add params + thread through). `SelfPlayEnv` already accepts `decision_point_mode=` and `scenario=`.
-3. Add CLI flags `--decision-point-mode` (store_true) and `--scenario` (choices `mirror`/`timing`) in `main()` and wire into the config.
-4. Launch the first timing run (from `forge-game/`):
+1. ✅ DONE — `decision_point_mode: bool = False` and `scenario: str = "mirror"` added to `PPOSelfPlayEncoderConfig`.
+2. ✅ DONE — threaded into **every** `SelfPlayEnv(...)` (`train_self_play` + `evaluate_vs_aggro`).
+3. ✅ DONE — `--decision-point-mode` (store_true) and `--scenario {mirror,timing}` CLI flags wired into the config.
+   Also ✅ DONE — the **behavioral timing metrics** (was step 4 below) are implemented in `rl/metrics_logger.py::TimingMetrics` and logged per episode to `<run>/timing.csv` (raw counts; derive rates offline). Recorded over `run_episode` for `scenario=="timing"` only, agent seat only. 13 tests in `tests/test_timing_metrics.py`; suite 1044→1057 green.
+4. ⛔ NEXT — launch the first timing run (from `forge-game/`) and watch `WR vs AggroBot` against the CTAB/RSBT columns in `training_runs/timing_v1/timing.csv`:
    ```
    PYTHONPATH=python/src .venv/bin/python -u -m forge2p.rl.training.rl_self_play_ppo_lstm_encoder \
      --scenario timing --decision-point-mode --fixed-opponent aggro --aggro-eval-games 50 \
@@ -21,9 +22,9 @@ We are mid-way through the **instant-timing study** (the project's central resea
      --gamma 0.99 --gae-lambda 0.95 --learning-rate 1e-4 --critic-warmup-updates 10 \
      --randomize-env --disable-epsilon --metrics-dir training_runs --run-name timing_v1
    ```
-   This trains the **Tempo** deck (the learning agent, `players[0]`) vs a fixed **AggroBot** on the **Aggro** deck (`players[1]`), with the decision-point gate on. Watch `WR vs AggroBot` in the log / `training_runs/timing_v1/events.jsonl`.
+   This trains the **Tempo** deck (the learning agent, `players[0]`) vs a fixed **AggroBot** on the **Aggro** deck (`players[1]`), with the decision-point gate on. Watch `WR vs AggroBot` in the log / `training_runs/timing_v1/events.jsonl`, and the timing behavior in `training_runs/timing_v1/timing.csv` (columns: `ctab_num/den`, `rsbt_num/den/premature`, `rhiw_opp/held/hold_hit`, `m6_num/den`, `offturn_acted/windows`).
 
-Then implement the **behavioral timing metrics** (step 4 below) — without them "it trains" is not a result. Full experiment design (metrics, the MAIN_ONLY vs RESPONSE_WINDOWS ablation, success criteria) is in `docs/INSTANT_TIMING_PLAN.md`.
+The headline result is whether **CTAB/RSBT rates climb with/ahead of the WR-vs-AggroBot gap**. After this run, do the **MAIN_ONLY vs RESPONSE_WINDOWS ablation** (step 5 below) — full design, metric definitions, and success criteria are in `docs/INSTANT_TIMING_PLAN.md`.
 
 ---
 
@@ -63,8 +64,8 @@ Full plan + verified engine facts: **`docs/INSTANT_TIMING_PLAN.md`** (read it). 
 - **Step 1 ✅ DONE — decision-point gate.** `SequentialForge2PEnv(decision_point_mode=True)` auto-passes NEUTRAL windows whose only legal action is PASS, collapsing the ~770 forced passes. Verified ~80% fewer steps, identical winners; regression-tested. `_update_mask` was split into `_compute_mask()` + a bounded auto-pass loop.
 - **Step 2 ✅ DONE — Combat Trick effect.** Registered in `game_action_util._register_default_content` (registry key is **lowercased**: `"combat trick"`): +3/+3 `TemporaryEffect` until end of turn. (The registered "Giant Growth" is a permanent-buff BUG — do not use it.)
 - **Step 3 ✅ DONE (env side) — timing decks + scenario.** `SelfPlayEnv(scenario="timing")` builds **Tempo** (`players[0]`, the learning seat: vanilla creatures + 3 Lightning Bolt, 2 Burst Lightning, 3 Murder, 3 Combat Trick) vs **Aggro** (`players[1]`, fixed AggroBot: small attackers + 4 un-burnable vanilla **5/5 "Hill Giant Bomb"**). Built in `rl/rl_self_play.py` (`_build_tempo_player`/`_build_aggro_player`, `_configure_tempo_hand`/`_configure_aggro_hand`). The legacy `scenario="mirror"` is the default and unchanged. Also fixed a latent bug: a targeted spell with no legal target is no longer offered (`_mask_neutral` now checks `valid_targets`), which had dead-ended games when Combat Trick/Murder were cast with no creature in play. **Verified: 0 dead-ends in 20 games, instants castable, ~7–8 off-turn decision windows/game.**
-- **Step 3 ⛔ REMAINING — trainer plumbing + launch.** See §0. The trainer config/CLI does NOT yet expose `scenario` / `decision_point_mode`; `evaluate_vs_aggro` builds a `SelfPlayEnv` that must also get them.
-- **Step 4 ⛔ TODO — behavioral timing metrics** (the thing that makes it a result). Log over `run_episode` via `MetricsLogger`. Key definitions (from the plan; the CTAB one is a verified correction):
+- **Step 3 ✅ DONE — trainer plumbing.** `scenario` / `decision_point_mode` are in `PPOSelfPlayEncoderConfig`, threaded into `train_self_play` + `evaluate_vs_aggro`, and exposed as `--scenario {mirror,timing}` / `--decision-point-mode`. Only the **launch** (§0 step 4) remains.
+- **Step 4 ✅ DONE — behavioral timing metrics.** Implemented in `rl/metrics_logger.py::TimingMetrics`, recorded over `run_episode` (agent seat, `scenario=="timing"` only), logged to `<run>/timing.csv` via `MetricsLogger.log_timing` (raw per-episode counts; derive rates offline). 13 tests in `tests/test_timing_metrics.py`. Definitions implemented (the CTAB one is a verified correction):
   - **CTAB:** fraction of Combat Trick casts at the **pre-CONFIRM blocks-pending** window (`phase==DECLARE_BLOCKERS`, `_pending_blocks` non-empty, blocks NOT yet confirmed). Do NOT key on `_blocks_declared==True` — that's too late and wastes the trick (verified).
   - **RSBT:** fraction of removal casts that hit the highest-`effective_power` enemy creature; complement = premature-removal rate (removal spent while a strictly larger enemy creature was present).
   - **RHIW:** fraction of turns with castable removal + mana where the agent passed its own main and held the removal into a later window (+ hold→hit rate).
