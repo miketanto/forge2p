@@ -190,13 +190,20 @@ _AGGRO_SPECS = [
 # forced-pass windows into real hold/fire timing decisions. Contrast scenario="timing",
 # whose asymmetric Tempo-vs-5/5-bombs deck the agent could never win (0% WR -> no
 # gradient -> flat metrics). Costs space-free; instants are Instant-typed for off-turn.
-_MIRROR_TIMING_SPECS = [
-    (16, dict(name="Mountain", types=("Land",), mana_production="R")),
-    (12, dict(name="Mono Bear", mana_cost="1R", types=("Creature",), power=2, toughness=2)),
-    (6, dict(name="Mono Soldier", mana_cost="2R", types=("Creature",), power=2, toughness=3)),
-    (3, dict(name="Lightning Bolt", mana_cost="R", types=("Instant",), target_types=("Player", "Creature"))),
-    (3, dict(name="Combat Trick", mana_cost="R", types=("Instant",), target_types=("Creature",))),
-]
+def _mirror_timing_specs(bolt_name: str = "Lightning Bolt"):
+    # bolt_name is parameterized for the transfer eval: scenario="mirror_timing_transfer"
+    # swaps "Lightning Bolt" -> "Volt Strike" (same effect/cost/stats/targets, different
+    # name) to test whether learned behavior rides the effect descriptor or the name.
+    return [
+        (16, dict(name="Mountain", types=("Land",), mana_production="R")),
+        (12, dict(name="Mono Bear", mana_cost="1R", types=("Creature",), power=2, toughness=2)),
+        (6, dict(name="Mono Soldier", mana_cost="2R", types=("Creature",), power=2, toughness=3)),
+        (3, dict(name=bolt_name, mana_cost="R", types=("Instant",), target_types=("Player", "Creature"))),
+        (3, dict(name="Combat Trick", mana_cost="R", types=("Instant",), target_types=("Creature",))),
+    ]
+
+
+_MIRROR_TIMING_SPECS = _mirror_timing_specs()  # default (Lightning Bolt)
 
 
 def _build_tempo_player(player_id: int, name: str, base_card_id: int) -> Player:
@@ -207,8 +214,9 @@ def _build_aggro_player(player_id: int, name: str, base_card_id: int) -> Player:
     return _build_deck(player_id, name, base_card_id, _AGGRO_SPECS)
 
 
-def _build_mirror_timing_player(player_id: int, name: str, base_card_id: int) -> Player:
-    return _build_deck(player_id, name, base_card_id, _MIRROR_TIMING_SPECS)
+def _build_mirror_timing_player(player_id: int, name: str, base_card_id: int,
+                                bolt_name: str = "Lightning Bolt") -> Player:
+    return _build_deck(player_id, name, base_card_id, _mirror_timing_specs(bolt_name))
 
 
 # trick_gate: a forced-timing PUZZLE. The board/hands are set up explicitly each reset
@@ -329,7 +337,7 @@ def _configure_aggro_hand(player: Player, base_id: int) -> None:
     ])
 
 
-def _configure_mirror_timing_hand(player: Player, base_id: int) -> None:
+def _configure_mirror_timing_hand(player: Player, base_id: int, bolt_name: str = "Lightning Bolt") -> None:
     # Both seats get this identical opening hand: lands + creatures to fight + a Bolt and
     # a Combat Trick already in hand, so hold/fire timing decisions show up from turn one.
     _set_hand(player, base_id, [
@@ -338,7 +346,7 @@ def _configure_mirror_timing_hand(player: Player, base_id: int) -> None:
         dict(name="Mono Bear", mana_cost="1R", types=("Creature",), power=2, toughness=2),
         dict(name="Mono Soldier", mana_cost="2R", types=("Creature",), power=2, toughness=3),
         dict(name="Mono Bear", mana_cost="1R", types=("Creature",), power=2, toughness=2),
-        dict(name="Lightning Bolt", mana_cost="R", types=("Instant",), target_types=("Player", "Creature")),
+        dict(name=bolt_name, mana_cost="R", types=("Instant",), target_types=("Player", "Creature")),
         dict(name="Combat Trick", mana_cost="R", types=("Instant",), target_types=("Creature",)),
     ])
 
@@ -366,10 +374,12 @@ class SelfPlayEnv(SequentialForge2PEnv):
         if scenario == "timing":
             player_a = _build_tempo_player(1, "Tempo", 10_000)
             player_b = _build_aggro_player(2, "Aggro", 20_000)
-        elif scenario == "mirror_timing":
-            # Symmetric: both seats run the identical instant-bearing mono-red deck.
-            player_a = _build_mirror_timing_player(1, "RedA", 10_000)
-            player_b = _build_mirror_timing_player(2, "RedB", 20_000)
+        elif scenario in ("mirror_timing", "mirror_timing_transfer"):
+            # Symmetric instant-bearing mono-red deck. The _transfer variant renames
+            # Lightning Bolt -> Volt Strike (same effect) for the card-understanding eval.
+            bolt = "Volt Strike" if scenario == "mirror_timing_transfer" else "Lightning Bolt"
+            player_a = _build_mirror_timing_player(1, "RedA", 10_000, bolt_name=bolt)
+            player_b = _build_mirror_timing_player(2, "RedB", 20_000, bolt_name=bolt)
         elif scenario == "trick_gate":
             # Forced-timing puzzle: players[0]=defender (learning), players[1]=attacker (AggroBot).
             player_a = _build_trick_gate_player(1, "Defender", 10_000)
@@ -415,8 +425,9 @@ class SelfPlayEnv(SequentialForge2PEnv):
             if scenario == "timing":
                 # players[0] = Tempo (learning seat), players[1] = Aggro (fixed bot).
                 (_configure_tempo_hand if idx == 0 else _configure_aggro_hand)(player, base)
-            elif scenario == "mirror_timing":
-                _configure_mirror_timing_hand(player, base)
+            elif scenario in ("mirror_timing", "mirror_timing_transfer"):
+                bolt = "Volt Strike" if scenario == "mirror_timing_transfer" else "Lightning Bolt"
+                _configure_mirror_timing_hand(player, base, bolt_name=bolt)
             else:
                 _configure_opening_hand(player, base)
 

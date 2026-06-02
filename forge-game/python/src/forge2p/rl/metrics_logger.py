@@ -120,8 +120,12 @@ class MetricsLogger:
 # effect registry is name-keyed. Keep these in sync with _TEMPO_SPECS.
 COMBAT_TRICK_NAMES = frozenset({"Combat Trick"})
 # Instants that deal damage (can be aimed at a creature OR a player/own face).
+# "Volt Strike" is the same-effect/different-name twin of Lightning Bolt used in the
+# card-understanding transfer eval — it must be classified identically so the metric
+# measures behavior, not the card name.
 DAMAGE_INSTANT_NAMES = frozenset(
-    {"Lightning Bolt", "Burst Lightning", "Shock", "Fireball", "Searing Spear", "Lightning Strike"}
+    {"Lightning Bolt", "Volt Strike", "Burst Lightning", "Shock", "Fireball",
+     "Searing Spear", "Lightning Strike"}
 )
 # Instants that remove a creature outright (destroy/exile).
 DESTROY_REMOVAL_NAMES = frozenset({"Murder", "Doom Blade", "Swords to Plowshares"})

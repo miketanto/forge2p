@@ -566,6 +566,62 @@ def evaluate_head_to_head(
     return wins / episodes
 
 
+def evaluate_timing(
+    policy: RecurrentPPOEncoderPolicy,
+    episodes: int,
+    seed: int,
+    scenario: str,
+    decision_point_mode: bool = True,
+) -> Tuple[Dict[str, int], float]:
+    """Deterministic timing-metric eval: run `policy` (argmax) vs AggroBot on `scenario`,
+    accumulating TimingMetrics across games. Returns (summed counts, win_rate).
+
+    The training-time timing.csv logs *stochastic* (sampled) episodes, which understates
+    a learned skill that needs a precise multi-step sequence (the agent may win ~100%
+    deterministically while its sampled CTAB stays near 0). This measures the deterministic
+    policy — the same posture as WR — so CTAB/RSBT reflect what the policy actually does,
+    and is the harness for the card-understanding transfer eval (Bolt vs Volt Strike).
+    """
+    totals: Dict[str, int] = {}
+    wins = 0.0
+    for episode in range(episodes):
+        episode_seed = seed + episode
+        random.seed(episode_seed)
+        torch.manual_seed(episode_seed)
+        env = SelfPlayEnv(seed=episode_seed, alternate_starting_player=False,
+                          decision_point_mode=decision_point_mode, scenario=scenario)
+        bot = AggroBot(env)
+        policy_id = env.game.players[0].player_id  # seat 0 is the learning seat in all timing scenarios
+        observation, info = env.reset(seed=episode_seed)
+        tm = TimingMetrics()
+        policy_state = policy.initial_state(device=DEVICE)
+        done = False
+        steps = 0
+        while not done and steps < 4000:
+            if not np.asarray(info["action_mask"], dtype=bool).any():
+                break
+            acting = env.game.priority_player.player_id
+            if acting == policy_id:
+                with torch.no_grad():
+                    action_idx, _, _, _, policy_state, _ = policy.act(
+                        observation, info["action_mask"], env.game, policy_state, acting,
+                        epsilon=0.0, deterministic=True,
+                    )
+                tm.record_step(env, action_idx, policy_id)
+            else:
+                action_idx, *_ = bot.act(observation, info["action_mask"], env.game, (None, None), acting)
+                action_idx = int(action_idx)
+            observation, _, terminated, truncated, info = env.step(action_idx)
+            done = terminated or truncated
+            steps += 1
+        if env.game.winner == policy_id:
+            wins += 1.0
+        for key, value in tm.finalize_episode().items():
+            totals[key] = totals.get(key, 0) + value
+        env.close()
+    return totals, wins / episodes
+
+
 def evaluate_vs_aggro(
     policy: RecurrentPPOEncoderPolicy,
     episodes: int,
@@ -752,7 +808,8 @@ def train_self_play(config: Optional[PPOSelfPlayEncoderConfig] = None) -> None:
 
         # Behavioral instant-timing metrics only make sense on the instant-bearing decks
         # (the legacy "mirror" has no instants); skip the overhead otherwise.
-        timing_metrics = TimingMetrics() if cfg.scenario in ("timing", "mirror_timing", "trick_gate") else None
+        timing_metrics = TimingMetrics() if cfg.scenario in (
+            "timing", "mirror_timing", "mirror_timing_transfer", "trick_gate") else None
 
         transitions, winner = run_episode(
             env,
@@ -1073,7 +1130,7 @@ def main() -> None:
              "required for the instant-timing study so horizons stay short).",
     )
     parser.add_argument(
-        "--scenario", choices=["mirror", "timing", "mirror_timing", "trick_gate"],
+        "--scenario", choices=["mirror", "timing", "mirror_timing", "mirror_timing_transfer", "trick_gate"],
         default=PPOSelfPlayEncoderConfig.scenario,
         help="Self-play scenario: 'mirror' (legacy mono-red mirror, no instants), 'timing' "
              "(asymmetric Tempo vs Aggro), 'mirror_timing' (symmetric mono-red mirror WITH "
