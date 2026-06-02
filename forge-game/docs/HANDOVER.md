@@ -8,23 +8,22 @@ You are picking up an in-progress research effort: training an RL agent to play 
 
 ## 0. The ONE next action
 
-We are mid-way through the **instant-timing study** (the project's central research contribution). The environment side is DONE and verified. **Trainer plumbing (steps 1–3) and the behavioral timing metrics are now DONE (2026-06-02, committed 45eca9dec0); the ONE next action is to LAUNCH the training run (step 4) and read the curves.**
+The **instant-timing study has a first positive result** (2026-06-02). The agent **demonstrably learns to time an instant** in the `trick_gate` forced-timing puzzle (WR 0%→100%, reactive-trick 0→100%), and **card understanding transfers** by effect (Lightning Bolt → unseen-name "Volt Strike": identical behavior). Two encoding bugs that confounded earlier flat results are fixed.
 
-1. ✅ DONE — `decision_point_mode: bool = False` and `scenario: str = "mirror"` added to `PPOSelfPlayEncoderConfig`.
-2. ✅ DONE — threaded into **every** `SelfPlayEnv(...)` (`train_self_play` + `evaluate_vs_aggro`).
-3. ✅ DONE — `--decision-point-mode` (store_true) and `--scenario {mirror,timing}` CLI flags wired into the config.
-   Also ✅ DONE — the **behavioral timing metrics** (was step 4 below) are implemented in `rl/metrics_logger.py::TimingMetrics` and logged per episode to `<run>/timing.csv` (raw counts; derive rates offline). Recorded over `run_episode` for `scenario=="timing"` only, agent seat only. 13 tests in `tests/test_timing_metrics.py`; suite 1044→1057 green.
-4. ⛔ NEXT — launch the first timing run (from `forge-game/`) and watch `WR vs AggroBot` against the CTAB/RSBT columns in `training_runs/timing_v1/timing.csv`:
-   ```
-   PYTHONPATH=python/src .venv/bin/python -u -m forge2p.rl.training.rl_self_play_ppo_lstm_encoder \
-     --scenario timing --decision-point-mode --fixed-opponent aggro --aggro-eval-games 50 \
-     --episodes 1500 --min-batch-size 512 --checkpoint-interval 100 --evaluation-games 0 \
-     --gamma 0.99 --gae-lambda 0.95 --learning-rate 1e-4 --critic-warmup-updates 10 \
-     --randomize-env --disable-epsilon --metrics-dir training_runs --run-name timing_v1
-   ```
-   This trains the **Tempo** deck (the learning agent, `players[0]`) vs a fixed **AggroBot** on the **Aggro** deck (`players[1]`), with the decision-point gate on. Watch `WR vs AggroBot` in the log / `training_runs/timing_v1/events.jsonl`, and the timing behavior in `training_runs/timing_v1/timing.csv` (columns: `ctab_num/den`, `rsbt_num/den/premature`, `rhiw_opp/held/hold_hit`, `m6_num/den`, `offturn_acted/windows`).
+**What got done (committed on branch `instant-timing-study`):**
+- Trainer plumbing + behavioral timing metrics (`TimingMetrics` in `rl/metrics_logger.py`: CTAB, `trick_offturn`, RSBT, RHIW, M6, off-turn util → `<run>/timing.csv`). `evaluate_timing()` measures these **deterministically** (training-time CSV logs *stochastic* episodes and understates a learned multi-step skill — use the deterministic eval for any claim).
+- **Encoding fix 1** — `is_controlled_by_me` flag in the card descriptor (16→17): the slot scorer is position-agnostic, so without it the agent couldn't tell its own creatures from the opponent's. **M6 self-burn ~50%→15%.**
+- **Encoding fix 2** — effect descriptors (`effect_descriptors.py`, desc 17→24: deals_damage/amount, destroys, buff_power/toughness, bounces, exiles). Makes same-effect cards share features so the name embedding isn't load-bearing → transfer.
+- **Scenarios** — `mirror_timing` (symmetric mono-red + Bolt + Combat Trick, ~50% baseline), `mirror_timing_transfer` (Bolt→Volt Strike), `trick_gate` (forced-timing puzzle; only winning line = reactive Combat Trick on the opponent's turn).
 
-The headline result is whether **CTAB/RSBT rates climb with/ahead of the WR-vs-AggroBot gap**. After this run, do the **MAIN_ONLY vs RESPONSE_WINDOWS ablation** (step 5 below) — full design, metric definitions, and success criteria are in `docs/INSTANT_TIMING_PLAN.md`.
+**Results (deterministic eval vs AggroBot):**
+- `trick_gate`: ep100 WR 0% (never casts trick) → ep200+ **WR 100%, reactive-trick 100%**. Learned timing.
+- `mirror_timing` (winnable but timing not *required*): wins ~50% self-play / 60–80% vs AggroBot, but reactive-trick stays ~6% → **winnable ≠ learns timing** (the skill must matter to reward).
+- Transfer: train on Bolt, eval on Volt Strike → **byte-for-byte identical** WR/M6/RSBT/reactive across 3 seeds.
+
+**The ONE next action — make the puzzle force *declare-blockers-specific* timing.** `trick_gate` is one-attacker, so any off-turn cast wins (CTAB-at-declare-blockers stays 0; `trick_offturn` is what moves). Build a **multi-attacker variant** where the agent must see which creature is blocked before pumping — then CTAB becomes the success metric. Then: reward-shaping to make timing matter in `mirror_timing`, and a richer transfer set (Shock/Murder/Doom Blade). The MAIN_ONLY vs RESPONSE_WINDOWS ablation (§5 step 5) is still the publishable comparison — run it on `trick_gate` (Arm A = `main_only_instants`, already a flag on `SelfPlayEnv`).
+
+Reproduce: `--scenario trick_gate --decision-point-mode --fixed-opponent aggro --episodes 600 --learning-rate 3e-4 --critic-warmup-updates 5 --randomize-env --disable-epsilon`, then `evaluate_timing(policy, 50, seed, "trick_gate")`.
 
 ---
 
