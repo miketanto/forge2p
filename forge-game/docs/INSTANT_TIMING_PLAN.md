@@ -86,3 +86,25 @@ Question: does the simple `trick_gate` training produce *transferable* timing in
 3. **Reactive-trick stays ~8% on mirror_timing for all** — timing isn't needed to win there, so no checkpoint uses it more (consistent with: a skill must matter to the reward to be expressed).
 
 **Takeaway:** simple-puzzle training alone produces a narrow, non-transferable (even negatively-transferring) skill; but as a **curriculum stage** it composes with broader training into a more general timing-capable agent. Next: make timing matter in the broad scenario (reward shaping) so the reactive skill is actually expressed at ~8%→higher.
+
+---
+
+## Phase 1 + 2: pending-spell encoding & card understanding (2026-06-02)
+
+**Phase 1** (the core fix): target selection was spell-blind — at SELECT_TARGET nothing in the observation said which spell was being resolved, so the policy learned a spell-independent targeting habit (Combat Trick's "target my own creature") and mis-fired it on Lightning Bolt (self-burn). Now the env injects `obs["pending_action"] = {interaction_state, card_id}` and the encoder appends an 18-d block to the global context: interaction one-hot (8) + the pending spell's effect signature (7) + targets_player/creature (2) + cmc (1). The per-slot scorer can now condition target value on what the spell does, using the per-slot `is_mine` flag.
+
+**Phase 2**: `scenario="trick_gate_mixed"` (Bolt the enemy 3/3 AND pump-block the own-side vs the 4/4, same turn) + a new **target-appropriateness** metric (harmful→enemy, beneficial→own; classified by effect, not name).
+
+**Results (deterministic eval vs AggroBot, Phase-1 arch throughout):**
+
+| checkpoint → eval on mirror_timing | WR | target-appropriateness | M6 self-burn (Bolt) |
+|---|---|---|---|
+| mt_scratch_p1 (mirror_timing, from scratch) | 96% | **85%** | 22% |
+| tg_p1 (trick_gate, buff-only) ZERO-SHOT | 94% | 84% | **21%** |
+
+- **Phase 1 fixes the negative transfer.** A buff-only-trained agent (only ever saw Combat Trick) dropped onto Lightning Bolt zero-shot: **M6 self-burn 90% (pre-Phase-1) → ~20% (Phase-1)**, robust across seeds (23/19/19%). The pending-spell context decouples "which spell" from "which target," so the own-creature habit no longer rides onto the damage spell.
+- **The agent differentiates spells by effect.** mt_scratch_p1 hits 85% target-appropriateness = Bolt→enemy ~78% AND Trick→own ~92% *simultaneously* — which a spell-blind (pre-Phase-1) policy is architecturally incapable of (one shared, context-free target ranking can satisfy only one of the two conflicting intents; the pre-Phase-1 mirror agent used a "target enemy" policy → Trick mis-targeted → ~50% appropriateness).
+
+**Limitation (honest):** the `trick_gate_mixed` forced puzzle is **not learnable** from scratch OR via curriculum (from `tg_p1` or `mt_scratch_p1`) under the sparse ±1 reward — WR stays 0%. The winning line is a ~6-step reactive sequence with two correct targeted casts; sampling almost never completes it, so there's no positive gradient to bootstrap (and a buff-only prior makes Bolt self-burn 100% with no wins to correct it). So the "train-on-mixed, eval targeting" validation is blocked; it was run instead on the learnable `mirror_timing` (which has the same Bolt-vs-Trick targeting conflict). Making the mixed puzzle learnable needs reward shaping (Phase 5: dense rewards for killing each attacker / surviving), the same credit-assignment limitation seen elsewhere.
+
+**Takeaway:** Phase 1 (pending-spell encoding) is the load-bearing change for card understanding — it eliminates the 90%→20% self-burn negative transfer and lets one policy target damage→enemy and buff→own at once. Phase 2's mixed *metric* (target-appropriateness) works; the mixed *forced scenario* awaits reward shaping to become a training target.
