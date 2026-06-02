@@ -61,3 +61,28 @@ Ordered; the true prerequisite (the env gate verification proved necessary) is f
 ## Paper payoff
 
 An agent in a **full-rules, two-sided-priority** MTG engine that **demonstrably learns to time instant-speed interaction** — holding removal for the biggest threat (RSBT/RHIW) and snapping combat tricks at the moment blocks are committed (CTAB) — where an otherwise-identical main-phase-only ablation provably cannot. The headline figure (CTAB/RSBT learning curves climbing with/ahead of the win-rate gap, plus the win-equity-of-holding table) shows the win is *caused by* learned timing. By turning priority "noise" (the ~770 forced passes) into a measured, learnable, credit-assignable timing skill via the decision-point SMDP collapse, this is the empirical centerpiece that elevates the engine from infrastructure to a research instrument.
+
+---
+
+## Skill-transfer study (2026-06-02)
+
+Question: does the simple `trick_gate` training produce *transferable* timing intuition, or only the narrow puzzle? Three checkpoints, deterministic eval vs AggroBot (100 games), gate-validated scenarios so WR is a sufficient proxy:
+
+- **tg** — trained on `trick_gate` (1-attacker forced pump).
+- **mt_scratch** — from-scratch `mirror_timing` (1000 ep).
+- **mt_curriculum** — warm-start from `tg`, fine-tuned on `mirror_timing` (1000 ep).
+
+| checkpoint | trick_gate WR | trick_gate_multi WR | mirror_timing WR | mirror M6 self-burn |
+|---|---|---|---|---|
+| mt_scratch | 27% | **0%** | 97% | 14% |
+| tg | 100% | **0%** | 69% | **90%** |
+| mt_curriculum | 100% | **100%** | 99% | 14% |
+
+(`trick_gate_multi` WR robust across 3 seeds: mt_curriculum 100/100/100, tg 0/0/0, mt_scratch 0/0/0. A from-scratch `trick_gate_multi` agent reaches 100%, so the puzzle is directly learnable — the 0%s are transfer failures, not unlearnability.)
+
+**Findings:**
+1. **Zero-shot transfer fails — and is negative.** `tg` on `mirror_timing`: WR drops 97→69 and **M6 self-burn jumps 14%→90%**. `trick_gate`'s only targeted spell is Combat Trick (targets your *own* creature), so the agent learned "instants → my own stuff" and now aims Lightning Bolt at its own creatures. The narrow skill does not generalize; it actively mis-generalizes to damage spells. `tg` on the harder `trick_gate_multi`: 0% (can't pick the right block target).
+2. **Curriculum works and generalizes.** `mt_curriculum` (tg → mirror_timing) (a) **retains** the trick_gate skill (100%), (b) **matches** from-scratch on mirror_timing (WR 99 vs 97, M6 14 both — the negative self-targeting transfer is washed out by fine-tuning), and (c) **solves the unseen `trick_gate_multi` zero-shot (100%)** where both `tg` and `mt_scratch` score 0%. Combining trick_gate's reactive-pump prior with mirror_timing's multi-creature board skills yields an agent that generalizes to a board *neither* training scenario contained.
+3. **Reactive-trick stays ~8% on mirror_timing for all** — timing isn't needed to win there, so no checkpoint uses it more (consistent with: a skill must matter to the reward to be expressed).
+
+**Takeaway:** simple-puzzle training alone produces a narrow, non-transferable (even negatively-transferring) skill; but as a **curriculum stage** it composes with broader training into a more general timing-capable agent. Next: make timing matter in the broad scenario (reward shaping) so the reactive skill is actually expressed at ~8%→higher.

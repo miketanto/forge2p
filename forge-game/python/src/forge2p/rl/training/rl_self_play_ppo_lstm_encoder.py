@@ -651,7 +651,7 @@ def evaluate_vs_aggro(
         # the policy is the Tempo seat and AggroBot must play the Aggro deck, so we cannot
         # alternate seats. The legacy mirror scenario is symmetric and alternates to remove
         # first-player bias.
-        if scenario in ("timing", "trick_gate"):
+        if scenario in ("timing", "trick_gate", "trick_gate_multi"):
             policy_id = players[0].player_id
         else:
             policy_id = players[0].player_id if (episode % 2 == 0) else players[1].player_id
@@ -809,7 +809,7 @@ def train_self_play(config: Optional[PPOSelfPlayEncoderConfig] = None) -> None:
         # Behavioral instant-timing metrics only make sense on the instant-bearing decks
         # (the legacy "mirror" has no instants); skip the overhead otherwise.
         timing_metrics = TimingMetrics() if cfg.scenario in (
-            "timing", "mirror_timing", "mirror_timing_transfer", "trick_gate") else None
+            "timing", "mirror_timing", "mirror_timing_transfer", "trick_gate", "trick_gate_multi") else None
 
         transitions, winner = run_episode(
             env,
@@ -1130,7 +1130,8 @@ def main() -> None:
              "required for the instant-timing study so horizons stay short).",
     )
     parser.add_argument(
-        "--scenario", choices=["mirror", "timing", "mirror_timing", "mirror_timing_transfer", "trick_gate"],
+        "--scenario",
+        choices=["mirror", "timing", "mirror_timing", "mirror_timing_transfer", "trick_gate", "trick_gate_multi"],
         default=PPOSelfPlayEncoderConfig.scenario,
         help="Self-play scenario: 'mirror' (legacy mono-red mirror, no instants), 'timing' "
              "(asymmetric Tempo vs Aggro), 'mirror_timing' (symmetric mono-red mirror WITH "

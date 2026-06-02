@@ -31,12 +31,16 @@ def _trick_slot(env):
     return None
 
 
-def _ogre_slot(env):
+def _ogre_slot(env, biggest=True):
     board = sorted(env.game.players[1].zone(ZoneType.BATTLEFIELD), key=lambda c: c.card_id)
+    pick, best = None, (-1 if biggest else 999)
     for i, c in enumerate(board):
-        if c.is_creature():
-            return env.OFFSET_OPP_BOARD + i
-    return None
+        if not c.is_creature():
+            continue
+        if (biggest and c.effective_power > best) or (not biggest and c.effective_power < best):
+            best = c.effective_power
+            pick = env.OFFSET_OPP_BOARD + i
+    return pick
 
 
 def _defender_action(env, mask, pump, pumped):
@@ -72,9 +76,9 @@ def _defender_action(env, mask, pump, pumped):
     return env.OFFSET_PASS if env.OFFSET_PASS in legal else legal[0]
 
 
-def _play(seed, pump):
+def _play(seed, pump, scenario="trick_gate"):
     env = SelfPlayEnv(seed=seed, alternate_starting_player=False,
-                      decision_point_mode=True, scenario="trick_gate")
+                      decision_point_mode=True, scenario=scenario)
     bot = AggroBot(env)
     me = env.game.players[0].player_id
     obs, info = env.reset(seed=seed)
@@ -122,3 +126,11 @@ def test_only_pump_line_wins():
     for seed in [1, 2, 3, 7, 42]:
         assert _play(seed, pump=True), f"pump line should win (seed {seed})"
         assert not _play(seed, pump=False), f"no-pump line should lose (seed {seed})"
+
+
+def test_trick_gate_multi_requires_block_biggest_and_pump():
+    """The 2-attacker variant: block the biggest attacker AND pump = WIN; not pumping
+    LOSES (and _defender_action blocks the biggest, which is the only correct target)."""
+    for seed in [1, 2, 3, 7, 42]:
+        assert _play(seed, pump=True, scenario="trick_gate_multi"), f"block-big+pump should win (seed {seed})"
+        assert not _play(seed, pump=False, scenario="trick_gate_multi"), f"no-pump should lose (seed {seed})"
