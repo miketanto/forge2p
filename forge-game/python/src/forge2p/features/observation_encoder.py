@@ -8,6 +8,7 @@ import torch
 from torch import Tensor, nn
 
 from ..card import Card
+from ..effect_descriptors import EFFECT_DESCRIPTOR_SIZE, effect_vector_for
 from ..game import Game
 from ..phase import PhaseType
 
@@ -97,13 +98,18 @@ class CardFeatureEncoder(nn.Module):
         #  can_attack, can_block, is_creature, is_land, produces_mana,
         #  tapped, summoning_sick, damage_marked, counter_total,
         #  targets_player, targets_creature,
-        #  is_controlled_by_me]
-        # The trailing is_controlled_by_me flag is the creature analog of the player
-        # is_opponent flag: the policy's slot scorer is applied identically to every slot
-        # (no positional embedding), so without an ownership feature an identical creature
-        # on my board vs the opponent's board produces identical logits and the agent
-        # cannot tell "my creature" from "their creature" when choosing a target.
-        self._descriptor_size = 17
+        #  is_controlled_by_me,
+        #  <effect signature: deals_damage, damage_amount, destroys,
+        #   buff_power, buff_toughness, bounces, exiles>]
+        # The is_controlled_by_me flag is the creature analog of the player is_opponent
+        # flag: the policy's slot scorer is applied identically to every slot (no
+        # positional embedding), so without an ownership feature an identical creature on
+        # my board vs the opponent's board produces identical logits and the agent cannot
+        # tell "my creature" from "their creature" when choosing a target.
+        # The trailing effect signature (see effect_descriptors.py) lets the policy learn
+        # off WHAT a spell does rather than its name embedding, so timing skill can
+        # transfer between same-effect cards (Lightning Bolt <-> Shock / Volt Strike).
+        self._descriptor_size = 16 + 1 + EFFECT_DESCRIPTOR_SIZE
         token_dim = self.embedding.embedding_dim + self._descriptor_size
         self._token_mlp = nn.Sequential(
             nn.LayerNorm(token_dim),
@@ -173,6 +179,7 @@ class CardFeatureEncoder(nn.Module):
             targets_player,
             targets_creature,
             float(is_mine),
+            *effect_vector_for(card),
         ]
 
     def _descriptor_tensor(self, card: Card, device: torch.device, is_mine: float = 0.0) -> Tensor:

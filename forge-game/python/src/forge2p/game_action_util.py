@@ -507,6 +507,11 @@ def _register_default_content() -> None:
 
     register_spell_effect("Drill Shot", drill_shot)
     register_spell_effect("Lightning Bolt", lightning_bolt)
+    # Volt Strike is a deliberate same-effect, different-name twin of Lightning Bolt
+    # (3 damage). It exists for the card-understanding TRANSFER eval: train on Bolt, eval
+    # on Volt Strike — if timing holds, the policy learned the effect, not the card name.
+    # Its effect signature is registered identically in effect_descriptors.py.
+    register_spell_effect("Volt Strike", lightning_bolt)
     register_spell_effect("Giant Growth", giant_growth)
     register_spell_effect("Combat Trick", combat_trick)
 
