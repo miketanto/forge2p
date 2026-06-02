@@ -48,14 +48,17 @@ class SequentialObservationEncoder(nn.Module):
         phase_order: Optional[Sequence[PhaseType]] = None,
         card_embedding_dim: int = 32,
         global_dim: int = 64,
+        use_name_embedding: bool = True,
     ) -> None:
         super().__init__()
         self.vocab = card_vocab
         self.starting_life = float(starting_life)
         self.phase_order = list(phase_order or PhaseType.default_sequence())
         self.phase_index = {phase.name: idx for idx, phase in enumerate(self.phase_order)}
-        
-        self.card_encoder = CardFeatureEncoder(card_vocab, embedding_dim=card_embedding_dim)
+
+        # use_name_embedding=False -> NAME-BLIND cards (seen by what they do, not their name).
+        self.card_encoder = CardFeatureEncoder(card_vocab, embedding_dim=card_embedding_dim,
+                                               use_name_embedding=use_name_embedding)
         self.card_dim = self.card_encoder.output_dim
         
         # Global Feature Encoder
@@ -99,7 +102,7 @@ class SequentialObservationEncoder(nn.Module):
 
     @property
     def device(self) -> torch.device:
-        return self.card_encoder.embedding.weight.device
+        return self.card_encoder._device()  # robust to name-blind (no embedding)
 
     @property
     def output_dim(self) -> int:

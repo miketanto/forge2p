@@ -89,10 +89,17 @@ class CardTemplateVocab:
 class CardFeatureEncoder(nn.Module):
     """Produces per-card representations combining learnable embeddings and descriptors."""
 
-    def __init__(self, vocab: CardTemplateVocab, embedding_dim: int = 32) -> None:
+    def __init__(self, vocab: CardTemplateVocab, embedding_dim: int = 32,
+                 use_name_embedding: bool = True) -> None:
         super().__init__()
         self.vocab = vocab
-        self.embedding = nn.Embedding(vocab.capacity, embedding_dim)
+        # use_name_embedding=False makes the card representation NAME-BLIND: the card is
+        # seen purely by WHAT IT DOES (its functional descriptor — effect signature, stats,
+        # targets, ownership), never by its identity. This forbids the agent from keying on
+        # card identity, forcing it to read the effect vector (the only way knowledge can
+        # compound across cards). See docs/INTUITION_FRAMEWORK.md Phase A finding.
+        self.use_name_embedding = use_name_embedding
+        self.embedding = nn.Embedding(vocab.capacity, embedding_dim) if use_name_embedding else None
         # Descriptor captures explicit combat stats and state flags. Ordering matters for cache reuse.
         # [cmc, power_norm, toughness_norm, power_plus, power_minus,
         #  can_attack, can_block, is_creature, is_land, produces_mana,
@@ -110,7 +117,8 @@ class CardFeatureEncoder(nn.Module):
         # off WHAT a spell does rather than its name embedding, so timing skill can
         # transfer between same-effect cards (Lightning Bolt <-> Shock / Volt Strike).
         self._descriptor_size = 16 + 1 + EFFECT_DESCRIPTOR_SIZE
-        token_dim = self.embedding.embedding_dim + self._descriptor_size
+        emb_dim = self.embedding.embedding_dim if self.embedding is not None else 0
+        token_dim = emb_dim + self._descriptor_size
         self._token_mlp = nn.Sequential(
             nn.LayerNorm(token_dim),
             nn.Linear(token_dim, token_dim),
@@ -120,24 +128,34 @@ class CardFeatureEncoder(nn.Module):
 
     @property
     def output_dim(self) -> int:
-        return self.embedding.embedding_dim + self._descriptor_size
+        emb_dim = self.embedding.embedding_dim if self.embedding is not None else 0
+        return emb_dim + self._descriptor_size
 
     @property
     def descriptor_size(self) -> int:
         return self._descriptor_size
 
+    def _device(self) -> torch.device:
+        if self.embedding is not None:
+            return self.embedding.weight.device
+        return self._token_mlp[1].weight.device
+
     def encode_card(self, card: Card, is_mine: float = 0.0) -> Tensor:
-        device = self.embedding.weight.device
+        device = self._device()
+        descriptor = self._descriptor_tensor(card, device, is_mine)
+        if self.embedding is None:  # name-blind: card == its functional descriptor
+            return self._project_tokens(descriptor)
         index = self.vocab.index_for(card)
         index_tensor = torch.tensor(index, dtype=torch.long, device=device)
         template_vec = self.embedding(index_tensor)
-        descriptor = self._descriptor_tensor(card, device, is_mine)
         combined = torch.cat([template_vec, descriptor], dim=-1)
         return self._project_tokens(combined)
 
     def encode_cached(self, indices: Tensor, descriptors: Tensor) -> Tensor:
-        if indices.numel() == 0:
-            return torch.zeros((0, self.output_dim), dtype=torch.float32, device=indices.device)
+        if descriptors.numel() == 0:
+            return torch.zeros((0, self.output_dim), dtype=torch.float32, device=descriptors.device)
+        if self.embedding is None:  # name-blind
+            return self._project_tokens(descriptors)
         template_vecs = self.embedding(indices)
         combined = torch.cat([template_vecs, descriptors], dim=-1)
         return self._project_tokens(combined)

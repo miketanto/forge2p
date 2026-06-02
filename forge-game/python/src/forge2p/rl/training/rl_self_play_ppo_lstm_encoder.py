@@ -81,11 +81,13 @@ class PPOSelfPlayEncoderConfig:
     decision_point_mode: bool = False  # auto-pass forced NEUTRAL windows (collapses ~86% pass-priority steps)
     scenario: str = "mirror"  # "mirror" (legacy) or "timing" (Tempo vs Aggro instant-timing study)
     main_only_instants: bool = False  # MAIN_ONLY ablation arm: suppress off-turn instant casts (sorcery speed)
+    use_name_embedding: bool = True   # False -> NAME-BLIND cards (seen by what they do, not their name)
 
 
 def _build_observation_encoder(
     card_embedding_dim: int,
     global_dim: int = 64,
+    use_name_embedding: bool = True,
 ) -> SequentialObservationEncoder:
     vocab = CardTemplateVocab()
     return SequentialObservationEncoder(
@@ -94,6 +96,7 @@ def _build_observation_encoder(
         phase_order=PHASE_SEQUENCE,
         card_embedding_dim=card_embedding_dim,
         global_dim=global_dim,
+        use_name_embedding=use_name_embedding,
     )
 
 
@@ -688,6 +691,7 @@ def _policy_for_config(
 ) -> RecurrentPPOEncoderPolicy:
     encoder = _build_observation_encoder(
         cfg.card_embedding_dim,
+        use_name_embedding=cfg.use_name_embedding,
     )
     # action_dim_override and use_card_action_embeddings are ignored as we use fixed slot architecture
     
@@ -697,7 +701,16 @@ def _policy_from_checkpoint(
     cfg: PPOSelfPlayEncoderConfig,
     checkpoint_path: str,
 ) -> RecurrentPPOEncoderPolicy:
-    # We ignore metadata as we are enforcing new architecture
+    # Honor architecture-affecting flags stored in the checkpoint (esp. use_name_embedding)
+    # so a name-blind checkpoint is rebuilt with the matching encoder dims.
+    try:
+        saved = torch.load(checkpoint_path, map_location=DEVICE)
+        saved_cfg = saved.get("config", {}) if isinstance(saved, dict) else {}
+        if "use_name_embedding" in saved_cfg:
+            from dataclasses import replace
+            cfg = replace(cfg, use_name_embedding=bool(saved_cfg["use_name_embedding"]))
+    except Exception:
+        pass
     policy = _policy_for_config(cfg)
     _load_policy_state(checkpoint_path, policy)
     policy.eval()
@@ -1140,6 +1153,13 @@ def main() -> None:
              "train with --fixed-opponent aggro).",
     )
     parser.add_argument(
+        "--name-blind",
+        action="store_true",
+        help="NAME-BLIND cards: drop the name-keyed card embedding so cards are seen purely "
+             "by what they DO (effect signature + stats + targets + ownership). Forces the "
+             "agent to read effects, not memorize card identities (intuition transfer).",
+    )
+    parser.add_argument(
         "--main-only-instants",
         action="store_true",
         help="MAIN_ONLY ablation arm (step 5): suppress off-turn instant casts so instants "
@@ -1188,6 +1208,7 @@ def main() -> None:
         kl_anchor=args.kl_anchor,
         decision_point_mode=args.decision_point_mode,
         scenario=args.scenario,
+        use_name_embedding=not args.name_blind,
         main_only_instants=args.main_only_instants,
     )
     train_self_play(config)
