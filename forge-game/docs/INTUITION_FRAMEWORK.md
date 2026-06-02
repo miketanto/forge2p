@@ -263,3 +263,34 @@ simple invariant heuristic; neither path is the read. Inducing a genuine read ne
 **architecture** change (Phase 3): relational effect×target scoring and/or downweighting
 the name embedding so the effect vector + board state is the *easiest* way to satisfy the
 objective — not just more/randomized data.
+
+---
+
+## Name-blind result: transfer SOLVED, read still missing (2026-06-02)
+
+Per the directive "see cards by what they do, not their name", `use_name_embedding=False`
+(`--name-blind`) drops the name-keyed card embedding so a card is purely its functional
+descriptor (effect + stats + targets + ownership). Trained multi-flavor (4000 ep).
+
+| name-blind agent, per flavor | Δ | role-acc | WR |
+|---|---|---|---|
+| red / green / blue / white(held-out) | 0.00 | 0.50 | 28% (ALL identical) |
+
+**Two problems cleanly separated:**
+1. **Transfer / card-invariance — SOLVED.** Behavior is byte-identical across all flavors
+   incl. held-out white (the agent literally cannot tell same-function cards apart). The
+   L4a card-identity overfitting is gone; "knowledge compounds across cards" is now
+   structurally guaranteed for same-function cards. Color stays out (identity confound
+   here; belongs on open mana later).
+2. **Learning the READ — still unsolved.** Δ=0 everywhere: it collapses to always-face.
+   Name-blindness removed the per-flavor crutch AND the capacity the single-flavor agent
+   used to fit its partial read (Δ=0.21). With only descriptor + globals it can't infer
+   the race/beatdown state and defaults to the heuristic.
+
+**Next lever (NOT a polarity hardcode):** the beatdown read requires comparing clocks vs
+life — `T_off=ceil(opp_life/my_clock)` vs `T_def=ceil(my_life/opp_clock)` — which the
+current global features (raw life totals + mana; board only as per-slot stats) make hard
+to compute. Add **board-state SENSORY features to the global** (life_diff, my_board_power,
+opp_board_power, clock ratio) so the race state is *readable*. These are inputs a human
+sees, not a polarity rule (the agent still must learn how to use them, and that own/enemy
+polarity can be overridden by board state). Then retrain name-blind and re-check Δ/β/M-C.
