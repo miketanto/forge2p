@@ -380,7 +380,8 @@ class SelfPlayEnv(SequentialForge2PEnv):
             bolt = "Volt Strike" if scenario == "mirror_timing_transfer" else "Lightning Bolt"
             player_a = _build_mirror_timing_player(1, "RedA", 10_000, bolt_name=bolt)
             player_b = _build_mirror_timing_player(2, "RedB", 20_000, bolt_name=bolt)
-        elif scenario in ("trick_gate", "trick_gate_multi", "trick_gate_mixed", "race_read"):
+        elif scenario in ("trick_gate", "trick_gate_multi", "trick_gate_mixed",
+                          "race_read", "race_read_mf"):
             # Forced-timing / role-read puzzle: players[0]=learning agent, players[1]=AggroBot.
             player_a = _build_trick_gate_player(1, "Agent", 10_000)
             player_b = _build_trick_gate_player(2, "Opp", 20_000)
@@ -407,8 +408,8 @@ class SelfPlayEnv(SequentialForge2PEnv):
         if sc0 in _TRICK_VARIANT:
             self._configure_trick_gate(variant=_TRICK_VARIANT[sc0])
             return
-        if sc0 == "race_read":
-            self._configure_race_read()
+        if sc0 in ("race_read", "race_read_mf"):
+            self._configure_race_read(multi_flavor=(sc0 == "race_read_mf"))
             return
         starting_player = self.game.players[self._starting_player_index]
         self.game.phase_handler.reset(starting_player.player_id)
@@ -574,17 +575,27 @@ class SelfPlayEnv(SequentialForge2PEnv):
         # No seat alternation — the puzzle requires the opponent to be the attacker.
         self._starting_player_index = 1
 
-    def _configure_race_read(self) -> None:
+    def _configure_race_read(self, multi_flavor: bool = False) -> None:
         """Stage-2 "who's the beatdown" scenario. Each reset samples (50/50) a face-correct
         or creature-correct race board from the oracle-balanced cell set and configures it:
-        agent (players[0]) on its main with one clock creature + a Lightning Bolt; opponent
-        (players[1], AggroBot) with two clock creatures. Only the role-correct Bolt target
-        wins, so a fixed heuristic caps at ~50% and only a board-state read exceeds it.
-        See docs/INTUITION_FRAMEWORK.md. Train with --fixed-opponent aggro."""
+        agent (players[0]) on its main with one clock creature + a damage instant; opponent
+        (players[1], AggroBot) with two clock creatures. Only the role-correct target wins,
+        so a fixed heuristic caps at ~50% and only a board-state read exceeds it.
+
+        multi_flavor=True (scenario "race_read_mf") additionally randomizes the card
+        IDENTITIES each episode across TRAIN_DAMAGE_FLAVORS (red/green/blue) — same effect,
+        different names/colors — so the agent must read the effect vector, not memorize
+        cards. See docs/INTUITION_FRAMEWORK.md. Train with --fixed-opponent aggro."""
         from forge2p.rl import intuition  # lazy import (avoids any import-time coupling)
         rng = random.Random(self._seed)
         board = intuition.sample_race_board(rng)
-        intuition.configure_race_board(self, board["La"], board["Lo"], board["Ca"], board["opp_powers"])
+        flavor = None
+        if multi_flavor:
+            key = rng.choice(intuition.TRAIN_DAMAGE_FLAVORS)
+            flavor = intuition.DAMAGE_FLAVORS[key]
+            board["flavor"] = key
+        intuition.configure_race_board(self, board["La"], board["Lo"], board["Ca"],
+                                       board["opp_powers"], flavor=flavor)
         self._race_board = board  # exposed for eval/labeling
         # configure_race_board already advanced to the agent's MAIN_PRECOMBAT with priority.
         self._starting_player_index = 0

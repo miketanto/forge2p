@@ -68,6 +68,23 @@ GREEN_FLAVOR = {"land": "Forest", "mana": "G", "agent_cre": "Grizzly", "agent_co
 # targeting (Phase 1) generalizes to a class the race agent never trained on.
 RED_BUFF_FLAVOR = {**RED_FLAVOR, "instant": "Combat Trick", "instant_cost": "R",
                    "instant_targets": ("Creature",)}
+# Multi-flavor DAMAGE pool: same 3-damage effect under randomized card identities (names,
+# colors, mana). Per-episode randomization forces the agent to read the (constant) effect
+# vector rather than memorize card identities. "white" is HELD OUT of training for the L4a
+# transfer test (a damage flavor the agent never trained on).
+DAMAGE_FLAVORS = {
+    "red":   RED_FLAVOR,
+    "green": GREEN_FLAVOR,
+    "blue":  {"land": "Island", "mana": "U", "agent_cre": "Drake", "agent_cost": "1U",
+              "instant": "Frost Jolt", "instant_cost": "U", "opp_cre": "Serpent",
+              "instant_targets": ("Player", "Creature")},
+    "white": {"land": "Plains", "mana": "W", "agent_cre": "Knight", "agent_cost": "1W",
+              "instant": "Sun Lance", "instant_cost": "W", "opp_cre": "Soldier",
+              "instant_targets": ("Player", "Creature")},
+}
+TRAIN_DAMAGE_FLAVORS = ("red", "green", "blue")   # white held out for L4a transfer
+
+
 # L5: novel UNSEEN cards with partially-similar (interpolated) effect vectors. Does behavior
 # track the effect vector (damage->enemy/face, buff->own) or the agent's fixed habit?
 L5_DAMAGE_FLAVOR = {**RED_FLAVOR, "instant": "Searing Blast", "instant_cost": "R",

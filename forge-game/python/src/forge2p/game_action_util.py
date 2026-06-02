@@ -530,6 +530,11 @@ def _register_default_content() -> None:
     # Thornblast: a GREEN-flavored 3-damage burn with a brand-new name, for the L4a
     # transfer eval (green_read) — different cards, same effect class (damage).
     register_spell_effect("Thornblast", lightning_bolt)
+    # More 3-damage burns under distinct names/colors for MULTI-FLAVOR training: the card
+    # identity is randomized per episode so only the (constant) effect descriptor is a
+    # stable signal. "Sun Lance" (white) is held OUT of training as the L4a transfer flavor.
+    register_spell_effect("Frost Jolt", lightning_bolt)   # blue, train
+    register_spell_effect("Sun Lance", lightning_bolt)    # white, HELD-OUT transfer flavor
     register_spell_effect("Giant Growth", giant_growth)
     register_spell_effect("Combat Trick", combat_trick)
 
