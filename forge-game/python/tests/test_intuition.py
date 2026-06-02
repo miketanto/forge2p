@@ -42,6 +42,39 @@ def test_counterfactual_sweep_runs():
         assert r["policy"] in ("face", "creature", "either", "neither", "hold", "own", "other")
 
 
+def test_race_read_scenario_is_balanced_and_oracle_consistent(monkeypatch):
+    """race_read samples role 50/50, each board matches its oracle label, and the env is
+    set up for the agent's Bolt decision."""
+    from forge2p.rl.rl_self_play import SelfPlayEnv
+    from forge2p.zone import ZoneType
+    # Shrink the box for speed; force a recompute, then clear the cache afterwards.
+    monkeypatch.setattr(I, "RACE_READ_CA", (3,))
+    monkeypatch.setattr(I, "RACE_READ_OPP", ([5, 3],))
+    I.balanced_race_cells(force=True)
+    try:
+        cells = I.balanced_race_cells()
+        assert cells["face"] and cells["creature"]  # both roles exist
+        roles = {"face": 0, "creature": 0}
+        for seed in range(40):
+            env = SelfPlayEnv(seed=seed, alternate_starting_player=False,
+                              decision_point_mode=True, scenario="race_read")
+            obs, info = env.reset(seed=seed)
+            b = env._race_board
+            roles[b["role"]] += 1
+            # oracle label matches assigned role
+            assert I.oracle_correct(b["La"], b["Lo"], b["Ca"], b["opp_powers"]) == b["role"]
+            # agent active with a castable Lightning Bolt and a creature
+            a = env.game.players[0]
+            assert env.game.active_player.player_id == a.player_id
+            assert any(c.name == "Lightning Bolt" for c in a.zone(ZoneType.HAND))
+            assert any(c.is_creature() for c in a.zone(ZoneType.BATTLEFIELD))
+            env.close()
+        # both roles represented (50/50 sampling; allow slack over 40 draws)
+        assert roles["face"] >= 8 and roles["creature"] >= 8
+    finally:
+        I._CELL_CACHE = None
+
+
 def test_probe_policy_classifies(monkeypatch):
     # A trivial deterministic "policy" that always bolts the opponent's face.
     class FacePolicy:

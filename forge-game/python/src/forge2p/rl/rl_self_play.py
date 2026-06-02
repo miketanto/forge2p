@@ -380,10 +380,10 @@ class SelfPlayEnv(SequentialForge2PEnv):
             bolt = "Volt Strike" if scenario == "mirror_timing_transfer" else "Lightning Bolt"
             player_a = _build_mirror_timing_player(1, "RedA", 10_000, bolt_name=bolt)
             player_b = _build_mirror_timing_player(2, "RedB", 20_000, bolt_name=bolt)
-        elif scenario in ("trick_gate", "trick_gate_multi", "trick_gate_mixed"):
-            # Forced-timing puzzle: players[0]=defender (learning), players[1]=attacker (AggroBot).
-            player_a = _build_trick_gate_player(1, "Defender", 10_000)
-            player_b = _build_trick_gate_player(2, "Attacker", 20_000)
+        elif scenario in ("trick_gate", "trick_gate_multi", "trick_gate_mixed", "race_read"):
+            # Forced-timing / role-read puzzle: players[0]=learning agent, players[1]=AggroBot.
+            player_a = _build_trick_gate_player(1, "Agent", 10_000)
+            player_b = _build_trick_gate_player(2, "Opp", 20_000)
         else:
             player_a = _build_player(1, "Chandra", 10_000)
             player_b = _build_player(2, "Koth", 20_000)
@@ -406,6 +406,9 @@ class SelfPlayEnv(SequentialForge2PEnv):
         _TRICK_VARIANT = {"trick_gate": "single", "trick_gate_multi": "multi", "trick_gate_mixed": "mixed"}
         if sc0 in _TRICK_VARIANT:
             self._configure_trick_gate(variant=_TRICK_VARIANT[sc0])
+            return
+        if sc0 == "race_read":
+            self._configure_race_read()
             return
         starting_player = self.game.players[self._starting_player_index]
         self.game.phase_handler.reset(starting_player.player_id)
@@ -570,6 +573,21 @@ class SelfPlayEnv(SequentialForge2PEnv):
         self.game.state_based_actions.check()
         # No seat alternation — the puzzle requires the opponent to be the attacker.
         self._starting_player_index = 1
+
+    def _configure_race_read(self) -> None:
+        """Stage-2 "who's the beatdown" scenario. Each reset samples (50/50) a face-correct
+        or creature-correct race board from the oracle-balanced cell set and configures it:
+        agent (players[0]) on its main with one clock creature + a Lightning Bolt; opponent
+        (players[1], AggroBot) with two clock creatures. Only the role-correct Bolt target
+        wins, so a fixed heuristic caps at ~50% and only a board-state read exceeds it.
+        See docs/INTUITION_FRAMEWORK.md. Train with --fixed-opponent aggro."""
+        from forge2p.rl import intuition  # lazy import (avoids any import-time coupling)
+        rng = random.Random(self._seed)
+        board = intuition.sample_race_board(rng)
+        intuition.configure_race_board(self, board["La"], board["Lo"], board["Ca"], board["opp_powers"])
+        self._race_board = board  # exposed for eval/labeling
+        # configure_race_board already advanced to the agent's MAIN_PRECOMBAT with priority.
+        self._starting_player_index = 0
 
     @staticmethod
     def _card_signature(card: Card) -> CARD_SIGNATURE:

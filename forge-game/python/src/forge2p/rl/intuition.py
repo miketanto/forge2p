@@ -31,9 +31,12 @@ from forge2p.phase import PhaseType
 from forge2p.player import Player
 from forge2p.rl.aggro_bot import AggroBot
 from forge2p.rl.metrics_logger import beatdown_index_from_game  # re-exported for callers
-from forge2p.rl.rl_self_play import DEVICE
 from forge2p.sequential_env import InteractionState, SequentialForge2PEnv
 from forge2p.zone import ZoneType
+
+# Local DEVICE so this module does NOT import rl_self_play — that lets rl_self_play import
+# *this* module (for the race_read scenario) without a cycle.
+DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 AGENT_ID = 1
 OPP_ID = 2
@@ -63,12 +66,15 @@ def build_race_env(La: int, Lo: int, Ca: int, opp_powers: Sequence[int],
                                forbid_selection_cancellation=True,
                                decision_point_mode=decision_point_mode)
     env.reset()
-    _configure(env, La, Lo, Ca, opp_powers)
+    configure_race_board(env, La, Lo, Ca, opp_powers)
     return env
 
 
-def _configure(env: SequentialForge2PEnv, La: int, Lo: int, Ca: int,
-               opp_powers: Sequence[int]) -> None:
+def configure_race_board(env: SequentialForge2PEnv, La: int, Lo: int, Ca: int,
+                         opp_powers: Sequence[int]) -> None:
+    """Configure an (already-reset) env to the race board: agent on its main with one
+    clock creature (Ca) + 3 Mountains + a Lightning Bolt in hand; opponent with the
+    `opp_powers` clock creatures. Shared by the probe harness and the race_read scenario."""
     game = env.game
     a, o = game.players[0], game.players[1]
     game.phase_handler.reset(a.player_id)
@@ -271,6 +277,47 @@ def oracle_policy(La, Lo, Ca, opp_powers, seed=0):
 
 
 # --------------------------------------------------------------------------- sweep
+# --------------------------------------------------------------------------- race_read cells
+# Parameter box for the Stage-2 race_read curriculum. Ca/opp give board variety; La/Lo are
+# swept and oracle-labeled. Only boards where exactly one Bolt target wins ("face" or
+# "creature") are kept — those are the role-contingent boards that force a state read.
+RACE_READ_CA = (2, 3, 4)
+RACE_READ_OPP = ([5, 3], [4, 3], [5, 2])
+RACE_READ_LA = tuple(range(2, 12))
+RACE_READ_LO = tuple(range(3, 15))
+
+_CELL_CACHE: Optional[Dict[str, List]] = None
+
+
+def balanced_race_cells(force: bool = False) -> Dict[str, List]:
+    """Oracle-label the RACE_READ box and return {"face": [...], "creature": [...]} where
+    each entry is (Ca, opp_powers, La, Lo). Computed once (forward-sim) and cached."""
+    global _CELL_CACHE
+    if _CELL_CACHE is not None and not force:
+        return _CELL_CACHE
+    face, creature = [], []
+    for Ca in RACE_READ_CA:
+        for opp in RACE_READ_OPP:
+            for La in RACE_READ_LA:
+                for Lo in RACE_READ_LO:
+                    o = oracle_correct(La, Lo, Ca, opp)
+                    if o == "face":
+                        face.append((Ca, list(opp), La, Lo))
+                    elif o == "creature":
+                        creature.append((Ca, list(opp), La, Lo))
+    _CELL_CACHE = {"face": face, "creature": creature}
+    return _CELL_CACHE
+
+
+def sample_race_board(rng) -> Dict:
+    """Sample a role 50/50 then a board of that role. Returns {role, Ca, opp_powers, La, Lo}."""
+    cells = balanced_race_cells()
+    role = "face" if rng.random() < 0.5 else "creature"
+    pool = cells[role] or cells["creature"] or cells["face"]
+    Ca, opp, La, Lo = pool[rng.randrange(len(pool))]
+    return {"role": role, "Ca": Ca, "opp_powers": list(opp), "La": La, "Lo": Lo}
+
+
 def counterfactual_sweep(decider, base: Dict, axis: str, grid: Sequence,
                          seed: int = 0) -> List[Dict]:
     """Sweep `axis` over `grid`, holding `base` fixed; record B, policy decision, and the
