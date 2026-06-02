@@ -58,9 +58,16 @@ def _filler_player(pid: int, name: str, base: int) -> Player:
 # math fixed. RED is the training flavor (race_read); GREEN is the L4a transfer flavor
 # (different cards, same effect class — a new-named 3-damage burn, Thornblast).
 RED_FLAVOR = {"land": "Mountain", "mana": "R", "agent_cre": "Striker", "agent_cost": "1R",
-              "instant": "Lightning Bolt", "instant_cost": "R", "opp_cre": "Threat"}
+              "instant": "Lightning Bolt", "instant_cost": "R", "opp_cre": "Threat",
+              "instant_targets": ("Player", "Creature")}
 GREEN_FLAVOR = {"land": "Forest", "mana": "G", "agent_cre": "Grizzly", "agent_cost": "1G",
-                "instant": "Thornblast", "instant_cost": "G", "opp_cre": "Beast"}
+                "instant": "Thornblast", "instant_cost": "G", "opp_cre": "Beast",
+                "instant_targets": ("Player", "Creature")}
+# L4b: same board, different EFFECT CLASS — a Combat Trick (buff, creature-only target). The
+# correct target flips to the agent's OWN creature; tests whether effect-conditioned
+# targeting (Phase 1) generalizes to a class the race agent never trained on.
+RED_BUFF_FLAVOR = {**RED_FLAVOR, "instant": "Combat Trick", "instant_cost": "R",
+                   "instant_targets": ("Creature",)}
 
 
 def build_race_env(La: int, Lo: int, Ca: int, opp_powers: Sequence[int],
@@ -90,6 +97,7 @@ def configure_race_board(env: SequentialForge2PEnv, La: int, Lo: int, Ca: int,
     `instant_target_types` override the in-hand instant (e.g. a Combat Trick for L4b)."""
     fl = flavor or RED_FLAVOR
     inst = instant_name or fl["instant"]
+    inst_targets = tuple(instant_target_types if instant_name else fl.get("instant_targets", instant_target_types))
     game = env.game
     a, o = game.players[0], game.players[1]
     game.phase_handler.reset(a.player_id)
@@ -120,7 +128,7 @@ def configure_race_board(env: SequentialForge2PEnv, La: int, Lo: int, Ca: int,
                       types=("Land",), mana_production=fl["mana"]))
     a.zone(ZoneType.HAND).add(Card(card_id=50_100, owner_id=a.player_id, name=inst,
                                    mana_cost=fl["instant_cost"], types=("Instant",),
-                                   target_types=tuple(instant_target_types)))
+                                   target_types=inst_targets))
     for i, pw in enumerate(opp_powers):
         place(o, Card(card_id=60_001 + i, owner_id=o.player_id, name=f"{fl['opp_cre']}{i}",
                       mana_cost="2R", types=("Creature",), power=pw, toughness=min(pw, 3)))
