@@ -346,6 +346,90 @@ def play_policy(policy, La: int, Lo: int, Ca: int, opp_powers: Sequence[int],
     return env.game.winner == me
 
 
+def play_and_capture(policy, La: int, Lo: int, Ca: int, opp_powers: Sequence[int],
+                     seed: int = 0, flavor: Optional[Dict] = None, max_steps: int = 400):
+    """Play the full game; capture the target of the agent's FIRST instant cast (whenever it
+    happens — main OR a later reactive window). Returns (target_class, win) where
+    target_class in {'face','creature','own','none'}. Fixes the single-decision probe, which
+    misses agents that HOLD the instant at the main and cast it later."""
+    fl = flavor or RED_FLAVOR
+    env = build_race_env(La, Lo, Ca, opp_powers, seed=seed, flavor=fl)
+    me = env.game.players[0].player_id
+    bot = AggroBot(env)
+    obs = env._observation()  # pylint: disable=protected-access
+    state = policy.initial_state(device=DEVICE)
+    captured = "none"
+    awaiting_target = False
+    done = False
+    steps = 0
+    while not done and steps < max_steps:
+        mask = env._valid_mask  # pylint: disable=protected-access
+        if not np.asarray(mask, bool).any():
+            break
+        acting = env.game.priority_player.player_id
+        if acting == me:
+            with torch.no_grad():
+                a, _, _, _, state, _ = policy.act(obs, mask, env.game, state, me,
+                                                  epsilon=0.0, deterministic=True)
+            a = int(a)
+            if captured == "none":
+                if awaiting_target and env._interaction_state == InteractionState.SELECT_TARGET:  # pylint: disable=protected-access
+                    if a == env.OFFSET_OPP_PLAYER:
+                        captured = "face"
+                    elif env.OFFSET_OPP_BOARD <= a < env.OFFSET_OPP_BOARD + env.OPP_BOARD_SIZE:
+                        captured = "creature"
+                    elif a == env.OFFSET_SELF_PLAYER or env.OFFSET_MY_BOARD <= a < env.OFFSET_MY_BOARD + env.BOARD_SIZE:
+                        captured = "own"
+                    awaiting_target = False
+                elif env.OFFSET_HAND <= a < env.OFFSET_HAND + env.HAND_SIZE:
+                    c = env._get_hand_card(a - env.OFFSET_HAND)  # pylint: disable=protected-access
+                    if c is not None and c.name == fl["instant"]:
+                        awaiting_target = True
+        else:
+            a, *_ = bot.act(obs, mask, env.game, (None, None), acting)
+            a = int(a)
+        obs, _, term, trunc, _ = env.step(a)
+        done = term or trunc
+        steps += 1
+    return captured, (env.game.winner == me)
+
+
+def evaluate_conditional_played(policy, flavor: Optional[Dict] = None, seed: int = 0) -> Dict:
+    """Like evaluate_conditional but using the ACTUAL in-game cast (play_and_capture), and a
+    50/50 role-balanced set, so it credits agents that hold then cast later."""
+    cells = balanced_race_cells()
+    n = min(len(cells["face"]), len(cells["creature"]))
+    rng = random.Random(seed)
+    face = rng.sample(cells["face"], n)
+    creat = rng.sample(cells["creature"], n)
+
+    def tally(cell_list):
+        creature_picks = face_picks = wins = total = 0
+        recs = []
+        for (Ca, opp, La, Lo) in cell_list:
+            tgt, win = play_and_capture(policy, La, Lo, Ca, opp, flavor=flavor)
+            total += 1
+            wins += int(win)
+            if tgt == "creature":
+                creature_picks += 1
+            elif tgt == "face":
+                face_picks += 1
+            recs.append((beatdown_index(La, Lo, Ca, opp), 1 if tgt == "creature" else 0, tgt))
+        return creature_picks, face_picks, wins, total, recs
+
+    cc, cf, cw, cn, crecs = tally(creat)   # control cells (creature correct)
+    bc, bf, bw, bn, brecs = tally(face)    # beatdown cells (face correct)
+    return {
+        "p_creature_control": cc / cn if cn else 0.0,
+        "p_creature_beatdown": bc / bn if bn else 0.0,
+        "delta": (cc / cn if cn else 0.0) - (bc / bn if bn else 0.0),
+        "role_acc": 0.5 * ((cc / cn if cn else 0.0) + (bf / bn if bn else 0.0)),
+        "balanced_wr": (cw + bw) / (cn + bn) if (cn + bn) else 0.0,
+        "n": cn + bn,
+        "decisions": crecs + brecs,
+    }
+
+
 # --------------------------------------------------------------------------- reference policies
 def heuristic_policy(kind: str):
     """A fixed-target reference policy ('face' or 'creature'); the heuristic ceiling."""
