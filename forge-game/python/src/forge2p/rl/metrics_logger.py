@@ -137,6 +137,7 @@ _MAIN_PHASES = frozenset({"MAIN_PRECOMBAT", "MAIN_POSTCOMBAT"})
 # The exact ordered column set for timing.csv (stable so rows always align).
 TIMING_COUNT_FIELDS: List[str] = [
     "ctab_num", "ctab_den",
+    "trick_offturn",  # combat tricks cast reactively on the opponent's turn (shares ctab_den)
     "rsbt_num", "rsbt_den", "rsbt_premature",
     "rhiw_opp", "rhiw_held", "rhiw_hold_hit",
     "m6_num", "m6_den",
@@ -176,10 +177,16 @@ class TimingMetrics:
 
     Metrics (numerator/denominator counts; derive rates as num/den):
 
-    * **CTAB** — Combat Trick casts at the pre-CONFIRM blocks-pending window
-      (``phase==DECLARE_BLOCKERS`` and blocks selected but not yet confirmed).
-      Keying on the *pre-confirm* window is the verified-correct definition; a
-      trick cast after blocks are confirmed is wasted.
+    * **CTAB** — Combat Trick casts during the declare-blockers window before blocks
+      are confirmed (``phase==DECLARE_BLOCKERS`` and not yet confirmed), whether the
+      pump happens before or after the block is selected — both affect the combat. A
+      trick wasted in a main phase, or cast after blocks are confirmed (too late), is
+      excluded.
+    * **trick_offturn** (numerator over ``ctab_den``) — the broader hold-and-react
+      signal: tricks cast on the *opponent's* turn (reactively, while the buff is live
+      for that turn's combat) rather than wasted at sorcery speed on the agent's own
+      turn. Less window-specific than CTAB; the right headline when a one-attacker board
+      makes any off-turn cast sufficient.
     * **RSBT** — removal casts that hit the highest-``effective_power`` enemy
       creature; ``rsbt_premature`` counts removal spent while a strictly larger
       enemy creature was on board (the complement signal).
@@ -288,12 +295,23 @@ class TimingMetrics:
             or (is_card and getattr(target, "controller_id", None) == controller.player_id)
         )
 
-        # CTAB — combat trick timing.
+        # CTAB — combat trick timing. Counts a trick cast during the declare-blockers
+        # window before blocks are locked in (so it actually affects the combat), whether
+        # the agent pumps before OR after selecting its block — both are correctly-timed
+        # in-combat casts (verified: a winning trick_gate policy pumps the blocker, then
+        # declares the block). Only a trick wasted in a main phase, or cast after blocks
+        # are confirmed (too late), is excluded.
         if name in COMBAT_TRICK_NAMES:
             self.counts["ctab_den"] += 1
-            if (ctx.phase_name == "DECLARE_BLOCKERS"
-                    and ctx.blocks_pending and not ctx.blocks_declared):
+            if ctx.phase_name == "DECLARE_BLOCKERS" and not ctx.blocks_declared:
                 self.counts["ctab_num"] += 1
+            # The broader "did it learn to TIME the trick" signal: cast reactively on the
+            # opponent's turn (the EOT buff stays live through that turn's combat) rather
+            # than wasted at sorcery speed on the agent's own turn (where it wears off
+            # before the opponent attacks). This is the hold-and-react skill; CTAB above is
+            # the stricter declare-blockers-specific variant.
+            if ctx.is_off_turn:
+                self.counts["trick_offturn"] += 1
 
         # M6 — self-cast hygiene for damage instants.
         if name in DAMAGE_INSTANT_NAMES:

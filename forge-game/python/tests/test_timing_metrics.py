@@ -57,6 +57,34 @@ def test_ctab_counts_trick_at_preconfirm_blocks_pending_window():
     assert tm.counts["ctab_num"] == 1
 
 
+def test_ctab_counts_pump_before_block_declared():
+    # A winning trick_gate policy pumps the blocker BEFORE selecting the block, so
+    # _pending_blocks is still empty at cast time — this is still correct in-combat timing.
+    tm = TimingMetrics()
+    me = Player(player_id=1, name="A")
+    blocker = _creature(10, controller_id=1, power=2, toughness=2)
+    tm._finalize_cast(
+        _ctx("Combat Trick", "DECLARE_BLOCKERS", blocks_pending=False, blocks_declared=False),
+        target=blocker, controller=me,
+    )
+    assert tm.counts["ctab_den"] == 1
+    assert tm.counts["ctab_num"] == 1
+
+
+def test_trick_offturn_counts_reactive_casts_only():
+    tm = TimingMetrics()
+    me = Player(player_id=1, name="A")
+    creature = _creature(10, controller_id=1, power=2, toughness=2)
+    # Reactive: cast on the opponent's turn (off-turn) -> counts.
+    tm._finalize_cast(_ctx("Combat Trick", "MAIN_PRECOMBAT", is_off_turn=True),
+                      target=creature, controller=me)
+    # Wasted: cast on the agent's own turn -> does not count as reactive.
+    tm._finalize_cast(_ctx("Combat Trick", "MAIN_PRECOMBAT", is_off_turn=False),
+                      target=creature, controller=me)
+    assert tm.counts["ctab_den"] == 2
+    assert tm.counts["trick_offturn"] == 1
+
+
 def test_ctab_does_not_count_trick_cast_in_main_phase():
     tm = TimingMetrics()
     me = Player(player_id=1, name="A")
