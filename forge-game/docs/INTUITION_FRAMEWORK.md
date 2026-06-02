@@ -2,6 +2,8 @@
 
 _Last updated: 2026-06-02._
 
+> Publishable narrative write-up: [`INTUITION_STUDY.md`](INTUITION_STUDY.md) — the publishable, website-ready story of this whole investigation and its BPTT breakthrough.
+
 ## 0. Thesis & framing ("Who's the Beatdown?")
 
 The research claim we want to be able to defend: **an RL agent learns a *role read* from
@@ -326,3 +328,29 @@ between them rather than climbing to the switch (~100%). Next levers are about L
 representation or data: e.g. a curriculum over |B| (start with extreme, unambiguous
 beatdown/control cells, anneal to pivotal ones), real BPTT, or stronger exploration — all
 without reward shaping.
+
+---
+
+## BREAKTHROUGH: the encoder was frozen — train it (+BPTT) and the role switch emerges (2026-06-02)
+
+While preparing the BPTT fix we found that the **entire card encoder received zero gradient**
+during training (verified: encoder params `.grad is None`; only the LSTM core/slot_net/value
+trained). The rollout stored a *detached* encoding and the update re-ran one LSTM step on top,
+so every representation change (effect descriptors, name-blind, board-pool, is_mine,
+pending-spell) was a **fixed random projection**, and the recurrence was never trained.
+
+Fix: made the observation **re-encodable from a snapshot** (verified bit-exact, 0.0 diff) and
+added **truncated BPTT** (`--bptt`): the update re-runs encoder+LSTM over each episode
+sequence with gradients threaded through time → trains the encoder AND backprops the
+recurrence (encoder grad 0.0 → 0.71).
+
+Retrained name-blind + board-pool **+ BPTT** on the timing-aware 50/50 distribution:
+
+| WR over training | role-acc | P(face\|beatdown) | P(remove\|control) | transfer (held-out white) |
+|---|---|---|---|---|
+| 55 → 92 → 96 → **99%** | **0.96** | 1.00 | 0.92 | **byte-identical** |
+
+vs every prior agent at role-acc **0.50** (fixed heuristic). **The "who's the beatdown" role
+switch finally emerged AND transfers to a card flavor the agent never trained on.** Conclusion:
+representation and data were necessary but not sufficient; the **frozen encoder / no-BPTT
+learning** was the actual wall. Full narrative: [`INTUITION_STUDY.md`](INTUITION_STUDY.md).
