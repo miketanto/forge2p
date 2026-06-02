@@ -21,9 +21,35 @@ import csv
 import json
 import os
 import time
+import math
 from typing import Any, Dict, List, Optional
 
 from forge2p.effect_descriptors import effect_descriptor_for_name
+
+
+def beatdown_index_from_game(game, me_id: int) -> Optional[int]:
+    """Live "who's the beatdown" index B = T_def - T_off from a game state.
+
+    Clock = total effective power of a side's creatures that can attack (untapped, not
+    summoning-sick). B>0 => I kill them before they kill me (beatdown / be aggressive);
+    B<0 => I die first (control / interact). Returns None if either clock is 0 (race
+    undefined). See docs/INTUITION_FRAMEWORK.md §2.
+    """
+    from forge2p.zone import ZoneType
+    me = game.player(me_id)
+    opp = game.opponents(me_id)[0]
+
+    def clock(p) -> int:
+        total = 0
+        for c in p.zone(ZoneType.BATTLEFIELD):
+            if c.is_creature() and not c.tapped and not c.summoning_sick:
+                total += c.effective_power
+        return total
+
+    my_clock, opp_clock = clock(me), clock(opp)
+    if my_clock <= 0 or opp_clock <= 0:
+        return None
+    return math.ceil(me.life / opp_clock) - math.ceil(opp.life / max(my_clock, 1))
 
 
 class MetricsLogger:
@@ -156,10 +182,10 @@ class _CastContext:
     """
 
     __slots__ = ("name", "phase_name", "blocks_pending", "blocks_declared",
-                 "is_off_turn", "turn", "enemy_creatures")
+                 "is_off_turn", "turn", "enemy_creatures", "beatdown")
 
     def __init__(self, name, phase_name, blocks_pending, blocks_declared,
-                 is_off_turn, turn, enemy_creatures):
+                 is_off_turn, turn, enemy_creatures, beatdown=None):
         self.name = name
         self.phase_name = phase_name
         self.blocks_pending = blocks_pending
@@ -167,6 +193,7 @@ class _CastContext:
         self.is_off_turn = is_off_turn
         self.turn = turn
         self.enemy_creatures = enemy_creatures
+        self.beatdown = beatdown  # beatdown index B at cast time (None if undefined)
 
 
 class TimingMetrics:
@@ -213,6 +240,10 @@ class TimingMetrics:
         self._turns: Dict[int, Dict[str, bool]] = {}
         self._cur_turn: Optional[int] = None
         self._holding_removal = False  # carried a held removal past an opportunity
+        # Per-decision records for the conditional intuition metrics (M-A/M-B): one entry
+        # per targeted instant cast, with the beatdown index B at cast time and the
+        # effect/target classification. See docs/INTUITION_FRAMEWORK.md.
+        self.decisions: List[Dict[str, Any]] = []
 
     # -- public API -------------------------------------------------------
     def record_step(self, env, action: int, agent_id: int) -> None:
@@ -281,6 +312,7 @@ class TimingMetrics:
                 is_off_turn=is_off_turn,
                 turn=turn,
                 enemy_creatures=self._enemy_creatures(env.game, prio),
+                beatdown=beatdown_index_from_game(env.game, prio.player_id),
             )
             if card.target_types:
                 self._pending_cast = ctx  # finalize once the target is chosen
@@ -333,13 +365,37 @@ class TimingMetrics:
         ed = effect_descriptor_for_name(name)
         harmful = bool(ed.deals_damage or ed.destroys or ed.bounces or ed.exiles)
         beneficial = bool(ed.buff_power or ed.buff_toughness)
+        target_is_enemy = target_is_enemy_creature or (
+            is_player and target.player_id != controller.player_id
+        )
         if (harmful or beneficial) and (is_card or is_player):
-            target_is_enemy = target_is_enemy_creature or (
-                is_player and target.player_id != controller.player_id
-            )
             self.counts["targ_appr_den"] += 1
             if (harmful and target_is_enemy) or (beneficial and target_is_own):
                 self.counts["targ_appr_num"] += 1
+
+        # Per-decision record for the conditional intuition metrics (M-A/M-B). action_class:
+        # "aggressive" = harmful->enemy face, beneficial->own (race/commit); "reactive" =
+        # harmful->enemy creature (interact/remove). Keyed by the beatdown index B at cast.
+        if harmful or beneficial:
+            if harmful and is_player and target_is_enemy:
+                action_class = "aggressive"   # burn face
+            elif harmful and target_is_enemy_creature:
+                action_class = "reactive"     # removal
+            elif beneficial and target_is_own:
+                action_class = "aggressive"   # commit the buff
+            else:
+                action_class = "other"
+            self.decisions.append({
+                "name": name,
+                "B": ctx.beatdown,
+                "phase": ctx.phase_name,
+                "is_off_turn": ctx.is_off_turn,
+                "harmful": harmful,
+                "beneficial": beneficial,
+                "target_is_enemy": bool(target_is_enemy),
+                "target_is_own": bool(target_is_own),
+                "action_class": action_class,
+            })
 
         # RSBT / RHIW — removal aimed at an enemy creature.
         if name in REMOVAL_NAMES and target_is_enemy_creature:

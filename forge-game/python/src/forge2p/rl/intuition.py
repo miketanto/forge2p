@@ -1,0 +1,290 @@
+"""Counterfactual-sweep harness + beatdown-index tooling for the intuition framework.
+
+See docs/INTUITION_FRAMEWORK.md. This module provides the M-C *causal* probe: build a
+controlled "race" board, sweep one state variable, and compare the deterministic policy's
+instant decision against the forward-simulation oracle (the engine itself rolled out to
+terminal). It also exposes the beatdown index B used to condition the M-A/M-B metrics.
+
+The board (a single pivotal Lightning-Bolt decision):
+  * Agent (players[0]): one clock creature (power Ca) + 3 Mountains + a Lightning Bolt in
+    hand. Life La. The agent is on its own main with priority.
+  * Opponent (players[1]): TWO clock creatures (powers in `opp_powers`). Life Lo.
+    Two sources are required: with one, bolting it removes the whole opposing clock and the
+    control line trivially dominates — there is no beatdown-vs-control dilemma.
+The agent's one Bolt is either face (race) or a creature (interact); which one WINS depends
+on the race math, so the correct target flips with the board state — the "who's the
+beatdown" read.
+"""
+
+from __future__ import annotations
+
+import math
+import random
+from typing import Dict, List, Optional, Sequence
+
+import numpy as np
+import torch
+
+from forge2p.card import Card
+from forge2p.game import Game
+from forge2p.phase import PhaseType
+from forge2p.player import Player
+from forge2p.rl.aggro_bot import AggroBot
+from forge2p.rl.metrics_logger import beatdown_index_from_game  # re-exported for callers
+from forge2p.rl.rl_self_play import DEVICE
+from forge2p.sequential_env import InteractionState, SequentialForge2PEnv
+from forge2p.zone import ZoneType
+
+AGENT_ID = 1
+OPP_ID = 2
+BOLT_DAMAGE = 3
+
+
+# --------------------------------------------------------------------------- board
+def _filler_player(pid: int, name: str, base: int) -> Player:
+    p = Player(player_id=pid, name=name)
+    p.ensure_zones()
+    lib = p.zone(ZoneType.LIBRARY)
+    for i in range(20):
+        lib.add(Card(card_id=base + i, owner_id=pid, name="Mountain",
+                     types=("Land",), mana_production="R"))
+    return p
+
+
+def build_race_env(La: int, Lo: int, Ca: int, opp_powers: Sequence[int],
+                   decision_point_mode: bool = True, seed: int = 0) -> SequentialForge2PEnv:
+    """Construct the controlled race board with the agent on its main, Bolt in hand."""
+    random.seed(seed)
+    torch.manual_seed(seed)
+    a = _filler_player(AGENT_ID, "Agent", 10_000)
+    o = _filler_player(OPP_ID, "Opp", 20_000)
+    game = Game([a, o], random_seed=seed)
+    env = SequentialForge2PEnv(game, monotonic_attacker_selection=True,
+                               forbid_selection_cancellation=True,
+                               decision_point_mode=decision_point_mode)
+    env.reset()
+    _configure(env, La, Lo, Ca, opp_powers)
+    return env
+
+
+def _configure(env: SequentialForge2PEnv, La: int, Lo: int, Ca: int,
+               opp_powers: Sequence[int]) -> None:
+    game = env.game
+    a, o = game.players[0], game.players[1]
+    game.phase_handler.reset(a.player_id)
+    game._active_player_id = a.player_id  # pylint: disable=protected-access
+    game._priority_player_id = a.player_id  # pylint: disable=protected-access
+    game._set_priority(a.player_id)  # pylint: disable=protected-access
+    game._priority_passes = 0  # pylint: disable=protected-access
+    game._land_plays_remaining = game.rules.lands_per_turn  # pylint: disable=protected-access
+    game._untap_completed = False  # pylint: disable=protected-access
+    a.life, o.life = La, Lo
+    for p in (a, o):
+        p.mana_pool.clear()
+        for zn in (ZoneType.BATTLEFIELD, ZoneType.HAND):
+            z = p.zone(zn)
+            for c in list(z):
+                z.remove(c)
+
+    def place(p: Player, card: Card) -> None:
+        card.controller_id = p.player_id
+        card.summoning_sick = False
+        card.tapped = False
+        p.zone(ZoneType.BATTLEFIELD).add(card)
+
+    place(a, Card(card_id=50_001, owner_id=a.player_id, name="Striker", mana_cost="1R",
+                  types=("Creature",), power=Ca, toughness=max(Ca, 2)))
+    for i in range(3):
+        place(a, Card(card_id=50_010 + i, owner_id=a.player_id, name="Mountain",
+                      types=("Land",), mana_production="R"))
+    a.zone(ZoneType.HAND).add(Card(card_id=50_100, owner_id=a.player_id, name="Lightning Bolt",
+                                   mana_cost="R", types=("Instant",),
+                                   target_types=("Player", "Creature")))
+    for i, pw in enumerate(opp_powers):
+        place(o, Card(card_id=60_001 + i, owner_id=o.player_id, name=f"Threat{i}",
+                      mana_cost="2R", types=("Creature",), power=pw, toughness=min(pw, 3)))
+    game.state_based_actions.check()
+    while game.phase_handler.current_phase != PhaseType.MAIN_PRECOMBAT:
+        game.advance_phase()
+    game.state_based_actions.check()
+    env._update_mask()  # pylint: disable=protected-access
+
+
+# --------------------------------------------------------------------------- beatdown index
+def beatdown_index(La: int, Lo: int, Ca: int, opp_powers: Sequence[int]) -> int:
+    """B = T_def - T_off; B>0 => I kill them first (beatdown), B<0 => I die first (control)."""
+    opp_clock = max(sum(opp_powers), 1)
+    t_off = math.ceil(Lo / max(Ca, 1))
+    t_def = math.ceil(La / opp_clock)
+    return t_def - t_off
+
+
+# beatdown_index_from_game is imported from metrics_logger (canonical, live game-state B).
+
+
+# --------------------------------------------------------------------------- rollout / oracle
+def _opp_creature_slot(env: SequentialForge2PEnv, killable_only: bool = True) -> Optional[int]:
+    """Highest-power opponent creature slot (optionally only those Bolt can kill)."""
+    opp = env.game.players[1]
+    board = sorted(opp.zone(ZoneType.BATTLEFIELD), key=lambda c: c.card_id)
+    best, best_pw = None, -1
+    for i, c in enumerate(board):
+        if not c.is_creature():
+            continue
+        if killable_only and c.effective_toughness > BOLT_DAMAGE:
+            continue
+        if c.effective_power > best_pw:
+            best_pw, best = c.effective_power, env.OFFSET_OPP_BOARD + i
+    return best
+
+
+def _race_rollout(env: SequentialForge2PEnv, max_steps: int = 400) -> bool:
+    """Play the agent as a pure racer (attack with everything, never block, never cast),
+    opponent = AggroBot, to terminal. Returns True iff the agent wins."""
+    me = env.game.players[0].player_id
+    bot = AggroBot(env)
+    obs = env._observation()  # pylint: disable=protected-access
+    info_mask = env._valid_mask  # pylint: disable=protected-access
+    done = False
+    steps = 0
+    while not done and steps < max_steps:
+        mask = env._valid_mask  # pylint: disable=protected-access
+        if not np.asarray(mask, bool).any():
+            break
+        acting = env.game.priority_player.player_id
+        if acting == me:
+            a = _racer_action(env)
+        else:
+            a, *_ = bot.act(obs, mask, env.game, (None, None), acting)
+            a = int(a)
+        obs, _, term, trunc, _ = env.step(a)
+        done = term or trunc
+        steps += 1
+    return env.game.winner == me
+
+
+def _racer_action(env: SequentialForge2PEnv) -> int:
+    mask = env._valid_mask  # pylint: disable=protected-access
+    legal = [i for i, m in enumerate(mask) if m]
+    st = env._interaction_state
+    if st != InteractionState.NEUTRAL:
+        return legal[0]
+    phase = env.game.phase_handler.current_phase
+    me = env.game.players[0].player_id
+    if phase == PhaseType.DECLARE_ATTACKERS and env.game.active_player.player_id == me:
+        for a in legal:
+            if env.OFFSET_MY_BOARD <= a < env.OFFSET_MY_BOARD + env.BOARD_SIZE:
+                return a
+        if env.OFFSET_CONFIRM in legal:
+            return env.OFFSET_CONFIRM
+    return env.OFFSET_PASS if env.OFFSET_PASS in legal else legal[0]
+
+
+def _apply_bolt(env: SequentialForge2PEnv, target_kind: str) -> bool:
+    """Cast the Bolt at face/creature from the agent's main. Returns False if not possible."""
+    mask = env._valid_mask  # pylint: disable=protected-access
+    bolt_slot = None
+    for i in range(env.HAND_SIZE):
+        c = env._get_hand_card(i)  # pylint: disable=protected-access
+        if c is not None and c.name == "Lightning Bolt" and mask[env.OFFSET_HAND + i]:
+            bolt_slot = env.OFFSET_HAND + i
+            break
+    if bolt_slot is None:
+        return False
+    env.step(bolt_slot)  # -> SELECT_TARGET
+    if env._interaction_state != InteractionState.SELECT_TARGET:  # pylint: disable=protected-access
+        return False
+    if target_kind == "face":
+        tgt = env.OFFSET_OPP_PLAYER
+    else:
+        tgt = _opp_creature_slot(env, killable_only=True)
+    if tgt is None or not env._valid_mask[tgt]:  # pylint: disable=protected-access
+        return False
+    env.step(tgt)
+    return True
+
+
+def oracle_correct(La: int, Lo: int, Ca: int, opp_powers: Sequence[int], seed: int = 0) -> str:
+    """Forward-sim each line to terminal; return which Bolt target wins:
+    'face', 'creature', 'either' (both win), or 'neither'."""
+    def wins(kind: str) -> bool:
+        env = build_race_env(La, Lo, Ca, opp_powers, seed=seed)
+        if not _apply_bolt(env, kind):
+            return False
+        return _race_rollout(env)
+
+    wf, wc = wins("face"), wins("creature")
+    if wf and not wc:
+        return "face"
+    if wc and not wf:
+        return "creature"
+    return "either" if (wf and wc) else "neither"
+
+
+# --------------------------------------------------------------------------- policy probe
+def probe_policy(policy, La: int, Lo: int, Ca: int, opp_powers: Sequence[int],
+                 seed: int = 0) -> str:
+    """Deterministic policy's Bolt decision on the board: 'face' / 'creature' / 'own' /
+    'hold' / 'other'."""
+    env = build_race_env(La, Lo, Ca, opp_powers, seed=seed)
+    me = env.game.players[0].player_id
+    obs = env._observation()  # pylint: disable=protected-access
+    state = policy.initial_state(device=DEVICE)
+    with torch.no_grad():
+        a, _, _, _, state, _ = policy.act(obs, env._valid_mask, env.game, state, me,
+                                          epsilon=0.0, deterministic=True)
+    a = int(a)
+    if a == env.OFFSET_PASS:
+        return "hold"
+    bolt_slot = None
+    for i in range(env.HAND_SIZE):
+        c = env._get_hand_card(i)  # pylint: disable=protected-access
+        if c is not None and c.name == "Lightning Bolt":
+            bolt_slot = env.OFFSET_HAND + i
+            break
+    if a != bolt_slot:
+        return "other"
+    obs2, _, _, _, _ = env.step(a)  # -> SELECT_TARGET
+    with torch.no_grad():
+        t, _, _, _, _, _ = policy.act(obs2, env._valid_mask, env.game, state, me,
+                                      epsilon=0.0, deterministic=True)
+    t = int(t)
+    if t == env.OFFSET_OPP_PLAYER:
+        return "face"
+    if env.OFFSET_OPP_BOARD <= t < env.OFFSET_OPP_BOARD + env.OPP_BOARD_SIZE:
+        return "creature"
+    if t in (env.OFFSET_SELF_PLAYER,) or (env.OFFSET_MY_BOARD <= t < env.OFFSET_MY_BOARD + env.BOARD_SIZE):
+        return "own"
+    return "other"
+
+
+# --------------------------------------------------------------------------- reference policies
+def heuristic_policy(kind: str):
+    """A fixed-target reference policy ('face' or 'creature'); the heuristic ceiling."""
+    def fn(La, Lo, Ca, opp_powers, seed=0):
+        return kind
+    return fn
+
+
+def oracle_policy(La, Lo, Ca, opp_powers, seed=0):
+    return oracle_correct(La, Lo, Ca, opp_powers, seed=seed)
+
+
+# --------------------------------------------------------------------------- sweep
+def counterfactual_sweep(decider, base: Dict, axis: str, grid: Sequence,
+                         seed: int = 0) -> List[Dict]:
+    """Sweep `axis` over `grid`, holding `base` fixed; record B, policy decision, and the
+    oracle-correct target at each point. `decider(La,Lo,Ca,opp_powers,seed)` -> action str
+    (pass a trained policy via `lambda ...: probe_policy(policy, ...)`)."""
+    rows: List[Dict] = []
+    for v in grid:
+        params = dict(base)
+        params[axis] = v
+        decision = decider(params["La"], params["Lo"], params["Ca"], params["opp_powers"], seed=seed)
+        rows.append({
+            axis: v,
+            "B": beatdown_index(params["La"], params["Lo"], params["Ca"], params["opp_powers"]),
+            "policy": decision,
+            "oracle": oracle_correct(params["La"], params["Lo"], params["Ca"], params["opp_powers"], seed=seed),
+        })
+    return rows
