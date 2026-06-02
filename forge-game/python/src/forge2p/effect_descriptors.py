@@ -66,6 +66,10 @@ def effect_descriptor_for(card) -> EffectDescriptor:
     return _REGISTRY.get(name.lower(), _ZERO)
 
 
+def effect_descriptor_for_name(name: str) -> EffectDescriptor:
+    return _REGISTRY.get((name or "").lower(), _ZERO)
+
+
 def effect_vector_for(card) -> List[float]:
     """Effect feature vector for a card (zeros for cards with no registered effect)."""
     return effect_descriptor_for(card).as_vector()

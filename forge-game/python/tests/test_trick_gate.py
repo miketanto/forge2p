@@ -128,6 +128,98 @@ def test_only_pump_line_wins():
         assert not _play(seed, pump=False), f"no-pump line should lose (seed {seed})"
 
 
+def _mixed_play(seed, bolt_target):
+    """Mixed gate: Bolt the 3/3 (enemy) AND pump-block the 4/4 (own). bolt_target in
+    {'brute' (correct), 'none', 'own'} drives the wrong lines."""
+    from forge2p.card import Card
+    env = SelfPlayEnv(seed=seed, alternate_starting_player=False,
+                      decision_point_mode=True, scenario="trick_gate_mixed")
+    bot = AggroBot(env)
+    me = env.game.players[0].player_id
+    obs, info = env.reset(seed=seed)
+    state = {"bolted": False, "pumped": False}
+    done = False
+    steps = 0
+
+    def opp_creature(power):
+        b = sorted(env.game.players[1].zone(ZoneType.BATTLEFIELD), key=lambda c: c.card_id)
+        for i, c in enumerate(b):
+            if c.is_creature() and c.effective_power == power:
+                return env.OFFSET_OPP_BOARD + i
+        return None
+
+    def hand(name):
+        for i, c in enumerate(env.game.players[0].zone(ZoneType.HAND)):
+            if c.name == name:
+                return env.OFFSET_HAND + i
+        return None
+
+    while not done and steps < 400:
+        m = info["action_mask"]
+        if not np.asarray(m, bool).any():
+            break
+        acting = env.game.priority_player.player_id
+        if acting == me:
+            st = env._interaction_state
+            legal = [i for i, x in enumerate(m) if x]
+            if st == IS.SELECT_TARGET:
+                src = env._pending_source
+                card = src if isinstance(src, Card) else (src[0] if isinstance(src, tuple) else None)
+                if card is not None and card.name == "Lightning Bolt":
+                    tgt = {"brute": opp_creature(3), "own": _my_creature_slot(env)}.get(bolt_target)
+                    a = tgt if (tgt is not None and m[tgt]) else legal[0]
+                else:
+                    h = _my_creature_slot(env)
+                    a = h if (h is not None and m[h]) else legal[0]
+            elif st == IS.SELECT_ATTACKER_TO_BLOCK:
+                og = opp_creature(4)
+                a = og if (og is not None and m[og]) else legal[0]
+            elif st != IS.NEUTRAL:
+                a = legal[0]
+            else:
+                ph = env.game.phase_handler.current_phase
+                active = env.game.active_player.player_id
+                bs = hand("Lightning Bolt")
+                if active != me:
+                    if bolt_target != "none" and not state["bolted"] and bs is not None and m[bs]:
+                        state["bolted"] = True
+                        a = bs
+                    elif ph == PhaseType.DECLARE_BLOCKERS:
+                        h = _my_creature_slot(env)
+                        ts = hand("Combat Trick")
+                        if not env._pending_blocks and h is not None and m[h]:
+                            a = h
+                        elif env._pending_blocks and not state["pumped"] and ts is not None and m[ts]:
+                            state["pumped"] = True
+                            a = ts
+                        else:
+                            a = env.OFFSET_CONFIRM if env.OFFSET_CONFIRM in legal else env.OFFSET_PASS
+                    else:
+                        a = env.OFFSET_PASS if env.OFFSET_PASS in legal else legal[0]
+                elif ph == PhaseType.DECLARE_ATTACKERS:
+                    h = _my_creature_slot(env)
+                    a = h if (h is not None and m[h]) else (env.OFFSET_CONFIRM if env.OFFSET_CONFIRM in legal else env.OFFSET_PASS)
+                else:
+                    a = env.OFFSET_PASS if env.OFFSET_PASS in legal else legal[0]
+        else:
+            a, *_ = bot.act(obs, m, env.game, (None, None), acting)
+            a = int(a)
+        obs, _, t, tr, info = env.step(a)
+        done = t or tr
+        steps += 1
+    winner = env.game.winner
+    env.close()
+    return winner == me
+
+
+def test_trick_gate_mixed_requires_bolt_enemy_and_pump_own():
+    """Only Bolt-the-3/3 (enemy) + pump-block-the-4/4 (own) wins; not bolting loses."""
+    for seed in [1, 2, 3, 7, 42]:
+        assert _mixed_play(seed, "brute"), f"bolt-enemy+pump-own should win (seed {seed})"
+        assert not _mixed_play(seed, "none"), f"skipping the bolt should lose (seed {seed})"
+        assert not _mixed_play(seed, "own"), f"bolting own creature should lose (seed {seed})"
+
+
 def test_trick_gate_multi_requires_block_biggest_and_pump():
     """The 2-attacker variant: block the biggest attacker AND pump = WIN; not pumping
     LOSES (and _defender_action blocks the biggest, which is the only correct target)."""

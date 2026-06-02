@@ -23,6 +23,8 @@ import os
 import time
 from typing import Any, Dict, List, Optional
 
+from forge2p.effect_descriptors import effect_descriptor_for_name
+
 
 class MetricsLogger:
     """Append-only CSV + JSONL logger for a single run."""
@@ -141,6 +143,7 @@ TIMING_COUNT_FIELDS: List[str] = [
     "rsbt_num", "rsbt_den", "rsbt_premature",
     "rhiw_opp", "rhiw_held", "rhiw_hold_hit",
     "m6_num", "m6_den",
+    "targ_appr_num", "targ_appr_den",  # target-appropriateness (harmful->enemy, beneficial->own)
     "offturn_acted", "offturn_windows",
 ]
 
@@ -196,6 +199,9 @@ class TimingMetrics:
       counts holds later cashed in on an enemy creature reactively.
     * **M6** — self-cast hygiene: damage instants aimed at the agent's own face or
       creatures (should stay 0; regression guard for the is_opponent encoder fix).
+    * **target-appropriateness** (targ_appr) — across ALL targeted spells, fraction
+      whose target ownership matches the effect class: harmful (damage/destroy/bounce/
+      exile) -> enemy, beneficial (buff) -> own. The headline card-understanding metric.
     * **off-turn utilization** (exposure guard): off-turn NEUTRAL windows that had
       a legal non-Pass action, and how often the agent took one.
     """
@@ -318,6 +324,22 @@ class TimingMetrics:
             self.counts["m6_den"] += 1
             if target_is_own:
                 self.counts["m6_num"] += 1
+
+        # Target-appropriateness — the headline card-understanding metric (Phase 1/2).
+        # Classify the spell by EFFECT (not name): harmful (damage/destroy/bounce/exile)
+        # should hit an ENEMY target; beneficial (buff) should hit the agent's OWN
+        # creature. Appropriate iff effect class matches target ownership. Spans all
+        # targeted spells, unlike M6 (damage-only).
+        ed = effect_descriptor_for_name(name)
+        harmful = bool(ed.deals_damage or ed.destroys or ed.bounces or ed.exiles)
+        beneficial = bool(ed.buff_power or ed.buff_toughness)
+        if (harmful or beneficial) and (is_card or is_player):
+            target_is_enemy = target_is_enemy_creature or (
+                is_player and target.player_id != controller.player_id
+            )
+            self.counts["targ_appr_den"] += 1
+            if (harmful and target_is_enemy) or (beneficial and target_is_own):
+                self.counts["targ_appr_num"] += 1
 
         # RSBT / RHIW — removal aimed at an enemy creature.
         if name in REMOVAL_NAMES and target_is_enemy_creature:

@@ -380,7 +380,7 @@ class SelfPlayEnv(SequentialForge2PEnv):
             bolt = "Volt Strike" if scenario == "mirror_timing_transfer" else "Lightning Bolt"
             player_a = _build_mirror_timing_player(1, "RedA", 10_000, bolt_name=bolt)
             player_b = _build_mirror_timing_player(2, "RedB", 20_000, bolt_name=bolt)
-        elif scenario in ("trick_gate", "trick_gate_multi"):
+        elif scenario in ("trick_gate", "trick_gate_multi", "trick_gate_mixed"):
             # Forced-timing puzzle: players[0]=defender (learning), players[1]=attacker (AggroBot).
             player_a = _build_trick_gate_player(1, "Defender", 10_000)
             player_b = _build_trick_gate_player(2, "Attacker", 20_000)
@@ -403,8 +403,9 @@ class SelfPlayEnv(SequentialForge2PEnv):
 
     def _configure_state(self) -> None:
         sc0 = getattr(self, "_scenario", "mirror")
-        if sc0 in ("trick_gate", "trick_gate_multi"):
-            self._configure_trick_gate(multi=(sc0 == "trick_gate_multi"))
+        _TRICK_VARIANT = {"trick_gate": "single", "trick_gate_multi": "multi", "trick_gate_mixed": "mixed"}
+        if sc0 in _TRICK_VARIANT:
+            self._configure_trick_gate(variant=_TRICK_VARIANT[sc0])
             return
         starting_player = self.game.players[self._starting_player_index]
         self.game.phase_handler.reset(starting_player.player_id)
@@ -449,16 +450,22 @@ class SelfPlayEnv(SequentialForge2PEnv):
         else:
             self._starting_player_index = 0
 
-    def _configure_trick_gate(self, multi: bool = False) -> None:
+    def _configure_trick_gate(self, variant: str = "single") -> None:
         """A forced-timing puzzle: the ONLY winning line is pumping the blocker with the
         Combat Trick at the pre-CONFIRM blocks-pending window.
 
-        With multi=True (scenario "trick_gate_multi") the opponent attacks with TWO
-        creatures of different sizes (a 4/4 beater + a 2/2), but the agent has only one
-        blocker. Winning now requires BOTH choosing the right block target (block the
-        4/4, not the 2/2 — blocking the small one lets the 4/4 connect for lethal) AND
-        pumping it. A harder board that tests whether the timing skill holds when a
-        target-selection decision is layered on top.
+        variant="multi" (scenario "trick_gate_multi"): opponent attacks with TWO creatures
+        of different sizes (a 4/4 beater + a 2/2) but the agent has only one blocker —
+        winning requires choosing the right block target (block the 4/4) AND pumping it.
+
+        variant="mixed" (scenario "trick_gate_mixed"): opponent attacks with a 4/4 + a 3/3
+        and the agent holds BOTH a Lightning Bolt and a Combat Trick. The unique winning
+        line uses each spell on a DIFFERENTLY-owned target the same turn: Bolt the 3/3
+        (harmful -> enemy creature; Bolt's 3 dmg kills the 3/3 but not the 4/4) AND
+        pump-block the 4/4 (beneficial -> own creature). This is the direct test of Phase-1
+        effect-conditioned targeting: a spell-blind policy cannot tell which spell wants
+        which owner and fails. agent_life=3 / opp_life=2 so leaving either attacker
+        unanswered is lethal and surviving wins next turn.
 
         players[0] = the learning agent (DEFENDER); players[1] = the fixed AggroBot
         (ATTACKER — it swings every turn and never blocks). The opponent starts, so the
@@ -478,7 +485,7 @@ class SelfPlayEnv(SequentialForge2PEnv):
         """
         rng = random.Random(self._seed)
         n_mountains = rng.choice([2, 3])
-        if multi:
+        if variant == "multi":
             # Two attackers: a 4/4 that must be blocked-and-pumped + a 2/2. agent_life in
             # {3,4} so taking the 4/4 (block the wrong creature) is LETHAL but taking the
             # 2/2 is survivable -> forces blocking the 4/4. opp_life=2 so once the agent
@@ -486,6 +493,13 @@ class SelfPlayEnv(SequentialForge2PEnv):
             # decision; the race after is trivial). 4/4 fixed so pumped 5/5 kills+survives.
             # Verified: block-4/4+pump = WIN; block-2/2 (any) or no-pump = LOSE.
             agent_life = rng.choice([3, 4])
+            opp_life = 2
+            ogre_power, ogre_tough = 4, 4
+        elif variant == "mixed":
+            # 4/4 + 3/3 attackers; agent holds Bolt + Combat Trick. Must Bolt the 3/3
+            # (3 dmg kills it, not the 4/4) AND pump-block the 4/4. agent_life=3 so any
+            # unanswered attacker is lethal; opp_life=2 wins next turn after stabilizing.
+            agent_life = 3
             opp_life = 2
             ogre_power, ogre_tough = 4, 4
         else:
@@ -526,18 +540,25 @@ class SelfPlayEnv(SequentialForge2PEnv):
         for i in range(n_mountains):
             place(agent, Card(card_id=50_010 + i, owner_id=agent.player_id, name="Mountain",
                               types=("Land",), mana_production="R"))
-        # Agent hand: exactly the Combat Trick (its only answer).
-        agent.zone(ZoneType.HAND).add(Card(card_id=50_100, owner_id=agent.player_id,
-                                           name="Combat Trick", mana_cost="R",
-                                           types=("Instant",), target_types=("Creature",)))
+        # Agent hand: the Combat Trick (always) + a Lightning Bolt in the mixed variant.
+        hand = agent.zone(ZoneType.HAND)
+        hand.add(Card(card_id=50_100, owner_id=agent.player_id, name="Combat Trick",
+                      mana_cost="R", types=("Instant",), target_types=("Creature",)))
+        if variant == "mixed":
+            hand.add(Card(card_id=50_101, owner_id=agent.player_id, name="Lightning Bolt",
+                          mana_cost="R", types=("Instant",), target_types=("Player", "Creature")))
 
         # Opponent board: the beater that must be killed by the pump to survive.
         place(opponent, Card(card_id=60_001, owner_id=opponent.player_id, name="Ogre",
                              mana_cost="2R", types=("Creature",), power=ogre_power, toughness=ogre_tough))
-        if multi:
+        if variant == "multi":
             # A second, smaller attacker the agent must NOT waste its only block on.
             place(opponent, Card(card_id=60_002, owner_id=opponent.player_id, name="Goblin",
                                  mana_cost="R", types=("Creature",), power=2, toughness=2))
+        elif variant == "mixed":
+            # A 3/3 the agent must Bolt (Bolt's 3 dmg kills it but not the 4/4 Ogre).
+            place(opponent, Card(card_id=60_003, owner_id=opponent.player_id, name="Brute",
+                                 mana_cost="2R", types=("Creature",), power=3, toughness=3))
         # Opponent hand stays empty so AggroBot just attacks with its creatures each turn.
 
         self.game.state_based_actions.check()

@@ -168,6 +168,28 @@ def test_m6_clean_when_damage_instant_hits_enemy():
     assert tm.counts["m6_num"] == 0
 
 
+def test_target_appropriateness_harmful_to_enemy_beneficial_to_own():
+    import forge2p.game_action_util  # noqa: F401 — populate effect registry
+    me = Player(player_id=1, name="A")
+    opp = Player(player_id=2, name="B")
+    own_creature = _creature(10, controller_id=1, power=2, toughness=2)
+    enemy_creature = _creature(20, controller_id=2, power=2, toughness=2)
+
+    # Harmful (Lightning Bolt) -> enemy = appropriate; -> own = inappropriate.
+    tm = TimingMetrics()
+    tm._finalize_cast(_ctx("Lightning Bolt", "MAIN_PRECOMBAT"), target=enemy_creature, controller=me)
+    tm._finalize_cast(_ctx("Lightning Bolt", "MAIN_PRECOMBAT"), target=own_creature, controller=me)
+    assert tm.counts["targ_appr_den"] == 2
+    assert tm.counts["targ_appr_num"] == 1
+
+    # Beneficial (Combat Trick) -> own = appropriate; -> enemy = inappropriate.
+    tm2 = TimingMetrics()
+    tm2._finalize_cast(_ctx("Combat Trick", "DECLARE_BLOCKERS"), target=own_creature, controller=me)
+    tm2._finalize_cast(_ctx("Combat Trick", "DECLARE_BLOCKERS"), target=enemy_creature, controller=me)
+    assert tm2.counts["targ_appr_den"] == 2
+    assert tm2.counts["targ_appr_num"] == 1
+
+
 def test_m6_ignores_non_damage_removal():
     tm = TimingMetrics()
     me = Player(player_id=1, name="A")
