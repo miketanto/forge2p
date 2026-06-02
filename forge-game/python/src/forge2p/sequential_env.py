@@ -130,8 +130,8 @@ class SequentialForge2PEnv(gym.Env):
         self._pending_blocks.clear()
         self._ordered_groups.clear()
         self._update_mask()
-        
-        return self.game.serialize(), self._build_info()
+
+        return self._observation(), self._build_info()
 
     def step(self, action: int):
         reward = 0.0
@@ -175,7 +175,30 @@ class SequentialForge2PEnv(gym.Env):
             terminated = True
             reward = 1.0 if self.game.winner == self.game.active_player.player_id else -1.0
 
-        return self.game.serialize(), reward, terminated, truncated, self._build_info()
+        return self._observation(), reward, terminated, truncated, self._build_info()
+
+    def _observation(self) -> dict:
+        """game.serialize() augmented with the pending-action context the encoder needs.
+
+        During SELECT_TARGET the policy is choosing a target FOR a specific spell, but
+        nothing in the raw serialization says which spell — so the agent learns a
+        spell-independent targeting habit (e.g. "always target my own creature", learned
+        from Combat Trick) and mis-applies it (e.g. self-burns Lightning Bolt). We surface
+        the pending source's identity + the interaction state so the encoder can condition
+        target scoring on what the spell actually does. See features/sequential_encoder.py.
+        """
+        obs = self.game.serialize()
+        pending = self._pending_source
+        card = None
+        if isinstance(pending, Card):
+            card = pending
+        elif isinstance(pending, tuple) and pending and isinstance(pending[0], Card):
+            card = pending[0]
+        obs["pending_action"] = {
+            "interaction_state": self._interaction_state.name,
+            "card_id": card.card_id if card is not None else None,
+        }
+        return obs
 
     def _reset_interaction_state(self):
         self._interaction_state = InteractionState.NEUTRAL

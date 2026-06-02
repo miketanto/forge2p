@@ -8,9 +8,22 @@ import torch
 from torch import Tensor, nn
 
 from ..card import Card
+from ..effect_descriptors import EFFECT_DESCRIPTOR_SIZE, effect_vector_for
 from ..game import Game
 from ..phase import PhaseType
-from .observation_encoder import CardFeatureEncoder, CardTemplateVocab
+from .observation_encoder import CardFeatureEncoder, CardTemplateVocab, _estimate_cmc
+
+# Interaction states the env can be in, encoded as a one-hot in the global context so the
+# policy knows WHICH kind of decision it is making (esp. SELECT_TARGET). Order is fixed and
+# decoupled from sequential_env.InteractionState to avoid an import cycle; unknown names map
+# to all-zeros.
+INTERACTION_STATES: Tuple[str, ...] = (
+    "NEUTRAL", "SELECT_TARGET", "SELECT_ATTACKER_TO_BLOCK", "ORDER_BLOCKERS",
+    "PAY_MANA", "SELECT_CHARM_MODE", "SELECT_DIG_CARD", "SELECT_SURVEIL_CARD",
+)
+# pending-action block: interaction one-hot + effect signature + (targets_player,
+# targets_creature) + normalized cmc of the spell currently being resolved.
+PENDING_ACTION_DIM = len(INTERACTION_STATES) + EFFECT_DESCRIPTOR_SIZE + 2 + 1
 
 
 class SequentialObservationEncoder(nn.Module):
@@ -47,7 +60,9 @@ class SequentialObservationEncoder(nn.Module):
         
         # Global Feature Encoder
         # Life (2) + Turn (1) + Phase (len) + Mana (2) + Stack (1) = 6 + len(phases)
-        self.raw_global_dim = 2 + 1 + len(self.phase_order) + 2 + 1
+        # + the pending-action block (the spell currently being resolved + interaction
+        #   state) so target selection can be conditioned on what the spell does.
+        self.raw_global_dim = 2 + 1 + len(self.phase_order) + 2 + 1 + PENDING_ACTION_DIM
         self.global_mlp = nn.Sequential(
             nn.Linear(self.raw_global_dim, global_dim),
             nn.LayerNorm(global_dim),
@@ -108,7 +123,7 @@ class SequentialObservationEncoder(nn.Module):
         opponent = players[opponent_id] if opponent_id else {}
 
         # 1. Global Features
-        global_vec = self._encode_global(observation, perspective, opponent)
+        global_vec = self._encode_global(observation, perspective, opponent, game)
         global_emb = self.global_mlp(global_vec)
 
         # 2. Card Slots
@@ -148,7 +163,8 @@ class SequentialObservationEncoder(nn.Module):
         
         return features
 
-    def _encode_global(self, observation: dict, perspective: dict, opponent: dict) -> Tensor:
+    def _encode_global(self, observation: dict, perspective: dict, opponent: dict,
+                       game: Optional[Game] = None) -> Tensor:
         phase_vector = torch.zeros(len(self.phase_order), dtype=torch.float32, device=self.device)
         phase_name = observation.get("phase")
         phase_idx = self.phase_index.get(phase_name)
@@ -178,7 +194,38 @@ class SequentialObservationEncoder(nn.Module):
         stack_size = len(observation.get("stack", []))
         stack = torch.tensor([min(stack_size / 5.0, 1.0)], dtype=torch.float32, device=self.device)
 
-        return torch.cat([life, turn, phase_vector, mana, stack], dim=-1)
+        pending = self._encode_pending_action(observation, game)
+
+        return torch.cat([life, turn, phase_vector, mana, stack, pending], dim=-1)
+
+    def _encode_pending_action(self, observation: dict, game: Optional[Game]) -> Tensor:
+        """Encode the spell currently being resolved (if any) + the interaction state.
+
+        Lets the policy condition target selection on what the pending spell DOES — the
+        fix for the spell-blind targeting that caused Combat-Trick's "target my own
+        creature" habit to mis-fire on Lightning Bolt. Zeros when no spell is pending.
+        """
+        vec = torch.zeros(PENDING_ACTION_DIM, dtype=torch.float32, device=self.device)
+        pending = observation.get("pending_action") or {}
+        state_name = pending.get("interaction_state")  # None when no pending block at all
+        if state_name in INTERACTION_STATES:
+            vec[INTERACTION_STATES.index(state_name)] = 1.0
+        card_id = pending.get("card_id")
+        if card_id is not None and game is not None:
+            try:
+                card = game.find_card(int(card_id))
+            except (ValueError, TypeError):
+                card = None
+            if card is not None:
+                base = len(INTERACTION_STATES)
+                effect = effect_vector_for(card)
+                for i, val in enumerate(effect):
+                    vec[base + i] = float(val)
+                off = base + EFFECT_DESCRIPTOR_SIZE
+                vec[off] = 1.0 if "Player" in (card.target_types or ()) else 0.0
+                vec[off + 1] = 1.0 if "Creature" in (card.target_types or ()) else 0.0
+                vec[off + 2] = _estimate_cmc(card.mana_cost) / 6.0
+        return vec
 
     def _encode_slots(self, cards: List[Card], max_slots: int, is_mine: float = 0.0) -> Tensor:
         # Returns (max_slots, card_dim) tensor

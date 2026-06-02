@@ -399,7 +399,7 @@ class SelfPlayEnv(SequentialForge2PEnv):
         self._configure_state()
         # Re-calculate mask based on new state
         self._update_mask()
-        return self.game.serialize(), self._build_info()
+        return self._observation(), self._build_info()
 
     def _configure_state(self) -> None:
         sc0 = getattr(self, "_scenario", "mirror")
