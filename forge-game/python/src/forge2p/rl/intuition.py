@@ -278,6 +278,105 @@ def oracle_correct(La: int, Lo: int, Ca: int, opp_powers: Sequence[int], seed: i
     return "either" if (wf and wc) else "neither"
 
 
+def _strategy_win(La, Lo, Ca, opp_powers, bolt_target, reactive, defend, seed=0, flavor=None,
+                  max_steps=400) -> bool:
+    """Simulate ONE concrete agent strategy to terminal vs AggroBot. Knobs model TIMING and
+    BLOCKING so the oracle credits held/reactive/defensive lines (not just immediate casts):
+      bolt_target 'face'/'creature'; reactive (hold then cast on the opp's turn) vs now;
+      defend (block the biggest attacker each opp turn) vs race (attack, never block)."""
+    fl = flavor or RED_FLAVOR
+    env = build_race_env(La, Lo, Ca, opp_powers, seed=seed, flavor=fl)
+    me = env.game.players[0].player_id
+    bot = AggroBot(env)
+    obs = env._observation()  # pylint: disable=protected-access
+    S = {"bolted": False, "await": False}
+    done = False
+    steps = 0
+    while not done and steps < max_steps:
+        mask = env._valid_mask  # pylint: disable=protected-access
+        if not np.asarray(mask, bool).any():
+            break
+        acting = env.game.priority_player.player_id
+        if acting == me:
+            a = _strategy_action(env, S, bolt_target, reactive, defend, fl)
+        else:
+            a, *_ = bot.act(obs, mask, env.game, (None, None), acting)
+            a = int(a)
+        obs, _, term, trunc, _ = env.step(a)
+        done = term or trunc
+        steps += 1
+    return env.game.winner == me
+
+
+def _strategy_action(env, S, bolt_target, reactive, defend, fl) -> int:
+    mask = env._valid_mask  # pylint: disable=protected-access
+    legal = [i for i, m in enumerate(mask) if m]
+    st = env._interaction_state
+    me = env.game.players[0].player_id
+    active = env.game.active_player.player_id
+    ph = env.game.phase_handler.current_phase
+    if st == InteractionState.SELECT_TARGET:
+        if S.get("await"):
+            S["await"] = False
+            if bolt_target == "face" and mask[env.OFFSET_OPP_PLAYER]:
+                return env.OFFSET_OPP_PLAYER
+            slot = _opp_creature_slot(env, killable_only=True)
+            return slot if (slot is not None and mask[slot]) else legal[0]
+        return legal[0]
+    if st == InteractionState.SELECT_ATTACKER_TO_BLOCK:
+        slot = _opp_creature_slot(env, killable_only=False)  # block the biggest attacker
+        return slot if (slot is not None and mask[slot]) else legal[0]
+    if st != InteractionState.NEUTRAL:
+        return legal[0]
+    bolt_slot = _instant_slot(env, fl["instant"])
+    enemy_cre = _opp_creature_slot(env, killable_only=True) is not None
+    # Cast the bolt: immediately on our main, or (reactive) on the opponent's turn.
+    if not S["bolted"] and bolt_slot is not None:
+        if reactive and active != me and (bolt_target == "face" or enemy_cre):
+            S["bolted"] = True; S["await"] = True; return bolt_slot
+        if not reactive and active == me and ph == PhaseType.MAIN_PRECOMBAT:
+            S["bolted"] = True; S["await"] = True; return bolt_slot
+    # Defend: block the biggest attacker with our creature.
+    if defend and ph == PhaseType.DECLARE_BLOCKERS and active != me:
+        if env._pending_blocks:  # pylint: disable=protected-access
+            return env.OFFSET_CONFIRM if env.OFFSET_CONFIRM in legal else (legal[0])
+        for i in range(env.BOARD_SIZE):
+            if mask[env.OFFSET_MY_BOARD + i]:
+                return env.OFFSET_MY_BOARD + i
+    # Race: attack with our creature.
+    if not defend and ph == PhaseType.DECLARE_ATTACKERS and active == me:
+        for i in range(env.BOARD_SIZE):
+            if mask[env.OFFSET_MY_BOARD + i]:
+                return env.OFFSET_MY_BOARD + i
+        if env.OFFSET_CONFIRM in legal:
+            return env.OFFSET_CONFIRM
+    return env.OFFSET_PASS if env.OFFSET_PASS in legal else (
+        env.OFFSET_CONFIRM if env.OFFSET_CONFIRM in legal else legal[0])
+
+
+# Strategy set the timing-aware oracle searches over. "aggressive" = face strategies;
+# "control" = creature-removal strategies incl. held/reactive + defensive blocking.
+_AGGR_STRATEGIES = [("face", False, False), ("face", False, True)]
+_CTRL_STRATEGIES = [("creature", False, False), ("creature", False, True),
+                    ("creature", True, False), ("creature", True, True)]
+
+
+def oracle_correct_timed(La, Lo, Ca, opp_powers, seed=0, flavor=None) -> str:
+    """Timing-aware oracle: searches concrete strategies incl. held/reactive casts and
+    defensive blocking. 'face' iff some AGGRESSIVE (face) strategy wins AND no CONTROL
+    (creature) strategy wins; 'creature' iff the reverse; else 'either'/'neither'. This
+    re-labels cells where holding/blocking lets removal win what immediate-cast could not."""
+    aggr = any(_strategy_win(La, Lo, Ca, opp_powers, t, r, d, seed=seed, flavor=flavor)
+               for (t, r, d) in _AGGR_STRATEGIES)
+    ctrl = any(_strategy_win(La, Lo, Ca, opp_powers, t, r, d, seed=seed, flavor=flavor)
+               for (t, r, d) in _CTRL_STRATEGIES)
+    if aggr and not ctrl:
+        return "face"
+    if ctrl and not aggr:
+        return "creature"
+    return "either" if (aggr and ctrl) else "neither"
+
+
 # --------------------------------------------------------------------------- policy probe
 def probe_policy(policy, La: int, Lo: int, Ca: int, opp_powers: Sequence[int],
                  seed: int = 0, flavor: Optional[Dict] = None) -> str:
@@ -452,32 +551,37 @@ RACE_READ_OPP = ([5, 3], [4, 3], [5, 2])
 RACE_READ_LA = tuple(range(2, 12))
 RACE_READ_LO = tuple(range(3, 15))
 
-_CELL_CACHE: Optional[Dict[str, List]] = None
+_CELL_CACHE: Dict[bool, Optional[Dict[str, List]]] = {False: None, True: None}
 
 
-def balanced_race_cells(force: bool = False) -> Dict[str, List]:
+def balanced_race_cells(force: bool = False, timing_aware: bool = False) -> Dict[str, List]:
     """Oracle-label the RACE_READ box and return {"face": [...], "creature": [...]} where
-    each entry is (Ca, opp_powers, La, Lo). Computed once (forward-sim) and cached."""
-    global _CELL_CACHE
-    if _CELL_CACHE is not None and not force:
-        return _CELL_CACHE
+    each entry is (Ca, opp_powers, La, Lo). Computed once (forward-sim) and cached.
+
+    timing_aware=True uses oracle_correct_timed (searches held/reactive/defensive lines), so
+    a "face" cell is one where face-burn is STRICTLY required — even the best control line
+    loses. Immediate-cast labels over-count face cells (control wins many with good timing),
+    which weakens the pressure to learn the role switch; timing-aware labels fix it."""
+    if _CELL_CACHE[timing_aware] is not None and not force:
+        return _CELL_CACHE[timing_aware]
+    label = oracle_correct_timed if timing_aware else oracle_correct
     face, creature = [], []
     for Ca in RACE_READ_CA:
         for opp in RACE_READ_OPP:
             for La in RACE_READ_LA:
                 for Lo in RACE_READ_LO:
-                    o = oracle_correct(La, Lo, Ca, opp)
+                    o = label(La, Lo, Ca, opp)
                     if o == "face":
                         face.append((Ca, list(opp), La, Lo))
                     elif o == "creature":
                         creature.append((Ca, list(opp), La, Lo))
-    _CELL_CACHE = {"face": face, "creature": creature}
-    return _CELL_CACHE
+    _CELL_CACHE[timing_aware] = {"face": face, "creature": creature}
+    return _CELL_CACHE[timing_aware]
 
 
-def sample_race_board(rng) -> Dict:
+def sample_race_board(rng, timing_aware: bool = False) -> Dict:
     """Sample a role 50/50 then a board of that role. Returns {role, Ca, opp_powers, La, Lo}."""
-    cells = balanced_race_cells()
+    cells = balanced_race_cells(timing_aware=timing_aware)
     role = "face" if rng.random() < 0.5 else "creature"
     pool = cells[role] or cells["creature"] or cells["face"]
     Ca, opp, La, Lo = pool[rng.randrange(len(pool))]

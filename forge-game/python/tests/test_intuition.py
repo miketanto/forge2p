@@ -72,7 +72,7 @@ def test_race_read_scenario_is_balanced_and_oracle_consistent(monkeypatch):
         # both roles represented (50/50 sampling; allow slack over 40 draws)
         assert roles["face"] >= 8 and roles["creature"] >= 8
     finally:
-        I._CELL_CACHE = None
+        I._CELL_CACHE = {False: None, True: None}
 
 
 def test_conditional_metrics_oracle_vs_heuristic(monkeypatch):
@@ -88,7 +88,7 @@ def test_conditional_metrics_oracle_vs_heuristic(monkeypatch):
         heu = I.evaluate_conditional(I.heuristic_policy("creature"))
         assert abs(heu["delta"]) < 1e-9 and abs(heu["role_acc"] - 0.5) < 1e-9
     finally:
-        I._CELL_CACHE = None
+        I._CELL_CACHE = {False: None, True: None}
 
 
 def test_probe_policy_classifies(monkeypatch):

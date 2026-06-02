@@ -588,7 +588,10 @@ class SelfPlayEnv(SequentialForge2PEnv):
         cards. See docs/INTUITION_FRAMEWORK.md. Train with --fixed-opponent aggro."""
         from forge2p.rl import intuition  # lazy import (avoids any import-time coupling)
         rng = random.Random(self._seed)
-        board = intuition.sample_race_board(rng)
+        # Multi-flavor uses TIMING-AWARE cell labels so the 50/50 split is true-face vs
+        # true-control (immediate-cast labels over-count face cells -> too little pressure
+        # to learn the role switch; see INTUITION_FRAMEWORK).
+        board = intuition.sample_race_board(rng, timing_aware=multi_flavor)
         flavor = None
         if multi_flavor:
             key = rng.choice(intuition.TRAIN_DAMAGE_FLAVORS)
