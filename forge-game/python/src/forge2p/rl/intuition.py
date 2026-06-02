@@ -546,8 +546,8 @@ def oracle_policy(La, Lo, Ca, opp_powers, seed=0):
 # Parameter box for the Stage-2 race_read curriculum. Ca/opp give board variety; La/Lo are
 # swept and oracle-labeled. Only boards where exactly one Bolt target wins ("face" or
 # "creature") are kept — those are the role-contingent boards that force a state read.
-RACE_READ_CA = (2, 3, 4)
-RACE_READ_OPP = ([5, 3], [4, 3], [5, 2])
+RACE_READ_CA = (2, 3, 4, 5)
+RACE_READ_OPP = ([5, 3], [4, 3], [5, 2], [4, 4], [5, 4], [3, 3])
 RACE_READ_LA = tuple(range(2, 12))
 RACE_READ_LO = tuple(range(3, 15))
 
