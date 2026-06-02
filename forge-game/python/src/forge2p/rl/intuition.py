@@ -318,6 +318,81 @@ def sample_race_board(rng) -> Dict:
     return {"role": role, "Ca": Ca, "opp_powers": list(opp), "La": La, "Lo": Lo}
 
 
+# --------------------------------------------------------------------------- conditional metrics
+def wilson(k: int, n: int, z: float = 1.96):
+    """Wilson 95% CI for a binomial proportion. Returns (lo, hi)."""
+    if n == 0:
+        return (0.0, 0.0)
+    p = k / n
+    denom = 1 + z * z / n
+    centre = (p + z * z / (2 * n)) / denom
+    half = (z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n))) / denom
+    return (max(0.0, centre - half), min(1.0, centre + half))
+
+
+def evaluate_conditional(decider, seed: int = 0) -> Dict:
+    """M-A/M-D conditional metrics over the oracle-labeled cells. `decider(La,Lo,Ca,opp,
+    seed)` -> action class ('face'/'creature'/...). Returns P(reactive=creature|control),
+    P(creature|beatdown), Δ, role-accuracy + Wilson CIs, plus per-decision (B, action)
+    for the M-B logistic slope. control = creature-correct cells; beatdown = face-correct."""
+    cells = balanced_race_cells()
+
+    def counts(cell_list):
+        n_creature = n_face = n_total = 0
+        recs = []
+        for (Ca, opp, La, Lo) in cell_list:
+            a = decider(La, Lo, Ca, opp, seed=seed)
+            n_total += 1
+            if a == "creature":
+                n_creature += 1
+            elif a == "face":
+                n_face += 1
+            recs.append((beatdown_index(La, Lo, Ca, opp), 1 if a == "creature" else 0, a))
+        return n_creature, n_face, n_total, recs
+
+    ctrl_creature, ctrl_face, n_ctrl, ctrl_recs = counts(cells["creature"])  # creature correct
+    bd_creature, bd_face, n_bd, bd_recs = counts(cells["face"])              # face correct
+    p_creature_control = ctrl_creature / n_ctrl if n_ctrl else 0.0
+    p_creature_beatdown = bd_creature / n_bd if n_bd else 0.0
+    delta = p_creature_control - p_creature_beatdown
+    # role accuracy = balanced fraction picking the role-correct target
+    role_acc = 0.5 * ((ctrl_creature / n_ctrl if n_ctrl else 0.0)
+                      + (bd_face / n_bd if n_bd else 0.0))
+    return {
+        "p_creature_control": p_creature_control,
+        "p_creature_control_ci": wilson(ctrl_creature, n_ctrl),
+        "p_creature_beatdown": p_creature_beatdown,
+        "p_creature_beatdown_ci": wilson(bd_creature, n_bd),
+        "delta": delta,
+        "role_acc": role_acc,
+        "n_control": n_ctrl, "n_beatdown": n_bd,
+        "decisions": ctrl_recs + bd_recs,   # (B, is_creature, action) for M-B
+    }
+
+
+def logistic_slope(decisions, iters: int = 500, lr: float = 0.05):
+    """Fit P(reactive=creature) = sigmoid(beta*(-B) + c) by gradient descent. beta>0 means
+    the agent interacts (bolts creature) more as it falls behind (B<0). Returns beta."""
+    xs = [-float(B) for (B, y, _a) in decisions]
+    ys = [float(y) for (B, y, _a) in decisions]
+    if not xs or len(set(ys)) < 2:
+        return 0.0
+    mx = sum(xs) / len(xs)
+    xs = [x - mx for x in xs]  # center for stable fit
+    beta = 0.0
+    c = 0.0
+    n = len(xs)
+    for _ in range(iters):
+        gb = gc = 0.0
+        for x, y in zip(xs, ys):
+            p = 1.0 / (1.0 + math.exp(-(beta * x + c)))
+            gb += (p - y) * x
+            gc += (p - y)
+        beta -= lr * gb / n
+        c -= lr * gc / n
+    return beta
+
+
 def counterfactual_sweep(decider, base: Dict, axis: str, grid: Sequence,
                          seed: int = 0) -> List[Dict]:
     """Sweep `axis` over `grid`, holding `base` fixed; record B, policy decision, and the

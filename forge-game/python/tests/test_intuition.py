@@ -75,6 +75,22 @@ def test_race_read_scenario_is_balanced_and_oracle_consistent(monkeypatch):
         I._CELL_CACHE = None
 
 
+def test_conditional_metrics_oracle_vs_heuristic(monkeypatch):
+    """The conditional suite must separate the oracle (Δ=1, β>0, role-acc=1) from a fixed
+    heuristic (Δ=0, role-acc=0.5) — the whole point of the framework."""
+    monkeypatch.setattr(I, "RACE_READ_CA", (3,))
+    monkeypatch.setattr(I, "RACE_READ_OPP", ([5, 3],))
+    I.balanced_race_cells(force=True)
+    try:
+        orc = I.evaluate_conditional(I.oracle_policy)
+        assert orc["delta"] > 0.95 and orc["role_acc"] > 0.95
+        assert I.logistic_slope(orc["decisions"]) > 0.0
+        heu = I.evaluate_conditional(I.heuristic_policy("creature"))
+        assert abs(heu["delta"]) < 1e-9 and abs(heu["role_acc"] - 0.5) < 1e-9
+    finally:
+        I._CELL_CACHE = None
+
+
 def test_probe_policy_classifies(monkeypatch):
     # A trivial deterministic "policy" that always bolts the opponent's face.
     class FacePolicy:
