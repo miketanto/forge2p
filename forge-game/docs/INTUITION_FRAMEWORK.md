@@ -294,3 +294,35 @@ to compute. Add **board-state SENSORY features to the global** (life_diff, my_bo
 opp_board_power, clock ratio) so the race state is *readable*. These are inputs a human
 sees, not a polarity rule (the agent still must learn how to use them, and that own/enemy
 polarity can be overridden by board state). Then retrain name-blind and re-check Δ/β/M-C.
+
+---
+
+## Corrected-distribution retrain: the switch still doesn't emerge — learning is the bottleneck (2026-06-02)
+
+Retrained name-blind + board-pool on the TIMING-AWARE 50/50 distribution (widened box:
+64 true-face / 986 true-creature cells). WR oscillated (20→52→1→49%) and the final agent
+collapsed to **always-FACE**:
+
+| race_mf_pool_tw vs timing-aware labels (red & held-out white, identical) | casts | WR |
+|---|---|---|
+| true-face (64) | face 64/64 | 100% |
+| true-creature (64) | face 64/64 | 0% |
+| | | role-acc **0.50** |
+
+Compare the OLD (mislabeled) distribution, which produced always-CONTROL (role-acc 0.50,
+100% on control / 0% on face). So **whichever distribution we use, the agent collapses to
+ONE fixed role-heuristic — never the conditional switch** (which would give role-acc→1.0,
+WR→100% on both). The unstable WR is it oscillating between the two heuristic basins
+(face vs control), never settling on the state-conditional policy.
+
+**This isolates the bottleneck.** We have now eliminated, one by one:
+- representation of card function (effect descriptors), card-identity invariance (name-blind),
+  board awareness (board-pool), and pending-spell conditioning (Phase 1) — all in place;
+- and the data distribution (timing-aware true 50/50) — correct.
+Yet the "who's the beatdown" *role switch* still does not emerge. The remaining bottleneck
+is the **learning algorithm / credit assignment**: the two flat heuristics are each ~50%
+local optima on the balanced set, and sparse-terminal PPO (with the inert LSTM) oscillates
+between them rather than climbing to the switch (~100%). Next levers are about LEARNING, not
+representation or data: e.g. a curriculum over |B| (start with extreme, unambiguous
+beatdown/control cells, anneal to pivotal ones), real BPTT, or stronger exploration — all
+without reward shaping.
