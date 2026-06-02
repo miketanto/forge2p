@@ -2,6 +2,11 @@
 
 _Last updated: 2026-06-02_
 
+> **Next-phase framing:** the contextual "who's-the-beatdown" intuition curriculum +
+> transfer-evaluation framework (the direction this work is heading) lives in
+> [`INTUITION_FRAMEWORK.md`](INTUITION_FRAMEWORK.md) — the Stage-2/3 curriculum, the
+> conditional intuition metrics (M-A..M-E), and the L1–L5 transfer ladder.
+
 This is THE research-pushing step because forge2p already has a working two-sided priority core (verified: off-turn instant casting, true LIFO response, env-surfaced cast-vs-pass, and a combat trick that flips the fight end-to-end), so the project can move from "we have a full-rules engine" to the distinctive empirical claim "an agent demonstrably *learns to time* instants where a main-phase-only ablation cannot." The single biggest dependency uncovered by verification is **not** the engine: it is the **decision-point auto-pass gate in the env** — without it, opening instant windows re-creates and *worsens* the ~770 forced-pass firehose (verified: adding an instant grows episodes from ~709 to ~1064 raw steps), drowning the timing signal. The first prerequisite step is therefore that gate, not any stack/priority change.
 
 ## What the engine actually supports today
