@@ -192,6 +192,26 @@ def _first_legal(mask) -> int:
     return int(legal[0])
 
 
+def test_mirror_timing_scenario_is_symmetric_with_instants():
+    """The mirror_timing deck must be identical on both seats and contain instants,
+    so the match is ~50% (gradient) while exposing timing decisions."""
+    from collections import Counter
+    from forge2p.zone import ZoneType
+
+    env = SelfPlayEnv(seed=7, alternate_starting_player=True,
+                      decision_point_mode=True, scenario="mirror_timing")
+    env.reset(seed=7)
+    libs = [Counter(c.name for c in p.zone(ZoneType.LIBRARY)) for p in env.game.players]
+    hands = [Counter(c.name for c in p.zone(ZoneType.HAND)) for p in env.game.players]
+    assert libs[0] == libs[1]      # symmetric libraries
+    assert hands[0] == hands[1]    # symmetric opening hands
+    # Instant-speed interaction is present in the deck.
+    assert libs[0]["Lightning Bolt"] == 3
+    assert libs[0]["Combat Trick"] == 3
+    assert hands[0]["Lightning Bolt"] == 1 and hands[0]["Combat Trick"] == 1
+    env.close()
+
+
 def test_record_step_end_to_end_invariants():
     """Drive a real timing episode: agent casts greedily, AggroBot opposes.
 

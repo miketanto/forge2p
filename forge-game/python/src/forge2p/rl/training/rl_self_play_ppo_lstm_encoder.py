@@ -750,9 +750,9 @@ def train_self_play(config: Optional[PPOSelfPlayEncoderConfig] = None) -> None:
             opponent_policy = fixed_bot
             opponent_path = None
 
-        # Behavioral instant-timing metrics only make sense on the timing deck
-        # (the mirror has no instants); skip the overhead otherwise.
-        timing_metrics = TimingMetrics() if cfg.scenario == "timing" else None
+        # Behavioral instant-timing metrics only make sense on the instant-bearing decks
+        # (the legacy "mirror" has no instants); skip the overhead otherwise.
+        timing_metrics = TimingMetrics() if cfg.scenario in ("timing", "mirror_timing") else None
 
         transitions, winner = run_episode(
             env,
@@ -1073,9 +1073,10 @@ def main() -> None:
              "required for the instant-timing study so horizons stay short).",
     )
     parser.add_argument(
-        "--scenario", choices=["mirror", "timing"], default=PPOSelfPlayEncoderConfig.scenario,
-        help="Self-play scenario: 'mirror' (legacy mono-red mirror) or 'timing' (Tempo vs Aggro "
-             "instant-timing study).",
+        "--scenario", choices=["mirror", "timing", "mirror_timing"], default=PPOSelfPlayEncoderConfig.scenario,
+        help="Self-play scenario: 'mirror' (legacy mono-red mirror, no instants), 'timing' "
+             "(asymmetric Tempo vs Aggro), or 'mirror_timing' (symmetric mono-red mirror WITH "
+             "Lightning Bolt + Combat Trick instants — ~50%% baseline + real timing decisions).",
     )
     parser.add_argument(
         "--main-only-instants",

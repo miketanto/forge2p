@@ -184,6 +184,20 @@ _AGGRO_SPECS = [
     (4, dict(name="Hill Giant Bomb", mana_cost="4", types=("Creature",), power=5, toughness=5)),
 ]
 
+# Symmetric mono-red mirror WITH instant-speed interaction (scenario="mirror_timing").
+# BOTH seats get this identical 40-card deck, so the match is ~50% by symmetry and PPO
+# always has a winner/loser to learn from, while Lightning Bolt + Combat Trick turn the
+# forced-pass windows into real hold/fire timing decisions. Contrast scenario="timing",
+# whose asymmetric Tempo-vs-5/5-bombs deck the agent could never win (0% WR -> no
+# gradient -> flat metrics). Costs space-free; instants are Instant-typed for off-turn.
+_MIRROR_TIMING_SPECS = [
+    (16, dict(name="Mountain", types=("Land",), mana_production="R")),
+    (12, dict(name="Mono Bear", mana_cost="1R", types=("Creature",), power=2, toughness=2)),
+    (6, dict(name="Mono Soldier", mana_cost="2R", types=("Creature",), power=2, toughness=3)),
+    (3, dict(name="Lightning Bolt", mana_cost="R", types=("Instant",), target_types=("Player", "Creature"))),
+    (3, dict(name="Combat Trick", mana_cost="R", types=("Instant",), target_types=("Creature",))),
+]
+
 
 def _build_tempo_player(player_id: int, name: str, base_card_id: int) -> Player:
     return _build_deck(player_id, name, base_card_id, _TEMPO_SPECS)
@@ -191,6 +205,10 @@ def _build_tempo_player(player_id: int, name: str, base_card_id: int) -> Player:
 
 def _build_aggro_player(player_id: int, name: str, base_card_id: int) -> Player:
     return _build_deck(player_id, name, base_card_id, _AGGRO_SPECS)
+
+
+def _build_mirror_timing_player(player_id: int, name: str, base_card_id: int) -> Player:
+    return _build_deck(player_id, name, base_card_id, _MIRROR_TIMING_SPECS)
 
 
 def _configure_opening_hand(player: Player, base_id: int) -> None:
@@ -301,6 +319,20 @@ def _configure_aggro_hand(player: Player, base_id: int) -> None:
     ])
 
 
+def _configure_mirror_timing_hand(player: Player, base_id: int) -> None:
+    # Both seats get this identical opening hand: lands + creatures to fight + a Bolt and
+    # a Combat Trick already in hand, so hold/fire timing decisions show up from turn one.
+    _set_hand(player, base_id, [
+        dict(name="Mountain", types=("Land",), mana_production="R"),
+        dict(name="Mountain", types=("Land",), mana_production="R"),
+        dict(name="Mono Bear", mana_cost="1R", types=("Creature",), power=2, toughness=2),
+        dict(name="Mono Soldier", mana_cost="2R", types=("Creature",), power=2, toughness=3),
+        dict(name="Mono Bear", mana_cost="1R", types=("Creature",), power=2, toughness=2),
+        dict(name="Lightning Bolt", mana_cost="R", types=("Instant",), target_types=("Player", "Creature")),
+        dict(name="Combat Trick", mana_cost="R", types=("Instant",), target_types=("Creature",)),
+    ])
+
+
 class SelfPlayEnv(SequentialForge2PEnv):
     """Environment wrapper that resets to a deterministic red-mirror setup."""
 
@@ -320,9 +352,14 @@ class SelfPlayEnv(SequentialForge2PEnv):
     def _build_game(self, seed: int) -> Game:
         random.seed(seed)
         torch.manual_seed(seed)
-        if getattr(self, "_scenario", "mirror") == "timing":
+        scenario = getattr(self, "_scenario", "mirror")
+        if scenario == "timing":
             player_a = _build_tempo_player(1, "Tempo", 10_000)
             player_b = _build_aggro_player(2, "Aggro", 20_000)
+        elif scenario == "mirror_timing":
+            # Symmetric: both seats run the identical instant-bearing mono-red deck.
+            player_a = _build_mirror_timing_player(1, "RedA", 10_000)
+            player_b = _build_mirror_timing_player(2, "RedB", 20_000)
         else:
             player_a = _build_player(1, "Chandra", 10_000)
             player_b = _build_player(2, "Koth", 20_000)
@@ -350,7 +387,7 @@ class SelfPlayEnv(SequentialForge2PEnv):
         self.game._land_plays_remaining = self.game.rules.lands_per_turn  # pylint: disable=protected-access
         self.game._untap_completed = False  # pylint: disable=protected-access
 
-        timing = getattr(self, "_scenario", "mirror") == "timing"
+        scenario = getattr(self, "_scenario", "mirror")
         for idx, (player, base) in enumerate(zip(self.game.players, (30_000, 40_000))):
             player.life = STARTING_LIFE
             player.mana_pool.clear()
@@ -358,9 +395,11 @@ class SelfPlayEnv(SequentialForge2PEnv):
             for permanent in list(battlefield):
                 battlefield.remove(permanent)
                 player.zone(ZoneType.GRAVEYARD).add(permanent)
-            if timing:
+            if scenario == "timing":
                 # players[0] = Tempo (learning seat), players[1] = Aggro (fixed bot).
                 (_configure_tempo_hand if idx == 0 else _configure_aggro_hand)(player, base)
+            elif scenario == "mirror_timing":
+                _configure_mirror_timing_hand(player, base)
             else:
                 _configure_opening_hand(player, base)
 
