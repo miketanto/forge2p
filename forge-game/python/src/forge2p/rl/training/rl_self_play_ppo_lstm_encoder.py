@@ -595,7 +595,7 @@ def evaluate_vs_aggro(
         # the policy is the Tempo seat and AggroBot must play the Aggro deck, so we cannot
         # alternate seats. The legacy mirror scenario is symmetric and alternates to remove
         # first-player bias.
-        if scenario == "timing":
+        if scenario in ("timing", "trick_gate"):
             policy_id = players[0].player_id
         else:
             policy_id = players[0].player_id if (episode % 2 == 0) else players[1].player_id
@@ -752,7 +752,7 @@ def train_self_play(config: Optional[PPOSelfPlayEncoderConfig] = None) -> None:
 
         # Behavioral instant-timing metrics only make sense on the instant-bearing decks
         # (the legacy "mirror" has no instants); skip the overhead otherwise.
-        timing_metrics = TimingMetrics() if cfg.scenario in ("timing", "mirror_timing") else None
+        timing_metrics = TimingMetrics() if cfg.scenario in ("timing", "mirror_timing", "trick_gate") else None
 
         transitions, winner = run_episode(
             env,
@@ -1073,10 +1073,13 @@ def main() -> None:
              "required for the instant-timing study so horizons stay short).",
     )
     parser.add_argument(
-        "--scenario", choices=["mirror", "timing", "mirror_timing"], default=PPOSelfPlayEncoderConfig.scenario,
+        "--scenario", choices=["mirror", "timing", "mirror_timing", "trick_gate"],
+        default=PPOSelfPlayEncoderConfig.scenario,
         help="Self-play scenario: 'mirror' (legacy mono-red mirror, no instants), 'timing' "
-             "(asymmetric Tempo vs Aggro), or 'mirror_timing' (symmetric mono-red mirror WITH "
-             "Lightning Bolt + Combat Trick instants — ~50%% baseline + real timing decisions).",
+             "(asymmetric Tempo vs Aggro), 'mirror_timing' (symmetric mono-red mirror WITH "
+             "Lightning Bolt + Combat Trick instants — ~50%% baseline + real timing decisions), "
+             "or 'trick_gate' (forced-timing puzzle; only winning line is the pre-confirm pump; "
+             "train with --fixed-opponent aggro).",
     )
     parser.add_argument(
         "--main-only-instants",

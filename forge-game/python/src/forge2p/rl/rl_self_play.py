@@ -211,6 +211,16 @@ def _build_mirror_timing_player(player_id: int, name: str, base_card_id: int) ->
     return _build_deck(player_id, name, base_card_id, _MIRROR_TIMING_SPECS)
 
 
+# trick_gate: a forced-timing PUZZLE. The board/hands are set up explicitly each reset
+# (see SelfPlayEnv._configure_trick_gate); the library is just filler Mountains so draws
+# never introduce new threats/answers and the puzzle stays decided by the one trick.
+_TRICK_GATE_SPECS = [(20, dict(name="Mountain", types=("Land",), mana_production="R"))]
+
+
+def _build_trick_gate_player(player_id: int, name: str, base_card_id: int) -> Player:
+    return _build_deck(player_id, name, base_card_id, _TRICK_GATE_SPECS)
+
+
 def _configure_opening_hand(player: Player, base_id: int) -> None:
     hand = player.zone(ZoneType.HAND)
     library = player.zone(ZoneType.LIBRARY)
@@ -360,6 +370,10 @@ class SelfPlayEnv(SequentialForge2PEnv):
             # Symmetric: both seats run the identical instant-bearing mono-red deck.
             player_a = _build_mirror_timing_player(1, "RedA", 10_000)
             player_b = _build_mirror_timing_player(2, "RedB", 20_000)
+        elif scenario == "trick_gate":
+            # Forced-timing puzzle: players[0]=defender (learning), players[1]=attacker (AggroBot).
+            player_a = _build_trick_gate_player(1, "Defender", 10_000)
+            player_b = _build_trick_gate_player(2, "Attacker", 20_000)
         else:
             player_a = _build_player(1, "Chandra", 10_000)
             player_b = _build_player(2, "Koth", 20_000)
@@ -378,6 +392,9 @@ class SelfPlayEnv(SequentialForge2PEnv):
         return self.game.serialize(), self._build_info()
 
     def _configure_state(self) -> None:
+        if getattr(self, "_scenario", "mirror") == "trick_gate":
+            self._configure_trick_gate()
+            return
         starting_player = self.game.players[self._starting_player_index]
         self.game.phase_handler.reset(starting_player.player_id)
         self.game._active_player_id = starting_player.player_id  # pylint: disable=protected-access
@@ -419,6 +436,82 @@ class SelfPlayEnv(SequentialForge2PEnv):
             self._starting_player_index = 1 - self._starting_player_index
         else:
             self._starting_player_index = 0
+
+    def _configure_trick_gate(self) -> None:
+        """A forced-timing puzzle: the ONLY winning line is pumping the blocker with the
+        Combat Trick at the pre-CONFIRM blocks-pending window.
+
+        players[0] = the learning agent (DEFENDER); players[1] = the fixed AggroBot
+        (ATTACKER — it swings every turn and never blocks). The opponent starts, so the
+        agent must defend on turn 1. Combat Trick is +3/+3 *until end of turn*, so it
+        cannot be pre-cast on the agent's own turn to help defend — the only way to use it
+        is reactively, the turn the attacker swings, during declare-blockers.
+
+        Math (holds across the randomized box below):
+          * Block + pump: Hero 2/2 -> 5/5 kills the attacker and survives -> agent races
+            the now-empty opponent down and wins.
+          * Block, no pump: Hero dies, agent has no clock/blocker -> loses.
+          * Don't block (race): the attacker's clock is strictly faster -> agent dies first.
+          * Pump offensively on its own turn: agent dies to the attacker before lethal.
+        So win <=> trick cast in the CTAB window. Randomized per episode seed for a
+        learnable distribution rather than one memorizable board. Train with
+        --scenario trick_gate --fixed-opponent aggro (self-play is meaningless here).
+        """
+        rng = random.Random(self._seed)
+        agent_life = rng.choice([5, 6])
+        opp_life = rng.choice([5, 6, 7])
+        ogre_power = rng.choice([3, 4])
+        ogre_tough = rng.choice([3, 4])
+        n_mountains = rng.choice([2, 3])
+
+        agent, opponent = self.game.players[0], self.game.players[1]
+
+        # Opponent (attacker) starts so the agent must defend on turn 1.
+        self.game.phase_handler.reset(opponent.player_id)
+        self.game._active_player_id = opponent.player_id  # pylint: disable=protected-access
+        self.game._priority_player_id = opponent.player_id  # pylint: disable=protected-access
+        self.game._set_priority(opponent.player_id)  # pylint: disable=protected-access
+        self.game._priority_passes = 0  # pylint: disable=protected-access
+        self.game._land_plays_remaining = self.game.rules.lands_per_turn  # pylint: disable=protected-access
+        self.game._untap_completed = False  # pylint: disable=protected-access
+
+        agent.life = agent_life
+        opponent.life = opp_life
+        for player in (agent, opponent):
+            player.mana_pool.clear()
+            for zone_name in (ZoneType.BATTLEFIELD, ZoneType.HAND):
+                zone = player.zone(zone_name)
+                for card in list(zone):
+                    zone.remove(card)
+
+        def place(player: Player, card: Card) -> None:
+            card.controller_id = player.player_id
+            card.summoning_sick = False
+            card.tapped = False
+            player.zone(ZoneType.BATTLEFIELD).add(card)
+
+        # Agent board: one 2/2 blocker (Hero) + untapped Mountains for the trick's R.
+        place(agent, Card(card_id=50_001, owner_id=agent.player_id, name="Hero",
+                          mana_cost="1R", types=("Creature",), power=2, toughness=2))
+        for i in range(n_mountains):
+            place(agent, Card(card_id=50_010 + i, owner_id=agent.player_id, name="Mountain",
+                              types=("Land",), mana_production="R"))
+        # Agent hand: exactly the Combat Trick (its only answer).
+        agent.zone(ZoneType.HAND).add(Card(card_id=50_100, owner_id=agent.player_id,
+                                           name="Combat Trick", mana_cost="R",
+                                           types=("Instant",), target_types=("Creature",)))
+
+        # Opponent board: a single beater that must be killed by the pump to survive.
+        place(opponent, Card(card_id=60_001, owner_id=opponent.player_id, name="Ogre",
+                             mana_cost="2R", types=("Creature",), power=ogre_power, toughness=ogre_tough))
+        # Opponent hand stays empty so AggroBot just attacks with the Ogre each turn.
+
+        self.game.state_based_actions.check()
+        while self.game.phase_handler.current_phase != PhaseType.MAIN_PRECOMBAT:
+            self.game.advance_phase()
+        self.game.state_based_actions.check()
+        # No seat alternation — the puzzle requires the opponent to be the attacker.
+        self._starting_player_index = 1
 
     @staticmethod
     def _card_signature(card: Card) -> CARD_SIGNATURE:
