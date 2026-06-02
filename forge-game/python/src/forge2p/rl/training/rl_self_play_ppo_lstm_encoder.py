@@ -80,6 +80,7 @@ class PPOSelfPlayEncoderConfig:
     kl_anchor: Optional[str] = None  # checkpoint whose policy the KL term anchors to (e.g. the BC warm-start)
     decision_point_mode: bool = False  # auto-pass forced NEUTRAL windows (collapses ~86% pass-priority steps)
     scenario: str = "mirror"  # "mirror" (legacy) or "timing" (Tempo vs Aggro instant-timing study)
+    main_only_instants: bool = False  # MAIN_ONLY ablation arm: suppress off-turn instant casts (sorcery speed)
 
 
 def _build_observation_encoder(
@@ -571,6 +572,7 @@ def evaluate_vs_aggro(
     seed: int,
     decision_point_mode: bool = False,
     scenario: str = "mirror",
+    main_only_instants: bool = False,
 ) -> float:
     """Seat-alternated deterministic win-rate of `policy` vs the fixed AggroBot baseline.
 
@@ -585,7 +587,8 @@ def evaluate_vs_aggro(
         random.seed(episode_seed)
         torch.manual_seed(episode_seed)
         env = SelfPlayEnv(seed=episode_seed, alternate_starting_player=False,
-                          decision_point_mode=decision_point_mode, scenario=scenario)
+                          decision_point_mode=decision_point_mode, scenario=scenario,
+                          main_only_instants=main_only_instants)
         bot = AggroBot(env)
         players = env.game.players
         # The timing scenario has asymmetric decks (Tempo=players[0], Aggro=players[1]);
@@ -656,6 +659,7 @@ def train_self_play(config: Optional[PPOSelfPlayEncoderConfig] = None) -> None:
         mirror_draws=cfg.mirror_draws,
         decision_point_mode=cfg.decision_point_mode,
         scenario=cfg.scenario,
+        main_only_instants=cfg.main_only_instants,
     )
     _, info_sample = env.reset()
     
@@ -844,6 +848,7 @@ def train_self_play(config: Optional[PPOSelfPlayEncoderConfig] = None) -> None:
                 wr_aggro = evaluate_vs_aggro(
                     policy, cfg.aggro_eval_games, seed=cfg.seed + episode * 31,
                     decision_point_mode=cfg.decision_point_mode, scenario=cfg.scenario,
+                    main_only_instants=cfg.main_only_instants,
                 )
                 random.setstate(py_state)
                 torch.set_rng_state(torch_state)
@@ -1072,6 +1077,13 @@ def main() -> None:
         help="Self-play scenario: 'mirror' (legacy mono-red mirror) or 'timing' (Tempo vs Aggro "
              "instant-timing study).",
     )
+    parser.add_argument(
+        "--main-only-instants",
+        action="store_true",
+        help="MAIN_ONLY ablation arm (step 5): suppress off-turn instant casts so instants "
+             "degrade to sorcery speed (the control that cannot time interaction). Default off "
+             "= RESPONSE_WINDOWS treatment arm.",
+    )
     args = parser.parse_args()
 
     total_opponent_prob = args.last_opponent_prob + args.random_opponent_prob
@@ -1114,6 +1126,7 @@ def main() -> None:
         kl_anchor=args.kl_anchor,
         decision_point_mode=args.decision_point_mode,
         scenario=args.scenario,
+        main_only_instants=args.main_only_instants,
     )
     train_self_play(config)
 

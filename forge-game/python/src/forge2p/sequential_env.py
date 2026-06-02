@@ -66,7 +66,7 @@ class SequentialForge2PEnv(gym.Env):
     
     TOTAL_ACTIONS = 54
 
-    def __init__(self, game: Game, manual_mana_tapping: bool = False, debug_mode: bool = False, monotonic_attacker_selection: bool = False, forbid_selection_cancellation: bool = False, decision_point_mode: bool = False) -> None:
+    def __init__(self, game: Game, manual_mana_tapping: bool = False, debug_mode: bool = False, monotonic_attacker_selection: bool = False, forbid_selection_cancellation: bool = False, decision_point_mode: bool = False, main_only_instants: bool = False) -> None:
         if gym is None:
             raise ImportError("gymnasium is required")
 
@@ -82,6 +82,14 @@ class SequentialForge2PEnv(gym.Env):
         # docs/INSTANT_TIMING_PLAN.md. Default off so the legacy mono-red mirror is
         # unaffected.
         self.decision_point_mode = decision_point_mode
+        # MAIN_ONLY ablation arm (docs/INSTANT_TIMING_PLAN.md step 5): when True,
+        # off-turn hand-cast slots for Instant-typed cards are suppressed in
+        # _mask_neutral, degrading instants to sorcery speed. The treatment arm
+        # (RESPONSE_WINDOWS) leaves this off so off-turn casting is permitted as
+        # the engine allows. Both arms run on the same decision-point wrapper so
+        # the credit-assignment horizon is identical; only WHEN instants may be
+        # cast differs. Default off.
+        self.main_only_instants = main_only_instants
         self.action_space = spaces.Discrete(self.TOTAL_ACTIONS)
         # Observation space will be defined by the encoder wrapper, 
         # but we provide a raw dict here.
@@ -840,6 +848,12 @@ class SequentialForge2PEnv(gym.Env):
                 if len(hand) > self.game.rules.max_hand_size and player.player_id == self.game.active_player.player_id:
                     self._valid_mask[self.OFFSET_HAND + i] = True
             elif self.game._can_cast_card(card, player, phase):
+                # MAIN_ONLY ablation arm: suppress off-turn instant casts so instants
+                # degrade to sorcery speed (the control that CANNOT time interaction).
+                # See docs/INSTANT_TIMING_PLAN.md step 5.
+                off_turn = player.player_id != self.game.active_player.player_id
+                if self.main_only_instants and off_turn and card.is_type("INSTANT"):
+                    continue
                 # A spell that requires a target may only be cast if a legal target exists
                 # (MTG rule 601.2c). Without this, casting a creature-only spell (Murder /
                 # Combat Trick) with no creatures in play enters SELECT_TARGET with an empty

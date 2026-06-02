@@ -304,7 +304,7 @@ def _configure_aggro_hand(player: Player, base_id: int) -> None:
 class SelfPlayEnv(SequentialForge2PEnv):
     """Environment wrapper that resets to a deterministic red-mirror setup."""
 
-    def __init__(self, seed: int, alternate_starting_player: bool = True, mirror_draws: bool = False, decision_point_mode: bool = False, scenario: str = "mirror") -> None:
+    def __init__(self, seed: int, alternate_starting_player: bool = True, mirror_draws: bool = False, decision_point_mode: bool = False, scenario: str = "mirror", main_only_instants: bool = False) -> None:
         self._seed = seed
         self._alternate_starting_player = alternate_starting_player
         self._mirror_draws = mirror_draws
@@ -314,7 +314,7 @@ class SelfPlayEnv(SequentialForge2PEnv):
         self._scenario = scenario
         game = self._build_game(seed)
         super().__init__(game, monotonic_attacker_selection=True, forbid_selection_cancellation=True,
-                         decision_point_mode=decision_point_mode)
+                         decision_point_mode=decision_point_mode, main_only_instants=main_only_instants)
         self._starting_player_index = 0
 
     def _build_game(self, seed: int) -> Game:
