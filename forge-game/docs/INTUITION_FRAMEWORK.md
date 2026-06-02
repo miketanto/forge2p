@@ -234,3 +234,32 @@ conditioning to unseen scenarios and unseen cards** via an effect-semantic repre
 The negative results are part of the story: heuristics and spell-blind encoders fail
 predictably (negative transfer), and forced multi-step puzzles expose the exploration
 limit — so intuition is taught by *distribution design*, not reward engineering.
+
+---
+
+## Phase A result: multi-flavor damage training (2026-06-02)
+
+`scenario="race_read_mf"` randomizes card identities (red/green/blue; white held out) per
+episode, same 3-damage effect — testing whether removing the card-identity crutch forces
+an effect+board READ. Trained from scratch (3000 ep, then 6000 ep), eval per flavor:
+
+| agent | red Δ | green Δ | blue Δ | white(held-out) Δ | behavior |
+|---|---|---|---|---|---|
+| race_scratch (1-flavor, red) | +0.21 | 0.00 | +0.35 | 0.00 | read on red/blue, collapses elsewhere |
+| race_mf (3000 ep) | 0.00 | +0.21 | 0.01 | 0.00 | read on green only (uneven) |
+| **race_mf6k (6000 ep)** | **0.00** | **0.00** | **0.00** | **0.00** | **always-bolt-face on EVERY flavor** |
+
+**Finding: data randomization removes card-identity dependence but does NOT induce a
+transferable read — with the current architecture the agent satisfies the balanced
+objective with a flavor-INVARIANT HEURISTIC (always-face), not a flavor-invariant read.**
+At 6000 ep WR plateaus at ~50% and behavior is identical across all flavors incl. held-out
+white (Δ=0 everywhere). So the agent traded the single-flavor "partial read that doesn't
+transfer" for a "no-read that does transfer" (invariant mediocrity). L5 confirms: novel
+damage card -> always-face; novel buff -> mostly enemy.
+
+**Implication:** the balanced-distribution pressure is necessary but NOT sufficient. The
+per-name card embeddings let the agent represent flavor-specific behaviors OR collapse to a
+simple invariant heuristic; neither path is the read. Inducing a genuine read needs the
+**architecture** change (Phase 3): relational effect×target scoring and/or downweighting
+the name embedding so the effect vector + board state is the *easiest* way to satisfy the
+objective — not just more/randomized data.
