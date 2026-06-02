@@ -83,6 +83,8 @@ class PPOSelfPlayEncoderConfig:
     main_only_instants: bool = False  # MAIN_ONLY ablation arm: suppress off-turn instant casts (sorcery speed)
     use_name_embedding: bool = True   # False -> NAME-BLIND cards (seen by what they do, not their name)
     board_pool: bool = False          # True -> pool each board's card features into the decision context
+    bptt: bool = False                # True -> truncated BPTT: re-run encoder+LSTM over episode sequences
+    bptt_truncation: int = 64         # detach the recurrent state every N steps (bounds the BPTT graph)
 
 
 def _build_observation_encoder(
@@ -524,6 +526,84 @@ def ppo_update(
     return total_loss / max(1, updates)
 
 
+def ppo_update_bptt(
+    policy: RecurrentPPOEncoderPolicy,
+    optimizer: torch.optim.Optimizer,
+    episodes: List[List[Transition]],
+    config: PPOSelfPlayEncoderConfig,
+    value_only: bool = False,
+    ref_policy: Optional[RecurrentPPOEncoderPolicy] = None,
+) -> float:
+    """Truncated-BPTT PPO update. Unlike ppo_update (which re-runs ONE LSTM step from a
+    DETACHED stored encoding — leaving the encoder frozen and the recurrence un-trained),
+    this RE-RUNS the full forward (encoder + LSTM) over each actor's episode sequence in
+    order, threading the recurrent state WITH gradient. So it trains the encoder AND
+    backprops through time. Episodes are short here; we detach the state every
+    `bptt_truncation` steps as a safety bound. `episodes` is a list of per-episode
+    transition lists (temporal order)."""
+    policy.train()
+
+    # Normalize advantages across all transitions in the buffer (matches the flat update).
+    all_tr = [t for ep in episodes for t in ep]
+    if not all_tr:
+        return 0.0
+    adv = torch.tensor([t.advantage for t in all_tr], dtype=torch.float32, device=DEVICE)
+    if config.advantage_normalization:
+        adv = (adv - adv.mean()) / (adv.std(unbiased=False) + 1e-8)
+    norm_adv = {id(t): float(adv[i]) for i, t in enumerate(all_tr)}
+
+    episodes_per_step = 4  # accumulate a few sequences per optimizer step
+    total_loss = 0.0
+    updates = 0
+    for _ in range(config.ppo_epochs):
+        order = list(range(len(episodes)))
+        random.shuffle(order)
+        for start in range(0, len(order), episodes_per_step):
+            chunk = order[start:start + episodes_per_step]
+            optimizer.zero_grad()
+            loss = torch.zeros((), device=DEVICE)
+            nsteps = 0
+            for ei in chunk:
+                # Group an episode's transitions by actor (self-play has two interleaved
+                # recurrent streams; fixed-opponent has one). Thread each independently.
+                by_actor: Dict[int, List[Transition]] = {}
+                for t in episodes[ei]:
+                    by_actor.setdefault(t.actor, []).append(t)
+                for seq in by_actor.values():
+                    state = policy.initial_state(device=DEVICE)
+                    for step_i, t in enumerate(seq):
+                        if step_i > 0 and step_i % config.bptt_truncation == 0:
+                            state = (state[0].detach(), state[1].detach())  # truncate the graph
+                        obs_feat = policy.encoder(t.observation, None)  # re-encode WITH grad (dict-based)
+                        logits, value, state = policy.forward(obs_feat, state)
+                        mask = t.action_mask.to(DEVICE).unsqueeze(0)
+                        logits = logits.masked_fill(~mask, -1e8)
+                        log_probs = torch.log_softmax(logits, dim=1)
+                        probs = torch.softmax(logits, dim=1)
+                        entropy = -(probs * log_probs).sum(dim=1).mean()
+                        sel = log_probs[0, t.action_index]
+                        ratio = torch.exp(sel - t.log_prob)
+                        a = norm_adv[id(t)]
+                        surr1 = ratio * a
+                        surr2 = torch.clamp(ratio, 1.0 - config.clip_range, 1.0 + config.clip_range) * a
+                        policy_loss = -torch.min(surr1, surr2)
+                        value_loss = 0.5 * (value.squeeze() - t.return_target) ** 2
+                        if value_only:
+                            loss = loss + config.value_coef * value_loss
+                        else:
+                            loss = loss + policy_loss + config.value_coef * value_loss - config.entropy_coef * entropy
+                        nsteps += 1
+            if nsteps == 0:
+                continue
+            (loss / nsteps).backward()
+            torch.nn.utils.clip_grad_norm_(policy.parameters(), config.max_grad_norm)
+            optimizer.step()
+            total_loss += float((loss / nsteps).detach().cpu())
+            updates += 1
+    policy.eval()
+    return total_loss / max(1, updates)
+
+
 def evaluate_head_to_head(
     policy_new: RecurrentPPOEncoderPolicy,
     policy_old: RecurrentPPOEncoderPolicy,
@@ -763,6 +843,8 @@ def train_self_play(config: Optional[PPOSelfPlayEncoderConfig] = None) -> None:
         print(f"Resuming from {resume_path} (episode {start_episode})")
 
     buffer: List[Transition] = []
+    episode_buffer: List[List[Transition]] = []  # episode-grouped (for BPTT)
+    buffer_len = 0
     win_history: List[float] = []
     checkpoint_interval = max(1, cfg.checkpoint_interval)
 
@@ -840,14 +922,25 @@ def train_self_play(config: Optional[PPOSelfPlayEncoderConfig] = None) -> None:
             gae_lambda=cfg.gae_lambda,
             timing_metrics=timing_metrics,
         )
-        buffer.extend(transitions)
+        if cfg.bptt:
+            episode_buffer.append(transitions)
+        else:
+            buffer.extend(transitions)
+        buffer_len += len(transitions)
         win_history.append(1.0 if winner == env.game.players[0].player_id else 0.0)
 
-        if len(buffer) >= cfg.min_batch_size:
+        if buffer_len >= cfg.min_batch_size:
             update_count += 1
             value_only = update_count <= cfg.critic_warmup_updates
-            loss_value = ppo_update(policy, optimizer, buffer, cfg, value_only=value_only, ref_policy=ref_policy)
-            buffer.clear()
+            if cfg.bptt:
+                loss_value = ppo_update_bptt(policy, optimizer, episode_buffer, cfg,
+                                             value_only=value_only, ref_policy=ref_policy)
+                episode_buffer = []
+            else:
+                loss_value = ppo_update(policy, optimizer, buffer, cfg,
+                                        value_only=value_only, ref_policy=ref_policy)
+                buffer.clear()
+            buffer_len = 0
         else:
             loss_value = float("nan")
 
@@ -860,7 +953,7 @@ def train_self_play(config: Optional[PPOSelfPlayEncoderConfig] = None) -> None:
                 rolling_win_rate_50=round(sum(recent_window) / len(recent_window), 4),
                 epsilon=round(epsilon_value, 4),
                 transitions=len(transitions),
-                buffer_len=len(buffer),
+                buffer_len=buffer_len,
                 opponent=("checkpoint" if opponent_path is not None else "self"),
             )
             if timing_metrics is not None:
@@ -901,7 +994,7 @@ def train_self_play(config: Optional[PPOSelfPlayEncoderConfig] = None) -> None:
                 sys.stdout.write("\r" + " " * len(status_str) + "\r")
                 print(
                     f"Episode {episode:04d} | Loss {printable_loss} | Recent win% {avg_win:.2%}"
-                    f" | buffer len {len(buffer)}"
+                    f" | buffer len {buffer_len}"
                 )
 
         if episode % checkpoint_interval == 0 or episode == cfg.episodes:
@@ -1173,6 +1266,13 @@ def main() -> None:
              "(no life_diff/clock hardcode) — minimal fix for the board-blind decision gap.",
     )
     parser.add_argument(
+        "--bptt",
+        action="store_true",
+        help="Truncated BPTT: re-run encoder+LSTM over each episode sequence in the update "
+             "(trains the ENCODER, which is otherwise frozen at init, and backprops through "
+             "the recurrence). Slower per update; the principled learning-side fix.",
+    )
+    parser.add_argument(
         "--main-only-instants",
         action="store_true",
         help="MAIN_ONLY ablation arm (step 5): suppress off-turn instant casts so instants "
@@ -1223,6 +1323,7 @@ def main() -> None:
         scenario=args.scenario,
         use_name_embedding=not args.name_blind,
         board_pool=args.board_pool,
+        bptt=args.bptt,
         main_only_instants=args.main_only_instants,
     )
     train_self_play(config)
