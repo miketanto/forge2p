@@ -29,3 +29,11 @@ def build_game() -> Game:
 def advance_to_phase(game: Game, target: PhaseType) -> None:
     while game.phase_handler.current_phase != target:
         game.advance_phase()
+
+
+def build_game_with_stack() -> Game:
+    """Build a game with stack-based abilities enabled."""
+    game = Game(players=[build_player(1, "P1"), build_player(2, "P2")], rules=GameRules())
+    game.enable_stack_abilities()
+    game.start()
+    return game

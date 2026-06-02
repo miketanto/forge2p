@@ -121,6 +121,93 @@ class Game:
         self._set_priority(starting_player_id)
         self.creature_died_this_turn: bool = False
         self._card_id_counter = 0
+        # Manual combat damage assignment
+        self._damage_assignment_pending: bool = False
+        self._damage_assignment_queue: List[int] = []
+        # Stack-based abilities toggle
+        self._stack_abilities_enabled: bool = False
+        # Trigger ordering state (for choosing order of simultaneous triggers)
+        self._trigger_ordering_pending: List["PendingTrigger"] = []
+        self._trigger_ordering_remaining_groups: List[List["PendingTrigger"]] = []
+
+    def enable_stack_abilities(self) -> None:
+        """Enable stack-based resolution for activated and triggered abilities."""
+        self._stack_abilities_enabled = True
+        self.trigger_handler._use_stack = True
+
+    def _push_pending_trigger(self, pt: "PendingTrigger") -> None:
+        """Push a single PendingTrigger onto the stack as a StackObject."""
+        from .zone import StackObject
+        ap_id = self._active_player_id
+        source_card_id = pt.trigger.source_card_id
+        source_card = self.find_card(source_card_id) if source_card_id else None
+        controller_id = pt.trigger.controller_id or ap_id
+        so = StackObject(
+            object_type="triggered",
+            source_card=source_card or Card(card_id=0, name="Unknown", owner_id=controller_id),
+            controller_id=controller_id,
+            effect_fn=pt.trigger.effect,
+            description=pt.trigger.description,
+            event=pt.event,
+        )
+        self.stack.push_ability(so)
+
+    def _flush_pending_triggers(self) -> None:
+        """Drain pending triggers and push them onto the stack as StackObjects.
+
+        When a controller has 2+ simultaneous triggers, enter trigger ordering
+        mode so the player can choose the stack order.  Single triggers and
+        groups that have already been ordered are pushed automatically.
+        """
+        pending = self.trigger_handler.drain_pending()
+        if not pending:
+            return
+        # APNAP ordering: active player's triggers first, then opponent's
+        ap_id = self._active_player_id
+        ap_triggers = [pt for pt in pending if pt.trigger.controller_id == ap_id]
+        nap_triggers = [pt for pt in pending if pt.trigger.controller_id != ap_id]
+        groups = []
+        if ap_triggers:
+            groups.append(ap_triggers)
+        if nap_triggers:
+            groups.append(nap_triggers)
+        self._process_trigger_groups(groups)
+
+    def _process_trigger_groups(self, groups: List[List["PendingTrigger"]]) -> None:
+        """Process trigger groups, entering ordering mode if needed."""
+        while groups:
+            group = groups.pop(0)
+            if len(group) == 1:
+                self._push_pending_trigger(group[0])
+            else:
+                # Player must choose order — store state and return
+                self._trigger_ordering_pending = group
+                self._trigger_ordering_remaining_groups = groups
+                return
+
+    def select_trigger_order(self, index: int) -> None:
+        """Player selects which pending trigger to put on the stack next."""
+        if not self._trigger_ordering_pending or index >= len(self._trigger_ordering_pending):
+            raise ValueError(f"Invalid trigger order index {index}")
+        pt = self._trigger_ordering_pending.pop(index)
+        self._push_pending_trigger(pt)
+        if len(self._trigger_ordering_pending) == 1:
+            # Auto-push the last one
+            self._push_pending_trigger(self._trigger_ordering_pending.pop(0))
+        if not self._trigger_ordering_pending:
+            # Process remaining controller groups
+            remaining = self._trigger_ordering_remaining_groups
+            self._trigger_ordering_remaining_groups = []
+            self._process_trigger_groups(remaining)
+
+    def resolve_all(self) -> None:
+        """Flush triggers and resolve the entire stack (for tests)."""
+        for _ in range(100):
+            self._flush_pending_triggers()
+            if len(self.stack) == 0:
+                break
+            self.action.resolve_top_of_stack()
+            self.state_based_actions.check()
 
     def player_attacked_this_turn(self, player_id: int) -> bool:
         return self._attacked_this_turn.get(player_id, False)
@@ -253,6 +340,8 @@ class Game:
         self.static_effects.apply_all()
         self.state_based_actions.check()
         self._drain_events()
+        if self._stack_abilities_enabled:
+            self._flush_pending_triggers()
         return phase_state.phase
 
     def pass_priority(self) -> None:
@@ -261,8 +350,17 @@ class Game:
             self._priority_passes = 0
             if len(self.stack) > 0:
                 self.action.resolve_top_of_stack()
+                # Flush any newly-queued triggers onto the stack
+                if self._stack_abilities_enabled:
+                    self._flush_pending_triggers()
                 self._set_priority(self._active_player_id)
             else:
+                # Flush before advancing phase (triggers from phase events)
+                if self._stack_abilities_enabled:
+                    self._flush_pending_triggers()
+                    if len(self.stack) > 0:
+                        self._set_priority(self._active_player_id)
+                        return
                 self.advance_phase()
             return
         next_player_id = self.next_player_id(self._priority_player_id)
@@ -299,7 +397,14 @@ class Game:
             if self._defending_player_id is not None:
                 self._set_priority(self._defending_player_id)
         elif phase == PhaseType.COMBAT_DAMAGE:
-            self._resolve_combat_damage()
+            needs = self.combat.needs_manual_assignment()
+            if needs:
+                self._damage_assignment_pending = True
+                self._damage_assignment_queue = list(needs)
+                # Priority goes to the attacking player
+                self._set_priority(self._active_player_id)
+            else:
+                self._resolve_combat_damage()
         elif phase in {PhaseType.END, PhaseType.CLEANUP}:
             self.active_player.end_step()
             if phase == PhaseType.CLEANUP:
@@ -361,6 +466,15 @@ class Game:
         battlefield = priority_player.zone(ZoneType.BATTLEFIELD)
         phase = self.phase_handler.current_phase
 
+        # Trigger ordering — must choose order before anything else
+        if self._trigger_ordering_pending:
+            return [f"order-trigger:{i}" for i in range(len(self._trigger_ordering_pending))]
+
+        # Manual damage assignment — must assign before anything else
+        if self._damage_assignment_pending and phase == PhaseType.COMBAT_DAMAGE and self._damage_assignment_queue:
+            current_attacker_id = self._damage_assignment_queue[0]
+            return self._generate_damage_assignments(current_attacker_id)
+
         if (
             phase == PhaseType.CLEANUP
             and priority_player.player_id == self._active_player_id
@@ -370,7 +484,7 @@ class Game:
 
         if phase in {PhaseType.MAIN_PRECOMBAT, PhaseType.MAIN_POSTCOMBAT} and (
             priority_player.player_id == self._active_player_id
-        ):
+        ) and len(self.stack) == 0:
             if self._land_plays_remaining > 0:
                 for card in hand:
                     if card.is_land():
@@ -419,8 +533,12 @@ class Game:
                     actions.append(f"activate:{permanent.card_id}:{ability.key}")
 
         if phase == PhaseType.DECLARE_ATTACKERS and priority_player.player_id == self._active_player_id:
-            attackers = [card for card in battlefield if card.can_attack()]
-            actions.extend(self._generate_attack_actions(attackers))
+            # Only offer attack actions if no attackers have been declared yet.
+            # Once attackers are declared, players get priority for responses
+            # (instants, abilities) but cannot add more attackers.
+            if not self.combat.groups():
+                attackers = [card for card in battlefield if card.can_attack()]
+                actions.extend(self._generate_attack_actions(attackers))
 
         if (
             phase == PhaseType.DECLARE_BLOCKERS
@@ -491,6 +609,104 @@ class Game:
         self.action.assign_combat_damage()
         self.action.cleanup_combat()
         self.state_based_actions.check()
+
+    def assign_damage(self, attacker_id: int, assignments: Dict[int, int]) -> None:
+        """Accept a manual damage assignment for an attacker."""
+        errors = self.combat.validate_damage_assignment(attacker_id, assignments)
+        if errors:
+            raise ValueError("; ".join(errors))
+        self.combat.set_damage_assignment(attacker_id, assignments)
+        if attacker_id in self._damage_assignment_queue:
+            self._damage_assignment_queue.remove(attacker_id)
+        if not self._damage_assignment_queue:
+            self._damage_assignment_pending = False
+            self._resolve_combat_damage()
+
+    def _generate_damage_assignments(self, attacker_id: int) -> List[str]:
+        """Generate all valid assign-damage: action strings for an attacker."""
+        group = self.combat._attackers.get(attacker_id)
+        if group is None:
+            return []
+        attacker = group.attacker
+        power = attacker.effective_power
+        has_trample = attacker.has_keyword("TRAMPLE")
+
+        living_blockers = [
+            b for b in group.blockers
+            if b.zone is not None and b.zone.zone_type.name == "BATTLEFIELD"
+        ]
+        if not living_blockers:
+            return []
+
+        actions: List[str] = []
+
+        if has_trample:
+            # Each blocker must receive at least lethal damage
+            min_per_blocker = []
+            for b in living_blockers:
+                lethal = self.combat._lethal_for_blocker(attacker, b)
+                min_per_blocker.append(max(0, lethal))
+            min_total = sum(min_per_blocker)
+            if min_total > power:
+                # Can't satisfy lethal for all — just assign power spread
+                min_per_blocker = [0] * len(living_blockers)
+                min_total = 0
+            remaining = power - min_total
+            # Targets: blockers + player
+            n_targets = len(living_blockers) + 1  # +1 for player
+            distributions = self._integer_partitions(remaining, n_targets)
+            for dist in distributions:
+                assignment_parts = []
+                for i, b in enumerate(living_blockers):
+                    amt = min_per_blocker[i] + dist[i]
+                    if amt > 0:
+                        assignment_parts.append(f"{b.card_id}:{amt}")
+                player_amt = dist[-1]
+                if player_amt > 0:
+                    assignment_parts.append(f"player:{group.defender.player_id}:{player_amt}")
+                action_str = f"assign-damage:{attacker_id}->" + ",".join(assignment_parts)
+                actions.append(action_str)
+                if len(actions) >= 200:
+                    break
+        else:
+            # No trample: distribute power among blockers, each >= 0
+            n_targets = len(living_blockers)
+            distributions = self._integer_partitions(power, n_targets)
+            for dist in distributions:
+                assignment_parts = []
+                for i, b in enumerate(living_blockers):
+                    if dist[i] > 0:
+                        assignment_parts.append(f"{b.card_id}:{dist[i]}")
+                if not assignment_parts:
+                    # All zero — skip (power is 0 case)
+                    assignment_parts.append(f"{living_blockers[0].card_id}:0")
+                action_str = f"assign-damage:{attacker_id}->" + ",".join(assignment_parts)
+                actions.append(action_str)
+                if len(actions) >= 200:
+                    break
+
+        return list(dict.fromkeys(actions))  # deduplicate preserving order
+
+    @staticmethod
+    def _integer_partitions(total: int, num_buckets: int) -> List[List[int]]:
+        """Generate all ways to distribute `total` into `num_buckets` non-negative integers."""
+        if num_buckets <= 0:
+            return [[]] if total == 0 else []
+        if num_buckets == 1:
+            return [[total]]
+        results: List[List[int]] = []
+
+        def _backtrack(remaining: int, buckets_left: int, current: List[int]) -> None:
+            if len(results) >= 200:
+                return
+            if buckets_left == 1:
+                results.append(current + [remaining])
+                return
+            for i in range(remaining + 1):
+                _backtrack(remaining - i, buckets_left - 1, current + [i])
+
+        _backtrack(total, num_buckets, [])
+        return results
 
     def find_card(self, card_id: int) -> Optional[Card]:
         for player in self.players:

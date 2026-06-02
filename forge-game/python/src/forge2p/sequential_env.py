@@ -66,16 +66,22 @@ class SequentialForge2PEnv(gym.Env):
     
     TOTAL_ACTIONS = 54
 
-    def __init__(self, game: Game, manual_mana_tapping: bool = False, debug_mode: bool = False, monotonic_attacker_selection: bool = False, forbid_selection_cancellation: bool = False) -> None:
+    def __init__(self, game: Game, manual_mana_tapping: bool = False, debug_mode: bool = False, monotonic_attacker_selection: bool = False, forbid_selection_cancellation: bool = False, decision_point_mode: bool = False) -> None:
         if gym is None:
             raise ImportError("gymnasium is required")
-            
+
         super().__init__()
         self.game = game
         self.manual_mana_tapping = manual_mana_tapping
         self.debug_mode = debug_mode
         self.monotonic_attacker_selection = monotonic_attacker_selection
         self.forbid_selection_cancellation = forbid_selection_cancellation
+        # When True, auto-pass through NEUTRAL windows whose only legal action is PASS,
+        # collapsing the ~770 forced-pass steps so the agent is only queried at real
+        # decision points (incl. genuine cast-vs-pass when holding an instant). See
+        # docs/INSTANT_TIMING_PLAN.md. Default off so the legacy mono-red mirror is
+        # unaffected.
+        self.decision_point_mode = decision_point_mode
         self.action_space = spaces.Discrete(self.TOTAL_ACTIONS)
         # Observation space will be defined by the encoder wrapper, 
         # but we provide a raw dict here.
@@ -149,14 +155,18 @@ class SequentialForge2PEnv(gym.Env):
         elif self._interaction_state == InteractionState.SELECT_SURVEIL_CARD:
             self._handle_surveil_step(action)
 
-        # Check Game Over
+        # Update Mask for next step. This also auto-resolves pending combat-damage
+        # assignment and triggers, which can END the game (e.g. lethal combat damage).
+        # The winner MUST therefore be checked AFTER this, not before — otherwise a game
+        # that ends during damage resolution returns terminated=False with an empty mask,
+        # and the next step() validates against it and raises "Illegal action".
+        self._update_mask()
+
+        # Check Game Over (after _update_mask, which may have just ended the game).
         if self.game.winner is not None:
             terminated = True
             reward = 1.0 if self.game.winner == self.game.active_player.player_id else -1.0
 
-        # Update Mask for next step
-        self._update_mask()
-        
         return self.game.serialize(), reward, terminated, truncated, self._build_info()
 
     def _reset_interaction_state(self):
@@ -602,9 +612,10 @@ class SequentialForge2PEnv(gym.Env):
             "interaction_state": self._interaction_state.name
         }
 
-    def _update_mask(self):
+    def _compute_mask(self):
+        """Build self._valid_mask for the current game/interaction state (one pass)."""
         self._valid_mask = np.zeros(self.TOTAL_ACTIONS, dtype=bool)
-        
+
         # Phase Tracking
         current_phase = self.game.phase_handler.current_phase
         if current_phase != self._last_phase:
@@ -614,7 +625,15 @@ class SequentialForge2PEnv(gym.Env):
             self._pending_attackers.clear()
             self._pending_blocks.clear()
             self._ordered_groups.clear()
-        
+
+        # Auto-resolve trigger ordering (RL uses default order)
+        while self.game._trigger_ordering_pending:
+            self.game.select_trigger_order(0)
+
+        # Auto-resolve manual damage assignment (RL uses auto-assignment)
+        if getattr(self.game, "_damage_assignment_pending", False):
+            self._auto_resolve_damage_assignment()
+
         # If game over, no actions
         if self.game.winner is not None:
             if self.debug_mode:
@@ -642,6 +661,70 @@ class SequentialForge2PEnv(gym.Env):
             self._mask_dig_targets()
         elif self._interaction_state == InteractionState.SELECT_SURVEIL_CARD:
             self._mask_surveil_targets()
+
+    def _update_mask(self):
+        self._compute_mask()
+
+        # Decision-point gate: collapse NEUTRAL windows whose ONLY legal action is PASS
+        # (the ~770 forced passes) by auto-passing until a real decision exists — a
+        # non-Pass option (incl. a genuine cast-vs-pass when holding an instant), a
+        # multi-step interaction, or game end. Bounded to avoid any pathological loop.
+        # See docs/INSTANT_TIMING_PLAN.md. Off by default (legacy env unaffected).
+        if self.decision_point_mode:
+            for _ in range(64):
+                if self.game.winner is not None or self._interaction_state != InteractionState.NEUTRAL:
+                    break
+                legal = np.nonzero(self._valid_mask)[0]
+                if legal.size != 1 or legal[0] != self.OFFSET_PASS:
+                    break  # a real decision (or empty mask -> backstop below)
+                self.game.pass_priority()
+                self._compute_mask()
+
+        # Backstop: a non-terminal priority holder must always have a legal action. The
+        # known cause of an empty mask (game ending during damage resolution) is handled
+        # by checking the winner after _update_mask in step(); this guards any other path
+        # by clearing stale selections and allowing Pass — you can always pass priority.
+        if (
+            self.game.winner is None
+            and self._interaction_state == InteractionState.NEUTRAL
+            and not self._valid_mask.any()
+        ):
+            self._pending_attackers.clear()
+            self._pending_blocks.clear()
+            self._valid_mask[self.OFFSET_PASS] = True
+
+    def _auto_resolve_damage_assignment(self):
+        """Auto-resolve all pending damage assignments using default logic.
+
+        For RL training, the default auto-assignment (lethal damage in blocker
+        order, trample excess to player) is used instead of prompting the agent.
+        Uses the established damage_assignment_order from blocker ordering.
+        """
+        while self.game._damage_assignment_pending and self.game._damage_assignment_queue:
+            att_id = self.game._damage_assignment_queue[0]
+            group = self.game.combat._attackers.get(att_id)
+            if group is None:
+                self.game._damage_assignment_queue.pop(0)
+                continue
+            attacker = group.attacker
+            power = attacker.effective_power
+            has_trample = attacker.has_keyword("TRAMPLE")
+            # Use the resolved blocker order (respects ordering from ORDER_BLOCKERS)
+            ordered_blockers = self.game.combat._resolve_blocker_order(group)
+            assignments: Dict[int, int] = {}
+            remaining = power
+            for blocker in ordered_blockers:
+                lethal = self.game.combat._lethal_for_blocker(attacker, blocker)
+                assign = min(remaining, lethal)
+                assignments[blocker.card_id] = assign
+                remaining -= assign
+            if has_trample and remaining > 0:
+                assignments[-1] = remaining
+            elif remaining > 0 and ordered_blockers:
+                # Assign leftover to last blocker in order (no trample)
+                last = ordered_blockers[-1]
+                assignments[last.card_id] = assignments.get(last.card_id, 0) + remaining
+            self.game.assign_damage(att_id, assignments)
 
     def _mask_pay_mana_targets(self):
         # Mask all untapped mana sources on my board
@@ -757,7 +840,12 @@ class SequentialForge2PEnv(gym.Env):
                 if len(hand) > self.game.rules.max_hand_size and player.player_id == self.game.active_player.player_id:
                     self._valid_mask[self.OFFSET_HAND + i] = True
             elif self.game._can_cast_card(card, player, phase):
-                self._valid_mask[self.OFFSET_HAND + i] = True
+                # A spell that requires a target may only be cast if a legal target exists
+                # (MTG rule 601.2c). Without this, casting a creature-only spell (Murder /
+                # Combat Trick) with no creatures in play enters SELECT_TARGET with an empty
+                # mask and the episode dead-ends. Untargeted spells are always offered.
+                if not card.target_types or self.game.valid_targets(card):
+                    self._valid_mask[self.OFFSET_HAND + i] = True
             else:
                 if self.debug_mode:
                     print(f"DEBUG: Cannot cast {card.name}. Phase: {phase}. Mana: {player.mana_pool.as_dict()}. Cost: {card.mana_cost}")

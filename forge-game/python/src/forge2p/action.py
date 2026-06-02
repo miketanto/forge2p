@@ -17,6 +17,7 @@ from .game_action_util import (
     deal_damage,
     get_activated_ability,
     get_enchantment_effect,
+    get_enter_the_battlefield_effect,
 )
 from .mana import ManaCost
 from .player import Player
@@ -117,8 +118,27 @@ class GameAction:
             if controller_id is not None:
                 controller = self._game.player(controller_id)
                 context = PermanentContext(game=self._game, permanent=card, controller=controller)
-                if apply_enter_the_battlefield(context):
-                    self._game.state_based_actions.check()
+                # Stack-based ETB: push onto stack instead of executing immediately
+                if self._game._stack_abilities_enabled:
+                    etb_handler = get_enter_the_battlefield_effect(card.name)
+                    if etb_handler is not None:
+                        from .zone import StackObject
+                        # Capture context for deferred execution
+                        captured_ctx = context
+                        captured_handler = etb_handler
+                        def _etb_effect(event, _ctx=captured_ctx, _h=captured_handler):
+                            _h(_ctx)
+                        so = StackObject(
+                            object_type="triggered",
+                            source_card=card,
+                            controller_id=controller_id,
+                            effect_fn=_etb_effect,
+                            description=f"{card.name} enters the battlefield",
+                        )
+                        self.stack.push_ability(so)
+                else:
+                    if apply_enter_the_battlefield(context):
+                        self._game.state_based_actions.check()
                 triggers = build_triggered_abilities(context)
                 if triggers:
                     self._register_permanent_triggers(card.card_id, triggers)
@@ -315,7 +335,28 @@ class GameAction:
     def resolve_top_of_stack(self) -> Optional[Card]:
         if len(self.stack) == 0:
             return None
-        card = self.stack.pop()
+        from .zone import StackObject
+        stack_obj = self.stack.pop()
+
+        # Handle activated / triggered abilities
+        if stack_obj.object_type in ("activated", "triggered"):
+            if stack_obj.effect_fn is not None:
+                if stack_obj.object_type == "triggered":
+                    # Triggered abilities: pass event (or None for ETB effects)
+                    stack_obj.effect_fn(stack_obj.event)
+                else:
+                    from .game_action_util import ActivatedAbilityContext
+                    ctx = ActivatedAbilityContext(
+                        game=self._game,
+                        source=stack_obj.source_card,
+                        controller=self._game.player(stack_obj.controller_id),
+                    )
+                    stack_obj.effect_fn(ctx, stack_obj.target)
+            self._game.state_based_actions.check()
+            return None
+
+        # Spell resolution (object_type == "spell")
+        card = stack_obj.source_card
         destination: Zone
         controller = self._game.player(card.controller_id or card.owner_id)
         if card.is_creature():
@@ -333,10 +374,6 @@ class GameAction:
                 if target is not None and isinstance(target, Card):
                     card.attached_to = target.card_id
                     target.attachments.append(card.card_id)
-            self.change_zone(card, destination, cause="resolve-permanent")
-        elif card.is_enchantment() or card.is_artifact():
-            destination = controller.zone(ZoneType.BATTLEFIELD)
-            card.summoning_sick = False
             self.change_zone(card, destination, cause="resolve-permanent")
         else:
             target = self._pending_targets.pop(card.card_id, None)
@@ -390,6 +427,23 @@ class GameAction:
         context = ActivatedAbilityContext(game=self._game, source=card, controller=controller)
         if template.target_type is not None and target is None and not template.target_optional:
             raise ValueError("Ability requires a target")
+
+        # Stack-based abilities: non-mana abilities go on the stack
+        if self._game._stack_abilities_enabled and not template.is_mana_ability:
+            from .zone import StackObject
+            so = StackObject(
+                object_type="activated",
+                source_card=card,
+                controller_id=controller.player_id,
+                target=target,
+                effect_fn=template.effect,
+                description=template.description,
+                ability_key=ability_key,
+            )
+            self.stack.push_ability(so)
+            self._game._register_action(controller.player_id)
+            return
+
         template.effect(context, target)
         self._game.state_based_actions.check()
         self._game._register_action(controller.player_id)

@@ -11,6 +11,7 @@ import time
 from dataclasses import asdict, dataclass
 from typing import Dict, List, Optional, Sequence, Set, Tuple
 
+import numpy as np
 import torch
 from torch import Tensor, nn
 from torch.distributions import Categorical
@@ -18,6 +19,8 @@ from torch.distributions import Categorical
 from forge2p.features.observation_encoder import CardTemplateVocab
 from forge2p.features.sequential_encoder import SequentialObservationEncoder
 from forge2p.phase import PhaseType
+from forge2p.rl.aggro_bot import AggroBot
+from forge2p.rl.metrics_logger import MetricsLogger
 from forge2p.rl.rl_self_play import DEVICE, SelfPlayEnv, compute_epsilon
 
 
@@ -66,6 +69,17 @@ class PPOSelfPlayEncoderConfig:
     use_epsilon: bool = True
     transformer_layers: int = 1
     transformer_heads: int = 4
+    metrics_dir: Optional[str] = "training_runs"
+    run_name: Optional[str] = None
+    gamma: float = 0.99
+    gae_lambda: float = 0.95
+    fixed_opponent: Optional[str] = None  # e.g. "aggro" to train vs AggroBot instead of self-play
+    aggro_eval_games: int = 0  # if >0, eval win-rate vs AggroBot at each checkpoint
+    critic_warmup_updates: int = 0  # first N PPO updates train the value head only (policy frozen)
+    kl_coef: float = 0.0  # weight on KL(reference || current) anchor to prevent policy drift
+    kl_anchor: Optional[str] = None  # checkpoint whose policy the KL term anchors to (e.g. the BC warm-start)
+    decision_point_mode: bool = False  # auto-pass forced NEUTRAL windows (collapses ~86% pass-priority steps)
+    scenario: str = "mirror"  # "mirror" (legacy) or "timing" (Tempo vs Aggro instant-timing study)
 
 
 def _build_observation_encoder(
@@ -253,6 +267,8 @@ class Transition:
     state_h: Tensor
     state_c: Tensor
     outcome: float = 0.0
+    advantage: float = 0.0       # GAE advantage (computed per-episode in run_episode)
+    return_target: float = 0.0   # GAE value target = advantage + value
 
 
 def _load_policy_state(
@@ -280,6 +296,8 @@ def run_episode(
     deterministic: bool = False,
     epsilon: float = 0.0,
     episode_seed: Optional[int] = None,
+    gamma: float = 0.99,
+    gae_lambda: float = 0.95,
 ) -> Tuple[List[Transition], int]:
     if episode_seed is not None:
         observation, info = env.reset(seed=episode_seed)
@@ -351,8 +369,29 @@ def run_episode(
         observation = new_observation
         done = terminated or truncated
     winner = env.game.winner or env.game.priority_player.player_id
-    for transition in transitions:
-        transition.outcome = 1.0 if transition.actor == winner else -1.0
+
+    # Proper GAE over each player's own decision-point sub-trajectory. The reward is
+    # sparse-terminal (±1 from that player's perspective on the final decision), and we
+    # discount by gamma and smooth by gae_lambda back through the player's own decisions
+    # — NOT the old "broadcast ±1 to every step" which gave every forced pass the full
+    # credit of a real decision (see docs/RESEARCH_PLAN.md). In self-play both players'
+    # decisions are logged interleaved, so we group by actor before the backward pass.
+    by_actor: Dict[int, List[int]] = {}
+    for idx, transition in enumerate(transitions):
+        by_actor.setdefault(transition.actor, []).append(idx)
+    for actor, indices in by_actor.items():
+        terminal_reward = 1.0 if actor == winner else -1.0
+        advantage = 0.0
+        next_value = 0.0  # bootstrap 0 at the player's terminal decision
+        for k in reversed(range(len(indices))):
+            transition = transitions[indices[k]]
+            reward = terminal_reward if k == len(indices) - 1 else 0.0
+            delta = reward + gamma * next_value - transition.value
+            advantage = delta + gamma * gae_lambda * advantage
+            transition.advantage = advantage
+            transition.return_target = advantage + transition.value
+            transition.outcome = terminal_reward
+            next_value = transition.value
     return transitions, winner
 
 
@@ -362,9 +401,8 @@ def calculate_advantages(
 ) -> Tuple[Tensor, Tensor, Tensor]:
     if not transitions:
         raise ValueError("No transitions to compute advantages from")
-    returns = torch.tensor([t.outcome for t in transitions], dtype=torch.float32, device=DEVICE)
-    values = torch.tensor([t.value for t in transitions], dtype=torch.float32, device=DEVICE)
-    advantages = returns - values
+    advantages = torch.tensor([t.advantage for t in transitions], dtype=torch.float32, device=DEVICE)
+    returns = torch.tensor([t.return_target for t in transitions], dtype=torch.float32, device=DEVICE)
     if normalize:
         advantages = (advantages - advantages.mean()) / (advantages.std(unbiased=False) + 1e-8)
     old_log_probs = torch.tensor([t.log_prob for t in transitions], dtype=torch.float32, device=DEVICE)
@@ -376,6 +414,8 @@ def ppo_update(
     optimizer: torch.optim.Optimizer,
     transitions: List[Transition],
     config: PPOSelfPlayEncoderConfig,
+    value_only: bool = False,
+    ref_policy: Optional[RecurrentPPOEncoderPolicy] = None,
 ) -> float:
     policy.train()
     advantages, returns, old_log_probs = calculate_advantages(transitions, config.advantage_normalization)
@@ -440,9 +480,25 @@ def ppo_update(
             policy_loss = -torch.min(surr1, surr2).mean()
             
             value_loss = 0.5 * (value - batch_returns).pow(2).mean()
-            
-            loss = policy_loss + config.value_coef * value_loss - config.entropy_coef * entropy
-            
+
+            if value_only:
+                # Critic warm-up: only train the value head so GAE has a sane baseline
+                # before the policy starts moving (BC leaves the value head untrained).
+                loss = config.value_coef * value_loss
+            else:
+                loss = policy_loss + config.value_coef * value_loss - config.entropy_coef * entropy
+                if ref_policy is not None and config.kl_coef > 0.0:
+                    # Anchor to the reference (BC) policy: penalize KL(ref || current) so
+                    # the warm-started policy does not drift off the good imitation prior
+                    # (AlphaStar's persistent SL-KL penalty). Keeps fine-tuning stable.
+                    with torch.no_grad():
+                        ref_logits, _ = ref_policy.evaluate(batch_obs, (batch_h, batch_c))
+                        ref_logits = ref_logits.masked_fill(~batch_masks, -1e8)
+                        ref_log_probs = torch.log_softmax(ref_logits, dim=1)
+                        ref_probs = torch.exp(ref_log_probs)
+                    kl = (ref_probs * (ref_log_probs - log_probs)).sum(dim=1).mean()
+                    loss = loss + config.kl_coef * kl
+
             optimizer.zero_grad()
             loss.backward()
             torch.nn.utils.clip_grad_norm_(policy.parameters(), config.max_grad_norm)
@@ -503,6 +559,63 @@ def evaluate_head_to_head(
     return wins / episodes
 
 
+def evaluate_vs_aggro(
+    policy: RecurrentPPOEncoderPolicy,
+    episodes: int,
+    seed: int,
+    decision_point_mode: bool = False,
+    scenario: str = "mirror",
+) -> float:
+    """Seat-alternated deterministic win-rate of `policy` vs the fixed AggroBot baseline.
+
+    AggroBot beats random ~93%, so this is a meaningful fixed yardstick (unlike
+    self-vs-previous, which cycles non-transitively — see docs/RESEARCH_PLAN.md).
+    """
+    if episodes <= 0:
+        return 0.0
+    wins = 0.0
+    for episode in range(episodes):
+        episode_seed = seed + episode
+        random.seed(episode_seed)
+        torch.manual_seed(episode_seed)
+        env = SelfPlayEnv(seed=episode_seed, alternate_starting_player=False,
+                          decision_point_mode=decision_point_mode, scenario=scenario)
+        bot = AggroBot(env)
+        players = env.game.players
+        # The timing scenario has asymmetric decks (Tempo=players[0], Aggro=players[1]);
+        # the policy is the Tempo seat and AggroBot must play the Aggro deck, so we cannot
+        # alternate seats. The legacy mirror scenario is symmetric and alternates to remove
+        # first-player bias.
+        if scenario == "timing":
+            policy_id = players[0].player_id
+        else:
+            policy_id = players[0].player_id if (episode % 2 == 0) else players[1].player_id
+        observation, info = env.reset(seed=episode_seed)
+        policy_state = policy.initial_state(device=DEVICE)
+        done = False
+        steps = 0
+        while not done and steps < 4000:
+            if not np.asarray(info["action_mask"], dtype=bool).any():
+                break
+            acting = env.game.priority_player.player_id
+            if acting == policy_id:
+                with torch.no_grad():
+                    action_idx, _, _, _, policy_state, _ = policy.act(
+                        observation, info["action_mask"], env.game, policy_state, acting,
+                        epsilon=0.0, deterministic=True,
+                    )
+            else:
+                action_idx, *_ = bot.act(observation, info["action_mask"], env.game, (None, None), acting)
+                action_idx = int(action_idx)
+            observation, _, terminated, truncated, info = env.step(action_idx)
+            done = terminated or truncated
+            steps += 1
+        if env.game.winner == policy_id:
+            wins += 1.0
+        env.close()
+    return wins / episodes
+
+
 def _policy_for_config(
     cfg: PPOSelfPlayEncoderConfig,
     action_dim_override: Optional[int] = None,
@@ -535,6 +648,8 @@ def train_self_play(config: Optional[PPOSelfPlayEncoderConfig] = None) -> None:
         seed=env_seed,
         alternate_starting_player=cfg.randomize_env,
         mirror_draws=cfg.mirror_draws,
+        decision_point_mode=cfg.decision_point_mode,
+        scenario=cfg.scenario,
     )
     _, info_sample = env.reset()
     
@@ -566,6 +681,34 @@ def train_self_play(config: Optional[PPOSelfPlayEncoderConfig] = None) -> None:
     win_history: List[float] = []
     checkpoint_interval = max(1, cfg.checkpoint_interval)
 
+    logger: Optional[MetricsLogger] = None
+    if cfg.metrics_dir:
+        run_name = cfg.run_name or f"encoder_seed{cfg.seed}_{time.strftime('%Y%m%d_%H%M%S')}"
+        run_dir = os.path.join(cfg.metrics_dir, run_name)
+        logger = MetricsLogger(run_dir, config=asdict(cfg))
+        print(f"Logging metrics to {run_dir}")
+
+    # Optional: train against a FIXED AggroBot baseline instead of self-play. A fixed,
+    # non-cycling opponent is what makes the learning curve interpretable (the plan's
+    # anti-non-transitivity fix). AggroBot reads env state, so it binds to this env.
+    fixed_bot = AggroBot(env) if cfg.fixed_opponent == "aggro" else None
+    if fixed_bot is not None:
+        print("Training against a FIXED AggroBot opponent (not self-play).")
+
+    # Frozen reference policy for the KL anchor (defaults to the resume/warm-start checkpoint).
+    ref_policy: Optional[RecurrentPPOEncoderPolicy] = None
+    if cfg.kl_coef > 0.0:
+        anchor_path = cfg.kl_anchor or cfg.resume_from
+        if anchor_path and os.path.exists(anchor_path):
+            ref_policy = _policy_from_checkpoint(cfg, anchor_path)
+            for p in ref_policy.parameters():
+                p.requires_grad = False
+            ref_policy.eval()
+            print(f"KL anchor: penalizing drift from {anchor_path} (kl_coef={cfg.kl_coef})")
+        else:
+            print(f"WARNING: kl_coef>0 but no usable kl_anchor/resume checkpoint; KL anchor disabled.")
+    update_count = 0
+
     start_time = time.time()
     total_episodes_to_run = cfg.episodes - start_episode
 
@@ -593,6 +736,9 @@ def train_self_play(config: Optional[PPOSelfPlayEncoderConfig] = None) -> None:
             opponent_path = random.choice(older_checkpoint_paths)
         if opponent_path is not None:
             opponent_policy = _policy_from_checkpoint(cfg, opponent_path)
+        if fixed_bot is not None:
+            opponent_policy = fixed_bot
+            opponent_path = None
 
         transitions, winner = run_episode(
             env,
@@ -600,15 +746,32 @@ def train_self_play(config: Optional[PPOSelfPlayEncoderConfig] = None) -> None:
             opponent_policy=opponent_policy,
             epsilon=epsilon_value,
             episode_seed=episode_seed,
+            gamma=cfg.gamma,
+            gae_lambda=cfg.gae_lambda,
         )
         buffer.extend(transitions)
         win_history.append(1.0 if winner == env.game.players[0].player_id else 0.0)
 
         if len(buffer) >= cfg.min_batch_size:
-            loss_value = ppo_update(policy, optimizer, buffer, cfg)
+            update_count += 1
+            value_only = update_count <= cfg.critic_warmup_updates
+            loss_value = ppo_update(policy, optimizer, buffer, cfg, value_only=value_only, ref_policy=ref_policy)
             buffer.clear()
         else:
             loss_value = float("nan")
+
+        if logger is not None:
+            recent_window = win_history[-50:]
+            logger.log_episode(
+                episode=episode,
+                loss=("" if math.isnan(loss_value) else round(loss_value, 6)),
+                win=win_history[-1],
+                rolling_win_rate_50=round(sum(recent_window) / len(recent_window), 4),
+                epsilon=round(epsilon_value, 4),
+                transitions=len(transitions),
+                buffer_len=len(buffer),
+                opponent=("checkpoint" if opponent_path is not None else "self"),
+            )
 
         # Progress Bar Logic
         elapsed = time.time() - start_time
@@ -653,6 +816,22 @@ def train_self_play(config: Optional[PPOSelfPlayEncoderConfig] = None) -> None:
             torch.save(checkpoint_payload, checkpoint_path)
             sys.stdout.write("\r" + " " * len(status_str) + "\r")
             print(f"Checkpoint saved to {checkpoint_path}")
+            if logger is not None:
+                logger.log_event("checkpoint_saved", episode=episode, path=checkpoint_path)
+            if cfg.aggro_eval_games > 0:
+                py_state = random.getstate()
+                torch_state = torch.get_rng_state()
+                wr_aggro = evaluate_vs_aggro(
+                    policy, cfg.aggro_eval_games, seed=cfg.seed + episode * 31,
+                    decision_point_mode=cfg.decision_point_mode, scenario=cfg.scenario,
+                )
+                random.setstate(py_state)
+                torch.set_rng_state(torch_state)
+                sys.stdout.write("\r" + " " * len(status_str) + "\r")
+                print(f"  WR vs AggroBot over {cfg.aggro_eval_games} games: {wr_aggro:.2%}")
+                if logger is not None:
+                    logger.log_event("aggro_eval", episode=episode, games=cfg.aggro_eval_games,
+                                     win_rate_vs_aggro=round(wr_aggro, 4))
             if previous_checkpoint_path is not None and cfg.evaluation_games > 0:
                 py_state = random.getstate()
                 torch_state = torch.get_rng_state()
@@ -672,6 +851,15 @@ def train_self_play(config: Optional[PPOSelfPlayEncoderConfig] = None) -> None:
                     " "
                     f"Head-to-head win rate vs previous checkpoint over {cfg.evaluation_games} games: {head_to_head:.2%}"
                 )
+                if logger is not None:
+                    logger.log_event(
+                        "checkpoint_eval",
+                        episode=episode,
+                        checkpoint=checkpoint_path,
+                        opponent=previous_checkpoint_path,
+                        games=cfg.evaluation_games,
+                        win_rate_vs_previous=round(head_to_head, 4),
+                    )
 
                 random.setstate(py_state)
                 torch.set_rng_state(torch_state)
@@ -691,6 +879,9 @@ def train_self_play(config: Optional[PPOSelfPlayEncoderConfig] = None) -> None:
     }
     torch.save(final_payload, "self_play_policy_ppo_lstm_encoder.pt")
     print("Training complete. Policy parameters saved to self_play_policy_ppo_lstm_encoder.pt")
+    if logger is not None:
+        logger.log_event("training_complete", episode=cfg.episodes, final_path="self_play_policy_ppo_lstm_encoder.pt")
+        logger.close()
     env.close()
 
 
@@ -810,6 +1001,57 @@ def main() -> None:
         default=PPOSelfPlayEncoderConfig.transformer_heads,
         help="Attention heads for the optional zone Transformer encoder.",
     )
+    parser.add_argument(
+        "--metrics-dir",
+        type=str,
+        default=PPOSelfPlayEncoderConfig.metrics_dir,
+        help="Directory under which per-run metric logs (episodes.csv/events.jsonl) are written. Empty to disable.",
+    )
+    parser.add_argument(
+        "--run-name",
+        type=str,
+        default=None,
+        help="Name for this run's metrics subdirectory (defaults to encoder_seed<seed>_<timestamp>).",
+    )
+    parser.add_argument(
+        "--gamma", type=float, default=PPOSelfPlayEncoderConfig.gamma,
+        help="Discount factor for GAE (1.0 reproduces the old no-discount behavior).",
+    )
+    parser.add_argument(
+        "--gae-lambda", type=float, default=PPOSelfPlayEncoderConfig.gae_lambda,
+        help="GAE lambda (1.0 + gamma=1.0 reproduces the old broadcast-advantage behavior).",
+    )
+    parser.add_argument(
+        "--fixed-opponent", choices=["aggro"], default=None,
+        help="Train against a fixed opponent instead of self-play (e.g. 'aggro' = AggroBot).",
+    )
+    parser.add_argument(
+        "--aggro-eval-games", type=int, default=PPOSelfPlayEncoderConfig.aggro_eval_games,
+        help="If >0, evaluate win-rate vs the fixed AggroBot baseline at each checkpoint.",
+    )
+    parser.add_argument(
+        "--critic-warmup-updates", type=int, default=PPOSelfPlayEncoderConfig.critic_warmup_updates,
+        help="Train only the value head for the first N PPO updates (stabilizes a warm-started policy).",
+    )
+    parser.add_argument(
+        "--kl-coef", type=float, default=PPOSelfPlayEncoderConfig.kl_coef,
+        help="Weight on a KL(reference||current) anchor that keeps the policy near its warm-start.",
+    )
+    parser.add_argument(
+        "--kl-anchor", type=str, default=None,
+        help="Checkpoint the KL anchor pulls toward (defaults to --resume-from, e.g. the BC warm-start).",
+    )
+    parser.add_argument(
+        "--decision-point-mode",
+        action="store_true",
+        help="Auto-pass forced NEUTRAL priority windows (collapses the ~86%% pass-priority steps; "
+             "required for the instant-timing study so horizons stay short).",
+    )
+    parser.add_argument(
+        "--scenario", choices=["mirror", "timing"], default=PPOSelfPlayEncoderConfig.scenario,
+        help="Self-play scenario: 'mirror' (legacy mono-red mirror) or 'timing' (Tempo vs Aggro "
+             "instant-timing study).",
+    )
     args = parser.parse_args()
 
     total_opponent_prob = args.last_opponent_prob + args.random_opponent_prob
@@ -841,6 +1083,17 @@ def main() -> None:
         use_epsilon=not args.disable_epsilon,
         transformer_layers=args.transformer_layers,
         transformer_heads=args.transformer_heads,
+        metrics_dir=(args.metrics_dir or None),
+        run_name=args.run_name,
+        gamma=args.gamma,
+        gae_lambda=args.gae_lambda,
+        fixed_opponent=args.fixed_opponent,
+        aggro_eval_games=args.aggro_eval_games,
+        critic_warmup_updates=args.critic_warmup_updates,
+        kl_coef=args.kl_coef,
+        kl_anchor=args.kl_anchor,
+        decision_point_mode=args.decision_point_mode,
+        scenario=args.scenario,
     )
     train_self_play(config)
 

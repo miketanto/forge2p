@@ -56,10 +56,14 @@ class SequentialObservationEncoder(nn.Module):
         )
         self.global_dim = global_dim
         
-        # Player Embeddings (for actions 50, 51)
-        # We represent players as a special embedding derived from their state
+        # Player Embeddings (for actions 50=opponent, 51=self).
+        # Input: [life, mana, is_opponent]. The is_opponent flag is essential — without
+        # it, when both players have equal life/mana (e.g. both at 20 early) the
+        # "target opponent" and "target self" slots are IDENTICAL inputs, so the policy
+        # cannot tell them apart and burns its own face ~18% of the time. The flag makes
+        # the two target slots always distinguishable.
         self.player_mlp = nn.Sequential(
-            nn.Linear(2, self.card_dim), # Life, Mana
+            nn.Linear(3, self.card_dim), # life, mana, is_opponent
             nn.ReLU(),
             nn.Linear(self.card_dim, self.card_dim)
         )
@@ -122,8 +126,8 @@ class SequentialObservationEncoder(nn.Module):
         
         # 3. Player Slots (Opponent, Self) - Matching Env Order 50, 51
         # Env: 50=Opponent, 51=Self
-        opp_player_emb = self._encode_player(opponent)
-        self_player_emb = self._encode_player(perspective)
+        opp_player_emb = self._encode_player(opponent, is_opponent=1.0)
+        self_player_emb = self._encode_player(perspective, is_opponent=0.0)
         
         # 4. Special Actions
         confirm_emb = self.confirm_emb
@@ -211,11 +215,14 @@ class SequentialObservationEncoder(nn.Module):
             
         return encoded
 
-    def _encode_player(self, player_entry: dict) -> Tensor:
-        # Simple embedding for player as a target
+    def _encode_player(self, player_entry: dict, is_opponent: float = 0.0) -> Tensor:
+        # Embedding for a player as a target. is_opponent (1.0 for the opponent slot,
+        # 0.0 for the self slot) keeps the two player-target slots distinguishable even
+        # when life/mana are equal — without it the policy can't learn "don't burn your
+        # own face."
         life = player_entry.get("life", self.starting_life) / self.starting_life
         mana = self._mana_total(player_entry) / 6.0
-        vec = torch.tensor([life, mana], dtype=torch.float32, device=self.device)
+        vec = torch.tensor([life, mana, is_opponent], dtype=torch.float32, device=self.device)
         return self.player_mlp(vec)
 
     def _mana_total(self, player_entry: dict) -> float:

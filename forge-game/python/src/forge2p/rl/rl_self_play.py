@@ -149,6 +149,50 @@ def _build_player(player_id: int, name: str, base_card_id: int) -> Player:
     return player
 
 
+def _build_deck(player_id: int, name: str, base_card_id: int, specs) -> Player:
+    """Build a 40-card library from specs = [(count, kwargs), ...]. Costs must be space-free."""
+    player = Player(player_id=player_id, name=name)
+    player.ensure_zones()
+    library = player.zone(ZoneType.LIBRARY)
+    offset = 0
+    for count, kwargs in specs:
+        for _ in range(count):
+            library.add(Card(card_id=base_card_id + offset, owner_id=player_id, **kwargs))
+            offset += 1
+    return player
+
+
+# --- Instant-timing scenario decks (see docs/INSTANT_TIMING_PLAN.md) -----------------
+# Tempo = the learning seat (players[0]): creatures + instant-speed interaction it must
+# learn to TIME. Aggro = the fixed AggroBot opponent (players[1]) with un-burnable 5/5
+# bombs, so removal must be saved for them. All instants are Instant-typed so they can be
+# cast off-turn; all costs are space-free (ManaCost.parse mis-handles spaces).
+_TEMPO_SPECS = [
+    (17, dict(name="Mountain", types=("Land",), mana_production="R")),
+    (5, dict(name="Tempo Bear", mana_cost="1R", types=("Creature",), power=2, toughness=2)),
+    (4, dict(name="Tempo Soldier", mana_cost="2R", types=("Creature",), power=2, toughness=3)),
+    (3, dict(name="Tempo Raider", mana_cost="2R", types=("Creature",), power=3, toughness=2)),
+    (3, dict(name="Lightning Bolt", mana_cost="R", types=("Instant",), target_types=("Player", "Creature"))),
+    (2, dict(name="Burst Lightning", mana_cost="R", types=("Instant",), target_types=("Player", "Creature"))),
+    (3, dict(name="Murder", mana_cost="2", types=("Instant",), target_types=("Creature",))),
+    (3, dict(name="Combat Trick", mana_cost="R", types=("Instant",), target_types=("Creature",))),
+]
+_AGGRO_SPECS = [
+    (17, dict(name="Mountain", types=("Land",), mana_production="R")),
+    (10, dict(name="Goblin Raider", mana_cost="R", types=("Creature",), power=2, toughness=1)),
+    (9, dict(name="Goblin Brute", mana_cost="1R", types=("Creature",), power=2, toughness=2)),
+    (4, dict(name="Hill Giant Bomb", mana_cost="4", types=("Creature",), power=5, toughness=5)),
+]
+
+
+def _build_tempo_player(player_id: int, name: str, base_card_id: int) -> Player:
+    return _build_deck(player_id, name, base_card_id, _TEMPO_SPECS)
+
+
+def _build_aggro_player(player_id: int, name: str, base_card_id: int) -> Player:
+    return _build_deck(player_id, name, base_card_id, _AGGRO_SPECS)
+
+
 def _configure_opening_hand(player: Player, base_id: int) -> None:
     hand = player.zone(ZoneType.HAND)
     library = player.zone(ZoneType.LIBRARY)
@@ -220,22 +264,68 @@ def _configure_opening_hand(player: Player, base_id: int) -> None:
         hand.add(card)
 
 
+def _set_hand(player: Player, base_id: int, specs) -> None:
+    """Replace player's hand with the given card specs (returns drawn cards to library)."""
+    hand = player.zone(ZoneType.HAND)
+    library = player.zone(ZoneType.LIBRARY)
+    for card in list(hand):
+        hand.remove(card)
+        library.add(card, position=0)
+    for offset, kwargs in enumerate(specs):
+        hand.add(Card(card_id=base_id + offset, owner_id=player.player_id, **kwargs))
+
+
+def _configure_tempo_hand(player: Player, base_id: int) -> None:
+    # Lands + a creature + one of each interaction type, so early episodes contain
+    # hold/fire decisions (RSBT: Murder vs the bomb; CTAB: the Combat Trick after blocks).
+    _set_hand(player, base_id, [
+        dict(name="Mountain", types=("Land",), mana_production="R"),
+        dict(name="Mountain", types=("Land",), mana_production="R"),
+        dict(name="Tempo Bear", mana_cost="1R", types=("Creature",), power=2, toughness=2),
+        dict(name="Tempo Soldier", mana_cost="2R", types=("Creature",), power=2, toughness=3),
+        dict(name="Lightning Bolt", mana_cost="R", types=("Instant",), target_types=("Player", "Creature")),
+        dict(name="Murder", mana_cost="2", types=("Instant",), target_types=("Creature",)),
+        dict(name="Combat Trick", mana_cost="R", types=("Instant",), target_types=("Creature",)),
+    ])
+
+
+def _configure_aggro_hand(player: Player, base_id: int) -> None:
+    _set_hand(player, base_id, [
+        dict(name="Mountain", types=("Land",), mana_production="R"),
+        dict(name="Mountain", types=("Land",), mana_production="R"),
+        dict(name="Goblin Raider", mana_cost="R", types=("Creature",), power=2, toughness=1),
+        dict(name="Goblin Raider", mana_cost="R", types=("Creature",), power=2, toughness=1),
+        dict(name="Goblin Brute", mana_cost="1R", types=("Creature",), power=2, toughness=2),
+        dict(name="Goblin Brute", mana_cost="1R", types=("Creature",), power=2, toughness=2),
+        dict(name="Hill Giant Bomb", mana_cost="4", types=("Creature",), power=5, toughness=5),
+    ])
+
+
 class SelfPlayEnv(SequentialForge2PEnv):
     """Environment wrapper that resets to a deterministic red-mirror setup."""
 
-    def __init__(self, seed: int, alternate_starting_player: bool = True, mirror_draws: bool = False) -> None:
+    def __init__(self, seed: int, alternate_starting_player: bool = True, mirror_draws: bool = False, decision_point_mode: bool = False, scenario: str = "mirror") -> None:
         self._seed = seed
         self._alternate_starting_player = alternate_starting_player
         self._mirror_draws = mirror_draws
+        # "mirror" = the legacy mono-red mirror (default; do not break existing checkpoints/eval).
+        # "timing" = asymmetric Tempo(players[0], learning) vs Aggro(players[1], fixed bot) with
+        #            instant-speed interaction the agent must learn to time.
+        self._scenario = scenario
         game = self._build_game(seed)
-        super().__init__(game, monotonic_attacker_selection=True, forbid_selection_cancellation=True)
+        super().__init__(game, monotonic_attacker_selection=True, forbid_selection_cancellation=True,
+                         decision_point_mode=decision_point_mode)
         self._starting_player_index = 0
 
     def _build_game(self, seed: int) -> Game:
         random.seed(seed)
         torch.manual_seed(seed)
-        player_a = _build_player(1, "Chandra", 10_000)
-        player_b = _build_player(2, "Koth", 20_000)
+        if getattr(self, "_scenario", "mirror") == "timing":
+            player_a = _build_tempo_player(1, "Tempo", 10_000)
+            player_b = _build_aggro_player(2, "Aggro", 20_000)
+        else:
+            player_a = _build_player(1, "Chandra", 10_000)
+            player_b = _build_player(2, "Koth", 20_000)
         return Game([player_a, player_b], random_seed=seed)
 
     def reset(self, *, seed: int | None = None, options=None):  # type: ignore[override]
@@ -260,14 +350,19 @@ class SelfPlayEnv(SequentialForge2PEnv):
         self.game._land_plays_remaining = self.game.rules.lands_per_turn  # pylint: disable=protected-access
         self.game._untap_completed = False  # pylint: disable=protected-access
 
-        for player, base in zip(self.game.players, (30_000, 40_000)):
+        timing = getattr(self, "_scenario", "mirror") == "timing"
+        for idx, (player, base) in enumerate(zip(self.game.players, (30_000, 40_000))):
             player.life = STARTING_LIFE
             player.mana_pool.clear()
             battlefield = player.zone(ZoneType.BATTLEFIELD)
             for permanent in list(battlefield):
                 battlefield.remove(permanent)
                 player.zone(ZoneType.GRAVEYARD).add(permanent)
-            _configure_opening_hand(player, base)
+            if timing:
+                # players[0] = Tempo (learning seat), players[1] = Aggro (fixed bot).
+                (_configure_tempo_hand if idx == 0 else _configure_aggro_hand)(player, base)
+            else:
+                _configure_opening_hand(player, base)
 
         if self._mirror_draws:
             self._mirror_library_order()

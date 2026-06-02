@@ -1,2 +1,10 @@
 .venv/
 python/playthrough_results/*.txt
+python/data/arena_id_cache.json
+
+# RL artifacts — large binaries / run outputs, do not commit (see docs/PROGRESS.md)
+*.pt
+training_runs/
+eval_results/
+eval_results*.log
+rl_learning results/

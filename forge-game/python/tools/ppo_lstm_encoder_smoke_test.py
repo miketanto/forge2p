@@ -6,7 +6,7 @@ import argparse
 import pathlib
 from typing import Iterable
 
-from forge2p.rl_self_play_ppo_lstm_encoder import PPOSelfPlayEncoderConfig, train_self_play
+from forge2p.rl.training.rl_self_play_ppo_lstm_encoder import PPOSelfPlayEncoderConfig, train_self_play
 
 
 DEFAULT_ARTIFACT_PREFIX = "self_play_policy_ppo_lstm_encoder"
@@ -99,6 +99,7 @@ def _build_config(args: argparse.Namespace) -> PPOSelfPlayEncoderConfig:
         min_batch_size=args.min_batch_size,
         checkpoint_interval=args.checkpoint_interval,
         evaluation_games=0,
+        metrics_dir=None,
         randomize_env=args.randomize_env,
         mirror_draws=args.mirror_draws,
         use_zone_cache=False,

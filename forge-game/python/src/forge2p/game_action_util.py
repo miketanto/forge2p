@@ -116,6 +116,11 @@ def register_enter_the_battlefield_effect(card_name: str, handler: EnterEffectFn
     _ENTER_EFFECTS[card_name.lower()] = handler
 
 
+def get_enter_the_battlefield_effect(card_name: str) -> Optional[EnterEffectFn]:
+    """Look up a registered ETB handler by card name."""
+    return _ENTER_EFFECTS.get(card_name.lower())
+
+
 def apply_enter_the_battlefield(context: PermanentContext) -> bool:
     """Run a registered ETB handler for the permanent, if any."""
 
@@ -203,7 +208,12 @@ def build_triggered_abilities(context: PermanentContext) -> List[Trigger]:
     for template in _TRIGGERED_ABILITIES.get(context.permanent.name.lower(), []):
         condition = template.condition_factory(context)
         effect = template.effect_factory(context)
-        triggers.append(Trigger(template.event_type, condition, effect, template.description))
+        trigger = Trigger(
+            template.event_type, condition, effect, template.description,
+            source_card_id=context.permanent.card_id,
+            controller_id=context.controller.player_id,
+        )
+        triggers.append(trigger)
     return triggers
 
 
@@ -487,9 +497,18 @@ def _register_default_content() -> None:
             if target.toughness is not None:
                 target.toughness += 3
 
+    def combat_trick(context: SpellContext, target: Optional[object]) -> None:
+        # +3/+3 UNTIL END OF TURN — a real instant-speed combat trick (unlike the buggy
+        # permanent-buff giant_growth above). Used by the instant-timing study deck.
+        if target is None or not (isinstance(target, Card) and target.is_creature()):
+            raise ValueError("Combat Trick requires a creature target")
+        from .card import TemporaryEffect
+        target.temporary_effects.append(TemporaryEffect(power_mod=3, toughness_mod=3))
+
     register_spell_effect("Drill Shot", drill_shot)
     register_spell_effect("Lightning Bolt", lightning_bolt)
     register_spell_effect("Giant Growth", giant_growth)
+    register_spell_effect("Combat Trick", combat_trick)
 
     # Treasure token: sacrifice to add one mana of any color
     def sacrifice_treasure(ctx: ActivatedAbilityContext, target: Optional[object]) -> None:

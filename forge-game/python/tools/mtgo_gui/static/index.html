@@ -1,0 +1,1763 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Forge MTGO</title>
+<style>
+/* ── Reset & Base ──────────────────────────────────────────── */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+:root {
+  --bg: #0d0d1a;
+  --bg-panel: #141428;
+  --bg-card: #1a1a2e;
+  --bg-sidebar: #111122;
+  --border: rgba(255,255,255,0.12);
+  --text: #e0e0e0;
+  --text-muted: rgba(255,255,255,0.45);
+  --text-dim: rgba(255,255,255,0.3);
+  --blue: #3b82f6;
+  --gold: #fbbf24;
+  --red: #ef4444;
+  --green: #22c55e;
+  --purple: #a855f7;
+  --mana-W: #f8f4d4;
+  --mana-U: #0e68ab;
+  --mana-B: #4a3a5c;
+  --mana-R: #d3202a;
+  --mana-G: #00733e;
+  --mana-C: #ccc2c0;
+  --card-w: 80px;
+  --card-h: 112px;
+  --card-sm-w: 63px;
+  --card-sm-h: 88px;
+  --radius: 6px;
+  --transition: 0.15s ease;
+}
+body {
+  font-family: 'Segoe UI', -apple-system, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  height: 100vh;
+  overflow: hidden;
+}
+
+/* ── Main Layout ───────────────────────────────────────────── */
+#app {
+  display: grid;
+  grid-template-columns: 1fr 240px;
+  grid-template-rows: 36px 1fr;
+  height: 100vh;
+  gap: 0;
+}
+#phase-bar { grid-column: 1 / -1; grid-row: 1; }
+#board-area { grid-column: 1; grid-row: 2; overflow-y: auto; overflow-x: hidden; }
+#sidebar { grid-column: 2; grid-row: 2; }
+
+/* ── Start Screen ──────────────────────────────────────────── */
+#start-screen {
+  position: fixed; inset: 0;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--bg);
+  z-index: 2000;
+}
+#start-screen.hidden { display: none; }
+.start-box {
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 32px 40px;
+  text-align: center;
+  min-width: 340px;
+}
+.start-box h1 { font-size: 24px; margin-bottom: 8px; color: var(--gold); }
+.start-box p { color: var(--text-muted); margin-bottom: 20px; font-size: 13px; }
+.start-box label { display: block; text-align: left; margin-bottom: 12px; font-size: 13px; color: var(--text-muted); }
+.start-box input[type="number"] {
+  width: 100%; padding: 6px 10px; border-radius: 4px;
+  border: 1px solid var(--border); background: var(--bg); color: var(--text);
+  font-size: 14px; margin-top: 4px;
+}
+.start-box select {
+  width: 100%; padding: 6px 10px; border-radius: 4px;
+  border: 1px solid var(--border); background: var(--bg); color: var(--text);
+  font-size: 14px; margin-top: 4px;
+}
+.start-box button {
+  background: var(--blue); color: #fff; border: none; border-radius: 6px;
+  padding: 10px 28px; font-size: 15px; cursor: pointer; margin-top: 8px;
+  transition: background var(--transition);
+}
+.start-box button:hover { background: #2563eb; }
+.mode-desc {
+  font-size: 11px; color: var(--text-dim); margin-top: 4px; text-align: left;
+}
+
+/* ── Phase Bar ─────────────────────────────────────────────── */
+#phase-bar {
+  display: flex; align-items: center; gap: 2px;
+  background: var(--bg-panel); border-bottom: 1px solid var(--border);
+  padding: 0 12px; font-size: 11px; letter-spacing: 0.5px;
+}
+.phase-pip {
+  padding: 4px 8px; border-radius: 3px; color: var(--text-muted);
+  text-transform: uppercase; white-space: nowrap; font-weight: 500;
+}
+.phase-pip.active { background: var(--blue); color: #fff; }
+.phase-pip.combat { background: var(--red); color: #fff; }
+#turn-label { margin-left: auto; color: var(--text-muted); font-weight: 600; }
+.playing-as-badge {
+  background: var(--gold); color: #000; font-size: 10px; font-weight: 700;
+  padding: 2px 8px; border-radius: 3px; margin-left: 8px;
+}
+
+/* ── Board Area ────────────────────────────────────────────── */
+#board-area {
+  display: flex; flex-direction: column;
+  background: var(--bg);
+}
+
+/* Player info bars */
+.player-bar {
+  display: flex; align-items: center; gap: 12px;
+  padding: 4px 12px; min-height: 32px;
+  background: rgba(255,255,255,0.03);
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+  transition: background 0.3s ease;
+}
+.player-bar.bottom { border-top: 1px solid var(--border); border-bottom: none; }
+.player-bar.active-turn { background: rgba(251,191,36,0.06); }
+.player-bar .life {
+  font-size: 18px; font-weight: 700; min-width: 36px; text-align: center;
+}
+.player-bar .life.critical { color: var(--gold); }
+.player-bar .life.danger { color: var(--red); }
+.player-bar .name { font-weight: 600; }
+.player-bar .lib-count { color: var(--text-muted); font-size: 11px; }
+.mana-pips { display: flex; gap: 3px; }
+.mana-pip {
+  width: 18px; height: 18px; border-radius: 50%; display: flex;
+  align-items: center; justify-content: center; font-size: 10px;
+  font-weight: 700; color: #000;
+}
+.mana-pip.W { background: var(--mana-W); }
+.mana-pip.U { background: var(--mana-U); color: #fff; }
+.mana-pip.B { background: var(--mana-B); color: #fff; }
+.mana-pip.R { background: var(--mana-R); color: #fff; }
+.mana-pip.G { background: var(--mana-G); color: #fff; }
+.mana-pip.C { background: var(--mana-C); }
+.mana-pip.empty { background: rgba(255,255,255,0.08); color: var(--text-dim); }
+.priority-badge {
+  background: var(--gold); color: #000; font-size: 9px; font-weight: 700;
+  padding: 1px 6px; border-radius: 3px; text-transform: uppercase;
+}
+.active-badge {
+  background: rgba(255,255,255,0.12); color: var(--text-muted); font-size: 9px;
+  font-weight: 600; padding: 1px 6px; border-radius: 3px;
+}
+
+/* Zones */
+.zone-row {
+  flex: 1; display: flex; flex-wrap: wrap; align-items: flex-start;
+  gap: 6px; padding: 6px 12px; min-height: 60px;
+  align-content: flex-start; position: relative;
+}
+.zone-row.battlefield { min-height: 80px; }
+.battlefield-area {
+  position: relative; display: flex; flex-direction: column;
+}
+.battlefield-area > .zone-label {
+  position: absolute; top: 2px; left: 12px;
+  font-size: 9px; color: var(--text-dim); text-transform: uppercase;
+  letter-spacing: 1px; font-weight: 500; pointer-events: none; z-index: 1;
+}
+.zone-row.bf-creatures {
+  display: flex; flex-wrap: wrap; align-items: flex-start;
+  gap: 6px; padding: 16px 12px 4px; min-height: 50px;
+  align-content: flex-start;
+}
+.zone-row.bf-creatures:empty { min-height: 16px; padding: 8px 12px 0; }
+.zone-row.bf-lands {
+  display: flex; flex-wrap: wrap; align-items: flex-start;
+  gap: 4px; padding: 2px 12px 4px; min-height: 40px;
+  align-content: flex-start;
+}
+.zone-row.bf-lands .card {
+  width: var(--card-sm-w); height: var(--card-sm-h);
+}
+.zone-row.bf-lands .card.tapped {
+  margin: 8px 6px;
+}
+.bf-row-separator {
+  width: calc(100% - 24px); height: 1px;
+  background: rgba(255,255,255,0.08); margin: 0 12px;
+  flex-shrink: 0;
+}
+.zone-row.hand { min-height: var(--card-h); padding: 8px 12px; justify-content: center; flex-shrink: 0; }
+.zone-row.opp-hand { justify-content: center; }
+.zone-label {
+  position: absolute; top: 2px; left: 12px;
+  font-size: 9px; color: var(--text-dim); text-transform: uppercase;
+  letter-spacing: 1px; font-weight: 500; pointer-events: none;
+}
+.zone-separator {
+  width: 100%; height: 1px; background: var(--border);
+  flex-shrink: 0;
+}
+
+/* ── Cards ─────────────────────────────────────────────────── */
+.card {
+  width: var(--card-w); height: var(--card-h);
+  background: var(--bg-card); border-radius: var(--radius);
+  border: 1px solid rgba(255,255,255,0.15);
+  display: flex; flex-direction: column;
+  padding: 3px 4px; cursor: default; position: relative;
+  transition: transform var(--transition), box-shadow var(--transition);
+  flex-shrink: 0; overflow: hidden;
+  user-select: none;
+}
+.card .card-color-bar {
+  position: absolute; left: 0; top: 0; bottom: 0; width: 3px;
+  border-radius: var(--radius) 0 0 var(--radius);
+}
+.card .card-color-bar.R { background: var(--mana-R); }
+.card .card-color-bar.W { background: var(--mana-W); }
+.card .card-color-bar.U { background: var(--mana-U); }
+.card .card-color-bar.B { background: var(--mana-B); }
+.card .card-color-bar.G { background: var(--mana-G); }
+.card .card-color-bar.C { background: var(--mana-C); }
+.card .card-color-bar.multi { background: linear-gradient(180deg, var(--mana-W), var(--mana-U), var(--mana-B), var(--mana-R), var(--mana-G)); }
+.card .card-name {
+  font-size: 8px; font-weight: 600; line-height: 1.2;
+  padding-left: 4px; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis;
+  margin-bottom: 1px;
+}
+.card .card-cost {
+  font-size: 7px; padding-left: 4px; color: var(--text-muted);
+  white-space: nowrap; margin-bottom: 1px;
+}
+.card .card-type {
+  font-size: 7px; padding-left: 4px; color: var(--text-dim);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  margin-top: auto;
+}
+.card .card-pt {
+  position: absolute; bottom: 2px; right: 3px;
+  background: rgba(0,0,0,0.7); color: #fff;
+  font-size: 9px; font-weight: 700; padding: 1px 4px;
+  border-radius: 3px; line-height: 1;
+}
+.card .card-pt.buffed { color: var(--green); }
+.card .card-pt.damaged { color: var(--red); }
+.card .card-keywords {
+  display: flex; flex-wrap: wrap; gap: 1px;
+  padding-left: 4px; margin-top: 1px;
+}
+.card .keyword-badge {
+  font-size: 6px; background: rgba(255,255,255,0.1);
+  padding: 0 3px; border-radius: 2px; color: var(--text-muted);
+  line-height: 1.4;
+}
+.card .counter-badge {
+  position: absolute; top: 2px; right: 3px;
+  background: rgba(0,0,0,0.8); color: var(--gold);
+  font-size: 8px; font-weight: 700; padding: 1px 4px;
+  border-radius: 3px;
+}
+
+/* Card states */
+.card.tapped {
+  transform: rotate(90deg);
+  margin: 14px 8px;
+}
+.card.actionable {
+  cursor: pointer;
+  box-shadow: 0 0 0 2px var(--blue), 0 0 8px rgba(59,130,246,0.3);
+}
+.card.actionable:hover {
+  box-shadow: 0 0 0 2px var(--blue), 0 0 14px rgba(59,130,246,0.5);
+  transform: translateY(-2px);
+}
+.card.tapped.actionable:hover {
+  transform: rotate(90deg) translateY(-2px);
+}
+.card.selected {
+  box-shadow: 0 0 0 2px var(--gold), 0 0 12px rgba(251,191,36,0.4);
+}
+.card.target-valid {
+  box-shadow: 0 0 0 2px var(--red), 0 0 10px rgba(239,68,68,0.4);
+  cursor: crosshair;
+}
+.card.attacking {
+  box-shadow: 0 0 0 2px var(--red), 0 0 8px rgba(239,68,68,0.3);
+  border-color: var(--red);
+}
+.card.blocking {
+  box-shadow: 0 0 0 2px var(--green), 0 0 8px rgba(34,197,94,0.3);
+  border-color: var(--green);
+}
+.card.combat-attacker {
+  box-shadow: 0 0 0 2px var(--red), 0 0 8px rgba(239,68,68,0.3);
+  border-color: var(--red);
+}
+.card.blocker-selected {
+  box-shadow: 0 0 0 2px var(--gold), 0 0 12px rgba(251,191,36,0.5);
+  border-color: var(--gold);
+  cursor: pointer;
+}
+/* Block assignment label on cards */
+.block-label {
+  position: absolute; bottom: -16px; left: 0; right: 0;
+  text-align: center; font-size: 8px; font-weight: 700;
+  color: var(--green); white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis;
+}
+.attack-label {
+  position: absolute; bottom: -16px; left: 0; right: 0;
+  text-align: center; font-size: 8px; font-weight: 700;
+  color: var(--red); white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Combat instruction banner */
+#combat-banner {
+  display: none;
+  background: rgba(239,68,68,0.12);
+  border: 1px solid rgba(239,68,68,0.3);
+  color: var(--text);
+  padding: 8px 16px;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.3px;
+}
+#combat-banner.visible { display: block; }
+#combat-banner .banner-step {
+  color: var(--gold); font-weight: 700;
+}
+#combat-banner .banner-hint {
+  color: var(--text-muted); font-size: 11px; font-weight: 400;
+  margin-left: 8px;
+}
+
+/* Card back (hidden hand) */
+.card-back {
+  width: var(--card-sm-w); height: var(--card-sm-h);
+  background: linear-gradient(135deg, #2a1a3a, #1a1a2e);
+  border: 1px solid #333; border-radius: var(--radius);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 16px; color: var(--text-dim);
+}
+
+/* ── Sidebar ───────────────────────────────────────────────── */
+#sidebar {
+  display: flex; flex-direction: column;
+  background: var(--bg-sidebar); border-left: 1px solid var(--border);
+  overflow: hidden;
+}
+#stack-area {
+  padding: 8px; border-bottom: 1px solid var(--border);
+  min-height: 40px;
+  transition: background 0.3s ease, border-color 0.3s ease;
+}
+#stack-area.has-items {
+  background: rgba(251,191,36,0.06);
+  border-bottom-color: rgba(251,191,36,0.3);
+}
+#stack-area h3 {
+  font-size: 10px; text-transform: uppercase; letter-spacing: 1px;
+  color: var(--text-dim); margin-bottom: 4px;
+  display: flex; align-items: center; gap: 6px;
+}
+.stack-count {
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--gold); color: #000; font-size: 9px; font-weight: 700;
+  min-width: 16px; height: 16px; border-radius: 8px; padding: 0 4px;
+}
+.stack-item {
+  background: rgba(239,68,68,0.1); border: 1px solid rgba(239,68,68,0.3);
+  border-radius: 4px; padding: 6px 8px; margin-bottom: 4px;
+  font-size: 11px; position: relative;
+  animation: stack-enter 0.25s ease;
+}
+.stack-item.p1 { border-left: 3px solid #f87171; }
+.stack-item.p2 { border-left: 3px solid #818cf8; }
+.stack-item .stack-spell-name {
+  font-weight: 600; font-size: 12px;
+}
+.stack-item .stack-spell-cost {
+  color: var(--text-muted); font-size: 10px; margin-left: 4px;
+}
+.stack-item .stack-spell-target {
+  color: var(--text-muted); font-size: 10px; margin-top: 2px;
+}
+.stack-item .stack-spell-caster {
+  font-size: 9px; color: var(--text-dim);
+}
+.stack-item:first-child {
+  border-color: var(--gold);
+  background: rgba(251,191,36,0.1);
+}
+.stack-item:first-child::after {
+  content: 'RESOLVES NEXT';
+  position: absolute; top: 4px; right: 6px;
+  font-size: 7px; font-weight: 700; letter-spacing: 0.5px;
+  color: var(--gold); opacity: 0.7;
+}
+@keyframes stack-enter {
+  from { opacity: 0; transform: translateY(-8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+#game-log {
+  flex: 1; overflow-y: auto; padding: 8px; font-size: 11px;
+  line-height: 1.5;
+}
+#game-log h3 {
+  font-size: 10px; text-transform: uppercase; letter-spacing: 1px;
+  color: var(--text-dim); margin-bottom: 4px;
+}
+.log-entry { color: var(--text-muted); padding: 1px 0; }
+.log-entry.p1 { color: #f87171; }
+.log-entry.p2 { color: #818cf8; }
+.log-entry.phase { color: var(--blue); font-weight: 500; }
+
+/* Controls */
+#controls {
+  padding: 8px; border-top: 1px solid var(--border);
+  display: flex; flex-direction: column; gap: 6px;
+}
+#controls button {
+  padding: 8px 12px; border: none; border-radius: 4px;
+  font-size: 12px; font-weight: 600; cursor: pointer;
+  transition: background var(--transition);
+}
+#btn-pass {
+  background: var(--blue); color: #fff;
+}
+#btn-pass:hover { background: #2563eb; }
+#btn-pass:disabled { background: #333; color: var(--text-dim); cursor: default; }
+#btn-confirm-combat {
+  background: var(--red); color: #fff; display: none;
+}
+#btn-confirm-combat:hover { background: #dc2626; }
+#btn-cancel {
+  background: rgba(255,255,255,0.08); color: var(--text); display: none;
+}
+#btn-cancel:hover { background: rgba(255,255,255,0.15); }
+#btn-new-game {
+  background: rgba(255,255,255,0.08); color: var(--text);
+}
+#btn-new-game:hover { background: rgba(255,255,255,0.15); }
+#btn-download {
+  background: rgba(255,255,255,0.05); color: var(--text-muted);
+  font-size: 11px; padding: 6px 10px;
+}
+#btn-download:hover { background: rgba(255,255,255,0.1); }
+#pass-until-bar {
+  display: flex; align-items: center; gap: 4px;
+  padding: 4px 0; flex-wrap: wrap;
+}
+.pass-until-label {
+  font-size: 10px; color: var(--text-muted); margin-right: 2px;
+}
+.pass-until-btn {
+  padding: 4px 8px !important; font-size: 10px !important;
+  background: rgba(255,255,255,0.06) !important; color: var(--text-muted) !important;
+  border: 1px solid rgba(255,255,255,0.1) !important;
+  border-radius: 3px !important;
+}
+.pass-until-btn:hover {
+  background: rgba(59,130,246,0.2) !important;
+  color: var(--text) !important;
+  border-color: var(--blue) !important;
+}
+
+/* Action popup */
+#action-popup {
+  display: none; position: fixed; z-index: 1000;
+  background: var(--bg-panel); border: 1px solid var(--border);
+  border-radius: 6px; padding: 4px; min-width: 160px;
+  box-shadow: 0 8px 24px rgba(0,0,0,0.6);
+}
+#action-popup .action-item {
+  padding: 6px 10px; font-size: 12px; cursor: pointer;
+  border-radius: 3px; white-space: nowrap;
+}
+#action-popup .action-item:hover {
+  background: rgba(59,130,246,0.2);
+}
+
+/* Game over overlay */
+#game-over {
+  display: none; position: fixed; inset: 0;
+  background: rgba(0,0,0,0.85); z-index: 1500;
+  align-items: center; justify-content: center;
+}
+#game-over.visible { display: flex; }
+.game-over-box {
+  background: var(--bg-panel); border: 1px solid var(--border);
+  border-radius: 12px; padding: 32px 40px; text-align: center;
+}
+.game-over-box h2 { font-size: 24px; margin-bottom: 8px; }
+.game-over-box .winner { color: var(--gold); font-size: 18px; margin-bottom: 16px; }
+.game-over-box button {
+  background: var(--blue); color: #fff; border: none; border-radius: 6px;
+  padding: 10px 24px; font-size: 14px; cursor: pointer; margin: 4px;
+}
+
+/* Tooltip */
+#tooltip {
+  display: none; position: fixed; z-index: 1100;
+  background: #1a1a2e; border: 1px solid var(--border);
+  border-radius: 6px; padding: 8px 10px; max-width: 220px;
+  font-size: 11px; line-height: 1.4;
+  box-shadow: 0 4px 16px rgba(0,0,0,0.5);
+  pointer-events: none;
+}
+#tooltip .tt-name { font-weight: 700; margin-bottom: 2px; }
+#tooltip .tt-cost { color: var(--text-muted); }
+#tooltip .tt-type { color: var(--text-dim); font-size: 10px; margin: 2px 0; }
+#tooltip .tt-pt { font-weight: 600; }
+#tooltip .tt-kw { color: var(--purple); font-size: 10px; }
+#tooltip .tt-counters { color: var(--gold); font-size: 10px; }
+
+/* Status bar */
+#status-bar {
+  font-size: 11px; color: var(--text-muted); padding: 4px 8px;
+  border-top: 1px solid var(--border); min-height: 20px;
+}
+
+/* Trigger Ordering Overlay */
+#trigger-order-overlay {
+  display: none; position: fixed; inset: 0;
+  background: rgba(0,0,0,0.7); z-index: 1200;
+  align-items: center; justify-content: center;
+}
+#trigger-order-overlay.visible { display: flex; }
+.trigger-order-box {
+  background: var(--bg-panel); border: 1px solid var(--border);
+  border-radius: 12px; padding: 24px 32px; min-width: 360px;
+  max-width: 480px;
+}
+.trigger-order-box h3 {
+  font-size: 16px; margin-bottom: 4px; color: #a78bfa;
+}
+.trigger-order-box .to-subtitle {
+  font-size: 12px; color: var(--text-muted); margin-bottom: 16px;
+}
+.to-row {
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px;
+  margin-bottom: 8px; cursor: pointer;
+  transition: background var(--transition), border-color var(--transition);
+}
+.to-row:hover {
+  background: rgba(167, 139, 250, 0.15); border-color: #a78bfa;
+}
+.to-row .to-icon {
+  font-size: 18px; min-width: 24px; text-align: center;
+}
+.to-row .to-desc {
+  flex: 1; font-size: 13px; font-weight: 600;
+}
+
+/* Damage Assignment Overlay */
+#damage-assign-overlay {
+  display: none; position: fixed; inset: 0;
+  background: rgba(0,0,0,0.7); z-index: 1200;
+  align-items: center; justify-content: center;
+}
+#damage-assign-overlay.visible { display: flex; }
+.damage-assign-box {
+  background: var(--bg-panel); border: 1px solid var(--border);
+  border-radius: 12px; padding: 24px 32px; min-width: 360px;
+  max-width: 480px;
+}
+.damage-assign-box h3 {
+  font-size: 16px; margin-bottom: 4px; color: var(--gold);
+}
+.damage-assign-box .da-subtitle {
+  font-size: 12px; color: var(--text-muted); margin-bottom: 16px;
+}
+.da-row {
+  display: flex; align-items: center; gap: 10px;
+  padding: 8px 0; border-bottom: 1px solid var(--border);
+}
+.da-row:last-of-type { border-bottom: none; }
+.da-target-name {
+  flex: 1; font-size: 13px; font-weight: 600;
+}
+.da-target-info {
+  font-size: 11px; color: var(--text-muted); min-width: 60px;
+}
+.da-spinner {
+  display: flex; align-items: center; gap: 4px;
+}
+.da-spinner button {
+  width: 28px; height: 28px; border-radius: 4px;
+  border: 1px solid var(--border); background: var(--bg);
+  color: var(--text); font-size: 16px; cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+}
+.da-spinner button:hover { background: rgba(255,255,255,0.1); }
+.da-spinner .da-amount {
+  font-size: 16px; font-weight: 700; min-width: 28px;
+  text-align: center;
+}
+.da-total {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 12px 0 8px; font-size: 13px; font-weight: 600;
+}
+.da-total .da-count { font-size: 18px; }
+.da-total .da-count.valid { color: var(--green); }
+.da-total .da-count.invalid { color: var(--red); }
+.da-buttons {
+  display: flex; gap: 8px; margin-top: 8px;
+}
+.da-buttons button {
+  flex: 1; padding: 8px 16px; border-radius: 6px; border: none;
+  font-size: 13px; font-weight: 600; cursor: pointer;
+  transition: background var(--transition);
+}
+.da-btn-auto {
+  background: rgba(255,255,255,0.1); color: var(--text);
+}
+.da-btn-auto:hover { background: rgba(255,255,255,0.2); }
+.da-btn-confirm {
+  background: var(--green); color: #000;
+}
+.da-btn-confirm:hover { background: #16a34a; }
+.da-btn-confirm:disabled {
+  background: #333; color: var(--text-dim); cursor: default;
+}
+
+/* Scrollbar */
+::-webkit-scrollbar { width: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.15); border-radius: 3px; }
+</style>
+</head>
+<body>
+
+<!-- Start Screen -->
+<div id="start-screen">
+  <div class="start-box">
+    <h1>Forge MTGO</h1>
+    <p>Play Magic: The Gathering in your browser</p>
+    <label>
+      Mode
+      <select id="input-mode">
+        <option value="two_player" selected>Two Player (play both sides)</option>
+        <option value="goldfish">Goldfish (solitaire)</option>
+      </select>
+    </label>
+    <div class="mode-desc" id="mode-desc">Control both players with different decks. RW Aggro vs BR Control.</div>
+    <label>
+      Seed
+      <input type="number" id="input-seed" value="42" />
+    </label>
+    <button id="btn-start">New Game</button>
+  </div>
+</div>
+
+<!-- Main App -->
+<div id="app" style="display:none">
+  <!-- Phase Bar -->
+  <div id="phase-bar"></div>
+
+  <!-- Board -->
+  <div id="board-area">
+    <div class="player-bar" id="opp-bar"></div>
+    <div class="zone-row opp-hand" id="opp-hand"><span class="zone-label">Opponent Hand</span></div>
+    <div class="zone-separator"></div>
+    <div class="battlefield-area" id="opp-battlefield">
+      <span class="zone-label" id="opp-bf-label">Opponent Battlefield</span>
+      <div class="zone-row bf-creatures" id="opp-bf-creatures"></div>
+      <div class="bf-row-separator"></div>
+      <div class="zone-row bf-lands" id="opp-bf-lands"></div>
+    </div>
+    <div id="combat-banner"></div>
+    <div class="zone-separator"></div>
+    <div class="battlefield-area" id="my-battlefield">
+      <span class="zone-label" id="my-bf-label">Your Battlefield</span>
+      <div class="zone-row bf-creatures" id="my-bf-creatures"></div>
+      <div class="bf-row-separator"></div>
+      <div class="zone-row bf-lands" id="my-bf-lands"></div>
+    </div>
+    <div class="zone-separator"></div>
+    <div class="zone-row hand" id="my-hand"><span class="zone-label">Your Hand</span></div>
+    <div class="player-bar bottom" id="my-bar"></div>
+  </div>
+
+  <!-- Sidebar -->
+  <div id="sidebar">
+    <div id="stack-area"><h3>Stack</h3><div id="stack-items"></div></div>
+    <div id="game-log"><h3>Game Log</h3><div id="log-entries"></div></div>
+    <div id="controls">
+      <button id="btn-pass">Pass Priority (Space)</button>
+      <button id="btn-confirm-combat">Confirm</button>
+      <button id="btn-cancel">Cancel (Esc)</button>
+      <div id="pass-until-bar">
+        <span class="pass-until-label">Pass until:</span>
+        <button class="pass-until-btn" data-target="BEGIN_COMBAT" title="Pass until combat">Combat</button>
+        <button class="pass-until-btn" data-target="MAIN_POSTCOMBAT" title="Pass until 2nd main phase">Main 2</button>
+        <button class="pass-until-btn" data-target="END" title="Pass until end step">End</button>
+        <button class="pass-until-btn" data-target="MY_TURN" title="Pass until your next turn">My Turn</button>
+      </div>
+      <button id="btn-new-game">New Game</button>
+      <button id="btn-download">Download Trajectory</button>
+    </div>
+    <div id="status-bar"></div>
+  </div>
+</div>
+
+<!-- Popups & Overlays -->
+<div id="action-popup"></div>
+<div id="tooltip"></div>
+<div id="game-over">
+  <div class="game-over-box">
+    <h2>Game Over</h2>
+    <div class="winner" id="winner-text"></div>
+    <button id="btn-restart">Play Again</button>
+    <button id="btn-dl-final">Download Trajectory</button>
+  </div>
+</div>
+
+<!-- Trigger Ordering Overlay -->
+<div id="trigger-order-overlay">
+  <div class="trigger-order-box">
+    <h3>Choose Trigger Order</h3>
+    <div class="to-subtitle">Click a trigger to put it on the stack next (first clicked = bottom of stack)</div>
+    <div id="to-rows"></div>
+  </div>
+</div>
+
+<!-- Damage Assignment Overlay -->
+<div id="damage-assign-overlay">
+  <div class="damage-assign-box">
+    <h3 id="da-title">Assign Damage</h3>
+    <div class="da-subtitle" id="da-subtitle"></div>
+    <div id="da-rows"></div>
+    <div class="da-total">
+      <span>Total:</span>
+      <span class="da-count" id="da-total-count">0</span>
+      <span>/ <span id="da-power-label">0</span></span>
+    </div>
+    <div class="da-buttons">
+      <button class="da-btn-auto" id="da-btn-auto">Auto</button>
+      <button class="da-btn-confirm" id="da-btn-confirm" disabled>Confirm</button>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ================================================================
+   Forge MTGO GUI — Client (Two-Player + Goldfish)
+   ================================================================ */
+
+// ── State ──────────────────────────────────────────────────────
+let ws = null;
+let gameState = null;
+let gameMode = 'two_player';
+let interactionMode = 'IDLE';
+let selectedAction = null;
+let selectedAttackers = new Set();
+let blockAssignments = {};
+let blockingCardId = null;
+
+const PHASES = [
+  {key:'UNTAP', label:'Untap'},
+  {key:'UPKEEP', label:'Upkeep'},
+  {key:'DRAW', label:'Draw'},
+  {key:'MAIN_PRECOMBAT', label:'Main 1'},
+  {key:'BEGIN_COMBAT', label:'Combat'},
+  {key:'DECLARE_ATTACKERS', label:'Attackers'},
+  {key:'DECLARE_BLOCKERS', label:'Blockers'},
+  {key:'COMBAT_DAMAGE', label:'Damage'},
+  {key:'END_COMBAT', label:'End Cbt'},
+  {key:'MAIN_POSTCOMBAT', label:'Main 2'},
+  {key:'END', label:'End'},
+  {key:'CLEANUP', label:'Cleanup'},
+];
+const COMBAT_PHASES = new Set(['BEGIN_COMBAT','DECLARE_ATTACKERS','DECLARE_BLOCKERS','COMBAT_DAMAGE','END_COMBAT']);
+
+// ── Perspective helpers ────────────────────────────────────────
+function myId() {
+  // The player "you" are controlling right now
+  return gameState ? gameState.viewing_player_id : 1;
+}
+function oppId() {
+  return myId() === 1 ? 2 : 1;
+}
+
+// ── WebSocket ──────────────────────────────────────────────────
+function connect() {
+  const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  ws = new WebSocket(`${protocol}//${location.host}/ws`);
+  ws.onmessage = (e) => handleMessage(JSON.parse(e.data));
+  ws.onclose = () => setStatus('Disconnected');
+  ws.onerror = () => setStatus('Connection error');
+}
+function send(data) {
+  if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(data));
+}
+
+function handleMessage(msg) {
+  if (msg.type === 'state') {
+    gameState = msg;
+    resetInteraction();
+    render();
+  } else if (msg.type === 'game_over') {
+    gameState = msg.state || msg;
+    render();
+    showGameOver(msg.winner);
+  } else if (msg.type === 'error') {
+    setStatus('Error: ' + msg.message);
+  }
+}
+
+// ── Game Control ───────────────────────────────────────────────
+function startGame() {
+  const seed = parseInt(document.getElementById('input-seed').value) || 42;
+  gameMode = document.getElementById('input-mode').value;
+  document.getElementById('start-screen').classList.add('hidden');
+  document.getElementById('app').style.display = 'grid';
+  connect();
+  const iv = setInterval(() => {
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      clearInterval(iv);
+      send({type: 'start', seed, mode: gameMode});
+    }
+  }, 50);
+}
+
+function sendAction(action) {
+  send({type: 'action', action});
+  setStatus('Sending: ' + action);
+}
+
+function resetInteraction() {
+  interactionMode = 'IDLE';
+  selectedAction = null;
+  selectedAttackers.clear();
+  blockAssignments = {};
+  blockingCardId = null;
+  hidePopup();
+}
+
+// ── Rendering ──────────────────────────────────────────────────
+function render() {
+  if (!gameState) return;
+  const me = myId();
+  const opp = oppId();
+  renderPhaseBar();
+  renderPlayerBar('opp-bar', opp, false);
+  renderPlayerBar('my-bar', me, true);
+  renderHand('opp-hand', opp, false);
+  renderHand('my-hand', me, true);
+  renderBattlefield('opp-battlefield', opp, false);
+  renderBattlefield('my-battlefield', me, true);
+  renderStack();
+  renderLog();
+  renderControls();
+  renderDamageAssignment();
+  renderTriggerOrdering();
+}
+
+function renderPhaseBar() {
+  const bar = document.getElementById('phase-bar');
+  let html = '';
+  for (const p of PHASES) {
+    const active = gameState.phase === p.key;
+    const isCombat = active && COMBAT_PHASES.has(p.key);
+    const cls = active ? (isCombat ? 'phase-pip active combat' : 'phase-pip active') : 'phase-pip';
+    html += `<span class="${cls}">${p.label}</span>`;
+  }
+  html += `<span id="turn-label">Turn ${gameState.turn}</span>`;
+  // Show which player we're controlling
+  const me = myId();
+  const pName = gameState.players[me] ? gameState.players[me].name : 'P' + me;
+  html += `<span class="playing-as-badge">Playing as ${pName}</span>`;
+  bar.innerHTML = html;
+}
+
+function renderPlayerBar(elemId, playerId, isBottom) {
+  const bar = document.getElementById(elemId);
+  const p = gameState.players[playerId];
+  if (!p) { bar.innerHTML = ''; return; }
+
+  const life = p.life;
+  let lifeCls = 'life';
+  if (life <= 0) lifeCls += ' danger';
+  else if (life <= 5) lifeCls += ' critical';
+
+  const hasPriority = gameState.priority_player === playerId;
+  const isActive = gameState.active_player === playerId;
+  const priorityHtml = hasPriority ? '<span class="priority-badge">Priority</span>' : '';
+  const activeHtml = isActive ? '<span class="active-badge">Active</span>' : '';
+
+  let manaHtml = '';
+  const pool = p.mana_pool || {};
+  for (const sym of ['W','U','B','R','G','C']) {
+    const count = pool[sym] || 0;
+    if (count > 0) manaHtml += `<span class="mana-pip ${sym}">${count}</span>`;
+  }
+  if (!manaHtml) manaHtml = '<span style="color:var(--text-dim);font-size:11px">No mana</span>';
+
+  // Highlight active player's bar
+  bar.className = 'player-bar' + (isBottom ? ' bottom' : '') + (isActive ? ' active-turn' : '');
+
+  bar.innerHTML = `
+    <span class="name">${p.name}</span>
+    <span class="${lifeCls}">${life}</span>
+    <div class="mana-pips">${manaHtml}</div>
+    <span class="lib-count">Lib: ${p.library_count}</span>
+    ${activeHtml}
+    ${priorityHtml}
+  `;
+}
+
+function renderHand(elemId, playerId, isMine) {
+  const container = document.getElementById(elemId);
+  const p = gameState.players[playerId];
+  if (!p) { container.innerHTML = '<span class="zone-label">Hand</span>'; return; }
+
+  const pName = p.name;
+  const label = isMine ? `${pName}'s Hand (You)` : `${pName}'s Hand`;
+  let html = `<span class="zone-label">${label}</span>`;
+
+  if (Array.isArray(p.hand)) {
+    for (const card of p.hand) {
+      html += renderCard(card, isMine ? 'hand' : 'opp-hand');
+    }
+  } else {
+    const count = p.hand.count || 0;
+    for (let i = 0; i < count; i++) html += '<div class="card-back">?</div>';
+  }
+  container.innerHTML = html;
+  bindCardClicks(container);
+}
+
+function renderBattlefield(elemId, playerId, isMine) {
+  const prefix = isMine ? 'my' : 'opp';
+  const creaturesEl = document.getElementById(prefix + '-bf-creatures');
+  const landsEl = document.getElementById(prefix + '-bf-lands');
+  const labelEl = document.getElementById(prefix + '-bf-label');
+  const p = gameState.players[playerId];
+  if (!p) {
+    creaturesEl.innerHTML = '';
+    landsEl.innerHTML = '';
+    return;
+  }
+
+  const pName = p.name;
+  labelEl.textContent = isMine ? `${pName}'s Battlefield (You)` : `${pName}'s Battlefield`;
+
+  const creatures = [], lands = [], other = [];
+  for (const card of p.battlefield) {
+    if (card.types.some(t => t.toUpperCase() === 'CREATURE')) creatures.push(card);
+    else if (card.types.some(t => t.toUpperCase() === 'LAND')) lands.push(card);
+    else other.push(card);
+  }
+
+  const context = isMine ? 'my-bf' : 'opp-bf';
+  let creaturesHtml = '';
+  for (const card of [...other, ...creatures]) {
+    creaturesHtml += renderCard(card, context);
+  }
+  creaturesEl.innerHTML = creaturesHtml;
+  bindCardClicks(creaturesEl);
+
+  let landsHtml = '';
+  for (const card of lands) {
+    landsHtml += renderCard(card, context);
+  }
+  landsEl.innerHTML = landsHtml;
+  bindCardClicks(landsEl);
+}
+
+function renderCard(card, context) {
+  const hasActions = card.actions && card.actions.length > 0;
+  const isCreature = card.types.some(t => t.toUpperCase() === 'CREATURE');
+  const isLand = card.types.some(t => t.toUpperCase() === 'LAND');
+  const isMine = (context === 'hand' || context === 'my-bf');
+  const isOppBf = (context === 'opp-bf');
+
+  let cls = 'card';
+  if (card.tapped) cls += ' tapped';
+  if (hasActions && interactionMode === 'IDLE') cls += ' actionable';
+  if (selectedAttackers.has(card.card_id)) cls += ' attacking';
+  if (Object.values(blockAssignments).some(arr => arr.includes(card.card_id))) cls += ' blocking';
+  if (interactionMode === 'TARGET_SELECT' && isValidTarget(card.card_id)) cls += ' target-valid';
+
+  // Block select: show attackers with red border always
+  if (interactionMode === 'BLOCK_SELECT' && isOppBf && isAttacker(card.card_id)) {
+    cls += ' combat-attacker';
+    if (blockingCardId) cls += ' target-valid'; // clickable when blocker is selected
+  }
+  // Block select: highlight the currently selected blocker
+  if (interactionMode === 'BLOCK_SELECT' && blockingCardId === card.card_id) cls += ' blocker-selected';
+  // Block select: only YOUR untapped creatures are valid blockers
+  if (interactionMode === 'BLOCK_SELECT' && !blockingCardId && isMine && isCreature && !card.tapped
+      && !Object.values(blockAssignments).some(arr => arr.includes(card.card_id))) cls += ' actionable';
+
+  if (interactionMode === 'ATTACK_SELECT' && canAttack(card)) cls += ' actionable';
+
+  // Show attackers with red border during any combat phase
+  if (interactionMode !== 'BLOCK_SELECT' && isOppBf && isAttacker(card.card_id)) cls += ' combat-attacker';
+
+  const color = getCardColor(card);
+
+  let ptHtml = '';
+  if (isCreature) {
+    const ep = card.effective_power ?? card.power;
+    const et = card.effective_toughness ?? card.toughness;
+    let ptCls = 'card-pt';
+    if (ep !== card.power || et !== card.toughness) ptCls += ' buffed';
+    if (card.damage_marked > 0) ptCls += ' damaged';
+    ptHtml = `<span class="${ptCls}">${ep}/${et - card.damage_marked}</span>`;
+  }
+
+  let kwHtml = '';
+  if (card.keywords && card.keywords.length > 0) {
+    kwHtml = '<div class="card-keywords">';
+    for (const kw of card.keywords.slice(0, 3)) {
+      kwHtml += `<span class="keyword-badge">${kw.charAt(0)}${kw.slice(1,3).toLowerCase()}</span>`;
+    }
+    kwHtml += '</div>';
+  }
+
+  let counterHtml = '';
+  if (card.counters && Object.keys(card.counters).length > 0) {
+    const parts = [];
+    for (const [k, v] of Object.entries(card.counters)) {
+      if (v > 0) parts.push(`${k}:${v}`);
+    }
+    if (parts.length) counterHtml = `<span class="counter-badge">${parts.join(' ')}</span>`;
+  }
+
+  const costDisplay = card.mana_cost || '';
+
+  // Block assignment labels
+  let labelHtml = '';
+  if (interactionMode === 'BLOCK_SELECT' || interactionMode === 'IDLE') {
+    // On a blocker card: show which attacker it's blocking
+    const blockEntry = Object.entries(blockAssignments).find(([, blkIds]) => blkIds.includes(card.card_id));
+    if (blockEntry) {
+      const attCard = findCardById(parseInt(blockEntry[0]));
+      const attName = attCard ? attCard.name : '#' + blockEntry[0];
+      labelHtml = `<span class="block-label">Blocking ${attName}</span>`;
+    }
+    // On an attacker card: show how many blockers assigned
+    if (isOppBf && blockAssignments[card.card_id]) {
+      const blkCount = blockAssignments[card.card_id].length;
+      const blkNames = blockAssignments[card.card_id].map(id => {
+        const c = findCardById(id);
+        return c ? c.name : '#' + id;
+      }).join(', ');
+      labelHtml = `<span class="attack-label">Blocked by ${blkNames}</span>`;
+    }
+  }
+
+  return `
+    <div class="${cls}"
+         data-card-id="${card.card_id}"
+         data-actions='${JSON.stringify(card.actions || [])}'
+         data-card='${JSON.stringify(card).replace(/'/g, "&#39;")}'
+         onmouseenter="showTooltip(event, this)"
+         onmouseleave="hideTooltip()"
+         style="position:relative;${labelHtml ? 'margin-bottom:18px;' : ''}">
+      <div class="card-color-bar ${color}"></div>
+      <div class="card-name">${card.name}</div>
+      <div class="card-cost">${formatManaCost(costDisplay)}</div>
+      ${kwHtml}
+      <div class="card-type">${card.types.join(' ')}</div>
+      ${ptHtml}
+      ${counterHtml}
+      ${labelHtml}
+    </div>
+  `;
+}
+
+function getCardColor(card) {
+  const cost = card.mana_cost || '';
+  const colors = [];
+  if (cost.includes('W')) colors.push('W');
+  if (cost.includes('U')) colors.push('U');
+  if (cost.includes('B')) colors.push('B');
+  if (cost.includes('R')) colors.push('R');
+  if (cost.includes('G')) colors.push('G');
+  if (colors.length === 0) {
+    if (card.mana_production) return card.mana_production;
+    return 'C';
+  }
+  if (colors.length > 1) return 'multi';
+  return colors[0];
+}
+
+function formatManaCost(cost) {
+  if (!cost) return '';
+  let result = '';
+  for (const ch of cost) {
+    if ('WUBRGC'.includes(ch)) {
+      result += `<span class="mana-pip ${ch}" style="width:12px;height:12px;font-size:7px;display:inline-flex">${ch}</span>`;
+    } else {
+      result += ch;
+    }
+  }
+  return result;
+}
+
+function renderStack() {
+  const container = document.getElementById('stack-items');
+  const stackArea = document.getElementById('stack-area');
+  const hasItems = gameState.stack && gameState.stack.length > 0;
+
+  stackArea.classList.toggle('has-items', hasItems);
+
+  // Update header with count badge
+  const header = stackArea.querySelector('h3');
+  if (hasItems) {
+    header.innerHTML = `Stack <span class="stack-count">${gameState.stack.length}</span>`;
+  } else {
+    header.innerHTML = 'Stack';
+  }
+
+  if (!hasItems) {
+    container.innerHTML = '<div style="color:var(--text-dim);font-size:11px">Empty</div>';
+    return;
+  }
+  let html = '';
+  for (const item of gameState.stack) {
+    const casterId = item.controller_id || item.owner_id;
+    const casterClass = casterId === 1 ? 'p1' : 'p2';
+    const casterPlayer = gameState.players[casterId];
+    const casterName = casterPlayer ? casterPlayer.name : 'Player ' + casterId;
+    const targetStr = item.target_desc ? ` → ${item.target_desc}` : '';
+    const objType = item.object_type || 'spell';
+
+    if (objType === 'spell') {
+      html += `<div class="stack-item ${casterClass}">
+        <div>
+          <span class="stack-spell-name">${item.name}</span>
+          <span class="stack-spell-cost">${item.mana_cost || ''}</span>
+        </div>
+        <div class="stack-spell-target">${casterName}${targetStr}</div>
+      </div>`;
+    } else {
+      // Activated or triggered ability
+      const typeLabel = objType === 'activated' ? 'Activated' : 'Triggered';
+      const typeBg = objType === 'activated' ? 'rgba(59,130,246,0.15)' : 'rgba(168,85,247,0.15)';
+      const typeBorder = objType === 'activated' ? 'rgba(59,130,246,0.4)' : 'rgba(168,85,247,0.4)';
+      const srcName = item.source_card_name || item.name || 'Unknown';
+      const desc = item.description || '';
+      html += `<div class="stack-item ${casterClass}" style="background:${typeBg};border-color:${typeBorder}">
+        <div>
+          <span class="stack-spell-name">${srcName}</span>
+          <span class="stack-spell-cost" style="font-size:9px;opacity:0.7">${typeLabel}</span>
+        </div>
+        <div class="stack-spell-target" style="font-size:10px">${desc}${targetStr}</div>
+        <div class="stack-spell-target">${casterName}</div>
+      </div>`;
+    }
+  }
+  container.innerHTML = html;
+}
+
+function renderLog() {
+  const container = document.getElementById('log-entries');
+  if (!gameState.game_log) { container.innerHTML = ''; return; }
+  let html = '';
+  const p1Name = gameState.players[1] ? gameState.players[1].name : 'P1';
+  const p2Name = gameState.players[2] ? gameState.players[2].name : 'P2';
+  for (const entry of gameState.game_log) {
+    let cls = 'log-entry';
+    if (entry.startsWith('---') || entry.startsWith('Turn ')) cls += ' phase';
+    else if (entry.startsWith(p1Name)) cls += ' p1';
+    else if (entry.startsWith(p2Name)) cls += ' p2';
+    html += `<div class="${cls}">${entry}</div>`;
+  }
+  container.innerHTML = html;
+  container.scrollTop = container.scrollHeight;
+}
+
+function renderControls() {
+  const btnPass = document.getElementById('btn-pass');
+  const btnConfirm = document.getElementById('btn-confirm-combat');
+  const btnCancel = document.getElementById('btn-cancel');
+  const banner = document.getElementById('combat-banner');
+
+  const legal = gameState.legal_actions || [];
+  const hasPass = legal.includes('pass');
+
+  btnPass.style.display = 'block';
+  btnPass.disabled = !hasPass;
+  banner.classList.remove('visible');
+  banner.innerHTML = '';
+
+  if (interactionMode === 'ATTACK_SELECT') {
+    btnConfirm.textContent = 'Confirm Attackers';
+    btnConfirm.style.display = 'block';
+    btnCancel.style.display = 'block';
+    const count = selectedAttackers.size;
+    banner.innerHTML = `<span class="banner-step">Declare Attackers</span> — Click creatures to toggle attack (${count} selected)<span class="banner-hint">Then click Confirm or press Enter</span>`;
+    banner.classList.add('visible');
+  } else if (interactionMode === 'BLOCK_SELECT') {
+    btnConfirm.textContent = 'Confirm Blockers';
+    btnConfirm.style.display = 'block';
+    btnCancel.style.display = 'block';
+    const total = Object.values(blockAssignments).reduce((s, a) => s + a.length, 0);
+    if (blockingCardId) {
+      const blkCard = findCardById(blockingCardId);
+      const blkName = blkCard ? blkCard.name : '#' + blockingCardId;
+      banner.innerHTML = `<span class="banner-step">Step 2:</span> Click an <span style="color:var(--red)">attacker</span> to block with <span style="color:var(--gold)">${blkName}</span>`;
+    } else {
+      banner.innerHTML = `<span class="banner-step">Declare Blockers</span> — Click one of <span style="color:var(--blue)">your creatures</span> to block with (${total} assigned)<span class="banner-hint">Then click Confirm or press Enter</span>`;
+    }
+    banner.classList.add('visible');
+  } else if (interactionMode === 'TARGET_SELECT') {
+    btnCancel.style.display = 'block';
+    btnConfirm.style.display = 'none';
+  } else {
+    btnConfirm.style.display = 'none';
+    btnCancel.style.display = 'none';
+  }
+
+  // Auto-detect combat modes based on viewing player
+  if (interactionMode === 'IDLE') {
+    const me = myId();
+    if (gameState.phase === 'DECLARE_ATTACKERS' && gameState.priority_player === me) {
+      if (legal.some(a => a.startsWith('attack:'))) {
+        interactionMode = 'ATTACK_SELECT';
+        renderControls();
+        renderBattlefield('my-battlefield', me, true);
+        return;
+      }
+    }
+    if (gameState.phase === 'DECLARE_BLOCKERS' && gameState.priority_player === me) {
+      if (legal.some(a => a.startsWith('block:'))) {
+        interactionMode = 'BLOCK_SELECT';
+        renderControls();
+        renderBattlefield('my-battlefield', me, true);
+        renderBattlefield('opp-battlefield', oppId(), false);
+        return;
+      }
+    }
+  }
+
+  setStatus(interactionMode !== 'IDLE' ? `Mode: ${interactionMode}` : `${legal.length} legal actions`);
+}
+
+// ── Card Interaction ───────────────────────────────────────────
+function bindCardClicks(container) {
+  for (const el of container.querySelectorAll('.card')) {
+    el.addEventListener('click', (e) => handleCardClick(e, el));
+  }
+}
+
+function handleCardClick(e, el) {
+  e.stopPropagation();
+  const cardId = parseInt(el.dataset.cardId);
+  const actions = JSON.parse(el.dataset.actions || '[]');
+
+  if (interactionMode === 'TARGET_SELECT') {
+    if (isValidTarget(cardId)) {
+      const action = buildTargetAction(cardId);
+      if (action) { sendAction(action); resetInteraction(); }
+    }
+    return;
+  }
+
+  if (interactionMode === 'ATTACK_SELECT') {
+    const card = JSON.parse(el.dataset.card);
+    if (canAttack(card)) {
+      if (selectedAttackers.has(cardId)) selectedAttackers.delete(cardId);
+      else selectedAttackers.add(cardId);
+      renderBattlefield('my-battlefield', myId(), true);
+    }
+    return;
+  }
+
+  if (interactionMode === 'BLOCK_SELECT') {
+    // Check if this creature is already assigned as a blocker — click to unassign
+    const alreadyAssigned = Object.entries(blockAssignments).find(
+      ([, blkIds]) => blkIds.includes(cardId)
+    );
+    if (alreadyAssigned) {
+      const [attId, blkIds] = alreadyAssigned;
+      blockAssignments[attId] = blkIds.filter(id => id !== cardId);
+      if (blockAssignments[attId].length === 0) delete blockAssignments[attId];
+      blockingCardId = null;
+      renderBattlefield('opp-battlefield', oppId(), false);
+      renderBattlefield('my-battlefield', myId(), true);
+      renderControls();
+    } else if (blockingCardId === null) {
+      // Only allow selecting YOUR creatures as blockers
+      const card = JSON.parse(el.dataset.card);
+      const isMyCreature = isMineCardId(cardId);
+      if (isMyCreature && card.types.some(t => t.toUpperCase() === 'CREATURE') && !card.tapped) {
+        blockingCardId = cardId;
+        renderBattlefield('opp-battlefield', oppId(), false);
+        renderBattlefield('my-battlefield', myId(), true);
+        renderControls();
+      }
+    } else if (isAttacker(cardId)) {
+      if (!blockAssignments[cardId]) blockAssignments[cardId] = [];
+      if (!blockAssignments[cardId].includes(blockingCardId)) {
+        blockAssignments[cardId].push(blockingCardId);
+      }
+      blockingCardId = null;
+      renderBattlefield('opp-battlefield', oppId(), false);
+      renderBattlefield('my-battlefield', myId(), true);
+      renderControls();
+    } else if (blockingCardId === cardId) {
+      // Clicking the same blocker deselects it
+      blockingCardId = null;
+      renderBattlefield('opp-battlefield', oppId(), false);
+      renderBattlefield('my-battlefield', myId(), true);
+      renderControls();
+    }
+    return;
+  }
+
+  if (!actions || actions.length === 0) return;
+  if (actions.length === 1) {
+    sendAction(actions[0]);
+  } else {
+    showActionPopup(e, actions);
+  }
+}
+
+function isValidTarget(cardId) {
+  if (!selectedAction || interactionMode !== 'TARGET_SELECT') return false;
+  const legal = gameState.legal_actions || [];
+  const prefix = selectedAction.split('->')[0];
+  return legal.some(a => a.startsWith(prefix + '->card:' + cardId) || a.startsWith(prefix + '->player:'));
+}
+
+function buildTargetAction(cardId) {
+  const legal = gameState.legal_actions || [];
+  const prefix = selectedAction.split('->')[0];
+  return legal.find(a => a === prefix + '->card:' + cardId) || null;
+}
+
+function isAttacker(cardId) {
+  if (!gameState.combat) return false;
+  return (gameState.combat.attackers || []).includes(cardId);
+}
+
+function isMineCardId(cardId) {
+  if (!gameState) return false;
+  const me = myId();
+  const p = gameState.players[me];
+  if (!p) return false;
+  for (const zone of ['hand', 'battlefield']) {
+    if (Array.isArray(p[zone]) && p[zone].some(c => c.card_id === cardId)) return true;
+  }
+  return false;
+}
+
+function canAttack(card) {
+  if (!card.types.some(t => t.toUpperCase() === 'CREATURE')) return false;
+  if (card.tapped) return false;
+  const legal = gameState.legal_actions || [];
+  return legal.some(a => a.startsWith('attack:') && a.split(':')[1].split(',').includes(String(card.card_id)));
+}
+
+// ── Action Popup ───────────────────────────────────────────────
+function showActionPopup(e, actions) {
+  const popup = document.getElementById('action-popup');
+  let html = '';
+  for (const action of actions) {
+    html += `<div class="action-item" onclick="selectPopupAction('${action.replace(/'/g, "\\'")}')">${formatActionLabel(action)}</div>`;
+  }
+  popup.innerHTML = html;
+  popup.style.display = 'block';
+  popup.style.left = e.clientX + 'px';
+  popup.style.top = e.clientY + 'px';
+  const rect = popup.getBoundingClientRect();
+  if (rect.right > window.innerWidth) popup.style.left = (window.innerWidth - rect.width - 8) + 'px';
+  if (rect.bottom > window.innerHeight) popup.style.top = (window.innerHeight - rect.height - 8) + 'px';
+}
+
+function hidePopup() { document.getElementById('action-popup').style.display = 'none'; }
+
+function selectPopupAction(action) { hidePopup(); sendAction(action); }
+
+function formatActionLabel(action) {
+  if (action.startsWith('play-land:')) return 'Play Land';
+  if (action.startsWith('cast:')) {
+    const parts = action.split('->');
+    const cardId = parts[0].split(':')[1];
+    const card = findCardById(parseInt(cardId));
+    let label = 'Cast' + (card ? ' ' + card.name : '');
+    if (parts[1]) label += ' -> ' + parts[1];
+    return label;
+  }
+  if (action.startsWith('activate:')) {
+    const payload = action.split('->')[0];
+    return 'Activate: ' + payload.split(':')[2];
+  }
+  if (action.startsWith('discard:')) return 'Discard';
+  if (action.startsWith('pay-mana:')) return 'Tap for Mana';
+  return action;
+}
+
+function findCardById(cardId) {
+  if (!gameState) return null;
+  for (const pid of [1, 2]) {
+    const p = gameState.players[pid];
+    if (!p) continue;
+    for (const zone of ['hand', 'battlefield', 'graveyard', 'exile']) {
+      const cards = p[zone];
+      if (!Array.isArray(cards)) continue;
+      const found = cards.find(c => c.card_id === cardId);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
+// ── Combat Confirm ─────────────────────────────────────────────
+function confirmCombat() {
+  if (interactionMode === 'ATTACK_SELECT') {
+    const ids = Array.from(selectedAttackers);
+    const legal = gameState.legal_actions || [];
+    if (ids.length === 0) {
+      sendAction('pass');
+    } else {
+      const action = 'attack:' + ids.join(',');
+      if (legal.includes(action)) sendAction(action);
+      else {
+        const match = legal.find(a => a.startsWith('attack:') && sameSet(a.split(':')[1].split(',').map(Number), ids));
+        if (match) sendAction(match);
+        else setStatus('Invalid attacker selection');
+      }
+    }
+    resetInteraction();
+    return;
+  }
+  if (interactionMode === 'BLOCK_SELECT') {
+    const legal = gameState.legal_actions || [];
+    if (Object.keys(blockAssignments).length === 0) {
+      const emptyBlock = legal.find(a => a === 'block:');
+      sendAction(emptyBlock || 'pass');
+    } else {
+      const parts = [];
+      for (const [attId, blkIds] of Object.entries(blockAssignments)) {
+        parts.push(`${attId}->${blkIds.join(',')}`);
+      }
+      const action = 'block:' + parts.join(';');
+      if (legal.includes(action)) sendAction(action);
+      else setStatus('Invalid block assignment. Try a different combination.');
+    }
+    resetInteraction();
+  }
+}
+
+function sameSet(a, b) {
+  const sa = [...a].sort(), sb = [...b].sort();
+  return sa.length === sb.length && sa.every((v,i) => v === sb[i]);
+}
+
+// ── Player target click ────────────────────────────────────────
+function handlePlayerTarget(playerId) {
+  if (interactionMode === 'TARGET_SELECT' && selectedAction) {
+    const prefix = selectedAction.split('->')[0];
+    const action = prefix + '->player:' + playerId;
+    const legal = gameState.legal_actions || [];
+    if (legal.includes(action)) { sendAction(action); resetInteraction(); }
+  }
+}
+
+// ── Tooltip ────────────────────────────────────────────────────
+function showTooltip(e, el) {
+  const card = JSON.parse(el.dataset.card || '{}');
+  if (!card.name) return;
+  const tt = document.getElementById('tooltip');
+  let html = `<div class="tt-name">${card.name}</div>`;
+  if (card.mana_cost) html += `<div class="tt-cost">Cost: ${card.mana_cost}</div>`;
+  html += `<div class="tt-type">${card.types.join(' ')}${card.subtypes && card.subtypes.length ? ' — ' + card.subtypes.join(' ') : ''}</div>`;
+  if (card.power != null) {
+    const ep = card.effective_power ?? card.power;
+    const et = card.effective_toughness ?? card.toughness;
+    html += `<div class="tt-pt">${ep}/${et} (base ${card.power}/${card.toughness})`;
+    if (card.damage_marked > 0) html += ` <span style="color:var(--red)">[${card.damage_marked} dmg]</span>`;
+    html += '</div>';
+  }
+  if (card.keywords && card.keywords.length) html += `<div class="tt-kw">${card.keywords.join(', ')}</div>`;
+  if (card.counters && Object.keys(card.counters).length) {
+    const parts = Object.entries(card.counters).filter(([,v]) => v > 0).map(([k,v]) => `${k}: ${v}`);
+    if (parts.length) html += `<div class="tt-counters">Counters: ${parts.join(', ')}</div>`;
+  }
+  if (card.mana_production) html += `<div style="color:var(--mana-${card.mana_production});font-size:10px">Produces: ${card.mana_production}</div>`;
+  if (card.summoning_sick) html += `<div style="color:var(--text-dim);font-size:10px">Summoning sick</div>`;
+  if (card.actions && card.actions.length) {
+    html += '<div style="margin-top:3px;padding-top:3px;border-top:1px solid var(--border);font-size:10px;color:var(--blue)">';
+    html += card.actions.map(a => formatActionLabel(a)).join('<br>');
+    html += '</div>';
+  }
+  tt.innerHTML = html;
+  tt.style.display = 'block';
+  let x = e.clientX + 12, y = e.clientY + 12;
+  const rect = tt.getBoundingClientRect();
+  if (x + rect.width > window.innerWidth) x = e.clientX - rect.width - 12;
+  if (y + rect.height > window.innerHeight) y = e.clientY - rect.height - 12;
+  tt.style.left = x + 'px';
+  tt.style.top = y + 'px';
+}
+function hideTooltip() { document.getElementById('tooltip').style.display = 'none'; }
+
+// ── Game Over ──────────────────────────────────────────────────
+function showGameOver(winnerId) {
+  const p = gameState.players[winnerId];
+  const name = p ? p.name : 'Player ' + winnerId;
+  document.getElementById('winner-text').textContent = name + ' Wins!';
+  document.getElementById('game-over').classList.add('visible');
+}
+function hideGameOver() { document.getElementById('game-over').classList.remove('visible'); }
+
+// ── Status ─────────────────────────────────────────────────────
+function setStatus(msg) { document.getElementById('status-bar').textContent = msg; }
+
+// ── Event Listeners ────────────────────────────────────────────
+document.getElementById('input-mode').addEventListener('change', (e) => {
+  const desc = document.getElementById('mode-desc');
+  if (e.target.value === 'two_player') {
+    desc.textContent = 'Control both players with different decks. RW Aggro vs BR Control.';
+  } else {
+    desc.textContent = 'Play solitaire against an auto-passing opponent.';
+  }
+});
+
+document.getElementById('btn-start').addEventListener('click', startGame);
+document.getElementById('btn-pass').addEventListener('click', () => {
+  if (gameState && (gameState.legal_actions || []).includes('pass')) sendAction('pass');
+});
+for (const btn of document.querySelectorAll('.pass-until-btn')) {
+  btn.addEventListener('click', () => {
+    const target = btn.dataset.target;
+    send({type: 'pass_until', target});
+    setStatus('Passing until ' + target.replace(/_/g, ' ').toLowerCase() + '...');
+  });
+}
+document.getElementById('btn-confirm-combat').addEventListener('click', confirmCombat);
+document.getElementById('btn-cancel').addEventListener('click', () => { resetInteraction(); render(); });
+document.getElementById('btn-new-game').addEventListener('click', () => {
+  hideGameOver();
+  document.getElementById('start-screen').classList.remove('hidden');
+  document.getElementById('app').style.display = 'none';
+  if (ws) ws.close();
+});
+document.getElementById('btn-restart').addEventListener('click', () => {
+  hideGameOver();
+  const seed = parseInt(document.getElementById('input-seed').value) || 42;
+  send({type: 'start', seed: seed + 1, mode: gameMode});
+  document.getElementById('input-seed').value = seed + 1;
+});
+document.getElementById('btn-download').addEventListener('click', () => window.open('/api/trajectory', '_blank'));
+document.getElementById('btn-dl-final').addEventListener('click', () => window.open('/api/trajectory', '_blank'));
+
+// Player bars: click to target
+document.getElementById('opp-bar').addEventListener('click', () => handlePlayerTarget(oppId()));
+document.getElementById('my-bar').addEventListener('click', () => handlePlayerTarget(myId()));
+
+document.addEventListener('click', (e) => { if (!e.target.closest('#action-popup')) hidePopup(); });
+
+document.addEventListener('keydown', (e) => {
+  if (e.code === 'Space') {
+    e.preventDefault();
+    if (gameState && (gameState.legal_actions || []).includes('pass')) sendAction('pass');
+  }
+  if (e.code === 'Escape') {
+    if (interactionMode !== 'IDLE') { resetInteraction(); render(); }
+    hidePopup();
+  }
+  if (e.code === 'Enter' && (interactionMode === 'ATTACK_SELECT' || interactionMode === 'BLOCK_SELECT')) {
+    confirmCombat();
+  }
+  if (e.code === 'Enter' && document.getElementById('damage-assign-overlay').classList.contains('visible')) {
+    const btn = document.getElementById('da-btn-confirm');
+    if (!btn.disabled) confirmDamageAssignment();
+  }
+});
+
+// ── Trigger Ordering UI ──────────────────────────────────────
+
+function renderTriggerOrdering() {
+  const overlay = document.getElementById('trigger-order-overlay');
+  if (!gameState || !gameState.trigger_ordering) {
+    overlay.classList.remove('visible');
+    return;
+  }
+  const triggers = gameState.trigger_ordering;
+  let html = '';
+  for (const t of triggers) {
+    html += `
+      <div class="to-row" onclick="selectTriggerOrder(${t.index})">
+        <span class="to-icon">&#9889;</span>
+        <span class="to-desc">${t.description}</span>
+      </div>
+    `;
+  }
+  document.getElementById('to-rows').innerHTML = html;
+  overlay.classList.add('visible');
+}
+
+function selectTriggerOrder(index) {
+  sendAction('order-trigger:' + index);
+}
+
+// ── Damage Assignment UI ──────────────────────────────────────
+let daState = null; // {attacker_id, power, has_trample, blockers: [{card_id, name, toughness, damage_marked}], defender_player_id, amounts: {target_id: amount}}
+
+function renderDamageAssignment() {
+  if (!gameState || !gameState.damage_assignment) {
+    document.getElementById('damage-assign-overlay').classList.remove('visible');
+    return;
+  }
+  const da = gameState.damage_assignment;
+  daState = {
+    attacker_id: da.attacker_id,
+    power: da.attacker_power,
+    has_trample: da.has_trample,
+    blockers: da.blockers,
+    defender_player_id: da.defender_player_id,
+    amounts: {},
+  };
+  // Initialize amounts to 0
+  for (const b of da.blockers) {
+    daState.amounts[b.card_id] = 0;
+  }
+  if (da.has_trample) {
+    daState.amounts[-1] = 0; // player target
+  }
+
+  document.getElementById('da-title').textContent = `Assign ${da.attacker_name}'s ${da.attacker_power} damage`;
+  document.getElementById('da-subtitle').textContent = da.has_trample
+    ? 'Trample: assign at least lethal damage to each blocker, rest to player'
+    : 'Distribute damage among blockers (total must equal power)';
+  document.getElementById('da-power-label').textContent = da.attacker_power;
+
+  renderDaRows();
+  document.getElementById('damage-assign-overlay').classList.add('visible');
+}
+
+function renderDaRows() {
+  if (!daState) return;
+  let html = '';
+  for (const b of daState.blockers) {
+    const amt = daState.amounts[b.card_id] || 0;
+    const lethal = Math.max(0, b.toughness - b.damage_marked);
+    html += `
+      <div class="da-row">
+        <span class="da-target-name">${b.name}</span>
+        <span class="da-target-info">${b.toughness - b.damage_marked}/${b.toughness} hp</span>
+        <div class="da-spinner">
+          <button onclick="adjustDamage(${b.card_id}, -1)">-</button>
+          <span class="da-amount">${amt}</span>
+          <button onclick="adjustDamage(${b.card_id}, 1)">+</button>
+        </div>
+      </div>
+    `;
+  }
+  if (daState.has_trample) {
+    const pAmt = daState.amounts[-1] || 0;
+    const pName = gameState.players[daState.defender_player_id]
+      ? gameState.players[daState.defender_player_id].name
+      : 'Player ' + daState.defender_player_id;
+    html += `
+      <div class="da-row">
+        <span class="da-target-name">${pName} (Player)</span>
+        <span class="da-target-info">Life: ${gameState.players[daState.defender_player_id]?.life ?? '?'}</span>
+        <div class="da-spinner">
+          <button onclick="adjustDamage(-1, -1)">-</button>
+          <span class="da-amount">${pAmt}</span>
+          <button onclick="adjustDamage(-1, 1)">+</button>
+        </div>
+      </div>
+    `;
+  }
+  document.getElementById('da-rows').innerHTML = html;
+  updateDaTotal();
+}
+
+function adjustDamage(targetId, delta) {
+  if (!daState) return;
+  const current = daState.amounts[targetId] || 0;
+  const newVal = current + delta;
+  if (newVal < 0) return;
+  const total = Object.values(daState.amounts).reduce((s, v) => s + v, 0) - current + newVal;
+  if (total > daState.power) return;
+  daState.amounts[targetId] = newVal;
+  renderDaRows();
+}
+
+function updateDaTotal() {
+  if (!daState) return;
+  const total = Object.values(daState.amounts).reduce((s, v) => s + v, 0);
+  const el = document.getElementById('da-total-count');
+  el.textContent = total;
+  const valid = total === daState.power;
+  el.className = 'da-count ' + (valid ? 'valid' : 'invalid');
+  document.getElementById('da-btn-confirm').disabled = !valid;
+}
+
+function autoDamageAssignment() {
+  if (!daState) return;
+  // Reset
+  for (const k of Object.keys(daState.amounts)) {
+    daState.amounts[k] = 0;
+  }
+
+  if (daState.has_trample) {
+    // Assign lethal to each blocker, rest to player
+    let remaining = daState.power;
+    for (const b of daState.blockers) {
+      const lethal = Math.max(0, b.toughness - b.damage_marked);
+      const assign = Math.min(remaining, lethal);
+      daState.amounts[b.card_id] = assign;
+      remaining -= assign;
+    }
+    daState.amounts[-1] = remaining;
+  } else {
+    // Even split among blockers
+    const n = daState.blockers.length;
+    const each = Math.floor(daState.power / n);
+    let leftover = daState.power - each * n;
+    for (const b of daState.blockers) {
+      daState.amounts[b.card_id] = each + (leftover > 0 ? 1 : 0);
+      if (leftover > 0) leftover--;
+    }
+  }
+  renderDaRows();
+}
+
+function confirmDamageAssignment() {
+  if (!daState) return;
+  const total = Object.values(daState.amounts).reduce((s, v) => s + v, 0);
+  if (total !== daState.power) return;
+
+  // Build action string
+  const parts = [];
+  for (const b of daState.blockers) {
+    const amt = daState.amounts[b.card_id] || 0;
+    if (amt > 0) parts.push(`${b.card_id}:${amt}`);
+  }
+  if (daState.has_trample) {
+    const pAmt = daState.amounts[-1] || 0;
+    if (pAmt > 0) parts.push(`player:${daState.defender_player_id}:${pAmt}`);
+  }
+  const action = `assign-damage:${daState.attacker_id}->${parts.join(',')}`;
+  document.getElementById('damage-assign-overlay').classList.remove('visible');
+  daState = null;
+  sendAction(action);
+}
+
+document.getElementById('da-btn-auto').addEventListener('click', autoDamageAssignment);
+document.getElementById('da-btn-confirm').addEventListener('click', confirmDamageAssignment);
+</script>
+</body>
+</html>

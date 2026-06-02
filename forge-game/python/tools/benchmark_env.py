@@ -3,7 +3,7 @@
 import time
 import random
 import numpy as np
-from forge2p.rl_self_play import SelfPlayEnv
+from forge2p.rl.rl_self_play import SelfPlayEnv
 
 def benchmark(episodes=100):
     print(f"Benchmarking Forge2PEnv over {episodes} episodes...")
@@ -26,12 +26,13 @@ def benchmark(episodes=100):
         truncated = False
         
         while not (done or truncated):
-            legal_actions = info.get("legal_actions", [])
-            if not legal_actions:
+            mask = np.asarray(info["action_mask"], dtype=bool)
+            legal = np.nonzero(mask)[0]
+            if legal.size == 0:
                 break
-                
-            action = random.choice(legal_actions)
-            
+
+            action = int(random.choice(legal))
+
             t0 = time.time()
             obs, reward, done, truncated, info = env.step(action)
             t1 = time.time()

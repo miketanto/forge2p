@@ -17,6 +17,16 @@ class Trigger:
     condition: Callable[[Event], bool]
     effect: Callable[[Event], None]
     description: str = ""
+    source_card_id: Optional[int] = None
+    controller_id: Optional[int] = None
+
+
+@dataclass
+class PendingTrigger:
+    """A trigger+event pair queued for stack-based resolution."""
+
+    trigger: Trigger
+    event: Event
 
 
 class DelayedTriggerDuration(Enum):
@@ -49,6 +59,8 @@ class TriggerHandler:
     def __init__(self) -> None:
         self._triggers: Dict[EventType, List[Trigger]] = {}
         self._delayed: List[DelayedTrigger] = []
+        self._use_stack: bool = False
+        self._pending: List[PendingTrigger] = []
 
     def register(self, trigger: Trigger) -> None:
         self._triggers.setdefault(trigger.event_type, []).append(trigger)
@@ -68,13 +80,22 @@ class TriggerHandler:
         """Remove all pending delayed triggers."""
         self._delayed.clear()
 
+    def drain_pending(self) -> List[PendingTrigger]:
+        """Remove and return all pending triggers (for stack insertion)."""
+        pending = list(self._pending)
+        self._pending.clear()
+        return pending
+
     def dispatch(self, event: Event) -> None:
         # Fire regular triggers
         for trigger in list(self._triggers.get(event.type, [])):
             if trigger.condition(event):
-                trigger.effect(event)
+                if self._use_stack:
+                    self._pending.append(PendingTrigger(trigger=trigger, event=event))
+                else:
+                    trigger.effect(event)
 
-        # Fire matching delayed triggers and remove them
+        # Delayed triggers always execute immediately (one-shot)
         to_remove: List[DelayedTrigger] = []
         for dt in list(self._delayed):
             if dt.event_type == event.type and dt.condition(event):

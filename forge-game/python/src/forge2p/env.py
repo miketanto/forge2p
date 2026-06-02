@@ -113,11 +113,42 @@ else:
                         blocker_ids = [int(token) for token in blockers_str.split(",") if token]
                         assignments[int(attacker_str)] = blocker_ids
                 self.game.declare_blocks(assignments)
+            elif action.startswith("assign-damage:"):
+                self._apply_damage_assignment(action)
+            elif action.startswith("order-trigger:"):
+                index = int(action.split(":", 1)[1])
+                self.game.select_trigger_order(index)
             elif action == "pass":
                 self.game.pass_priority()
             else:
                 raise ValueError(f"Unsupported action {action}")
             self.game.state_based_actions.check()
+            if self.game._stack_abilities_enabled:
+                self.game._flush_pending_triggers()
+
+        def _apply_damage_assignment(self, action: str) -> None:
+            """Parse and apply an assign-damage: action string.
+
+            Format: assign-damage:{att_id}->{target1}:{amount},{target2}:{amount}
+            Targets are either card_id:amount or player:{pid}:{amount}
+            """
+            payload = action.split(":", 1)[1]  # strip "assign-damage:"
+            att_part, targets_part = payload.split("->", 1)
+            attacker_id = int(att_part)
+            assignments: Dict[int, int] = {}
+            for segment in targets_part.split(","):
+                if not segment:
+                    continue
+                if segment.startswith("player:"):
+                    # player:{pid}:{amount}
+                    parts = segment.split(":")
+                    amount = int(parts[2])
+                    assignments[-1] = amount
+                else:
+                    # {card_id}:{amount}
+                    card_id_str, amount_str = segment.split(":")
+                    assignments[int(card_id_str)] = int(amount_str)
+            self.game.assign_damage(attacker_id, assignments)
 
         def _start_cast(self, action: str) -> None:
             card_segment = action.split("->", 1)[0]
@@ -133,7 +164,6 @@ else:
             cost = ManaCost.parse(card.mana_cost)
             if controller.mana_pool.can_pay(cost):
                 self.game.action.cast_spell(card, controller, target=target)
-                self.game.action.resolve_top_of_stack()
                 return
             self._pending_cast = {
                 "card": card,
@@ -168,7 +198,6 @@ else:
             card = cast(Card, self._pending_cast["card"])
             target = self._pending_cast["target"]
             self.game.action.cast_spell(card, controller, target=target)
-            self.game.action.resolve_top_of_stack()
             self._pending_cast = None
 
         def _available_mana_sources(self) -> List[int]:

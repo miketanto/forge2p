@@ -1208,7 +1208,7 @@ def _handle_copy_spell_ability(ctx: AbilityContext) -> None:
     # Find the spell to copy: explicit target, or top of stack
     original = ctx.target
     if original is None and len(ctx.game.stack) > 0:
-        original = ctx.game.stack.cards[-1]
+        original = ctx.game.stack.top_card()
     if original is None:
         return
 
