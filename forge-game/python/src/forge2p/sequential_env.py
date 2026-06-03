@@ -198,6 +198,24 @@ class SequentialForge2PEnv(gym.Env):
             "interaction_state": self._interaction_state.name,
             "card_id": card.card_id if card is not None else None,
         }
+        # Stack-top: the spell on top of the stack awaiting a response (what's being done TO
+        # the agent), with its target — so the encoder can surface "opponent damage spell aimed
+        # at my creature" and the policy can learn to respond (e.g. pump to survive a Bolt). The
+        # card data is embedded (not just an id) so it re-encodes identically under BPTT replay.
+        obs["stack_top"] = None
+        top_card = self.game.stack.top_card()
+        if top_card is not None:
+            tgt = self.game.action._pending_targets.get(top_card.card_id)
+            target_card_id = getattr(tgt, "card_id", None)
+            target_player_id = None
+            if target_card_id is None and tgt is not None:
+                target_player_id = getattr(tgt, "player_id", None)
+            obs["stack_top"] = {
+                "card": top_card.export_public_view(),
+                "controller_id": top_card.controller_id,
+                "target_card_id": target_card_id,
+                "target_player_id": target_player_id,
+            }
         return obs
 
     def _reset_interaction_state(self):

@@ -24,6 +24,11 @@ INTERACTION_STATES: Tuple[str, ...] = (
 # pending-action block: interaction one-hot + effect signature + (targets_player,
 # targets_creature) + normalized cmc of the spell currently being resolved.
 PENDING_ACTION_DIM = len(INTERACTION_STATES) + EFFECT_DESCRIPTOR_SIZE + 2 + 1
+# stack-top block: the spell currently ON the stack awaiting a response (what's being done
+# TO the agent). effect signature + (is_opponents, targets_my_creature, targets_me). Lets the
+# policy learn to respond to removal — e.g. hold a pump and grow a creature in response to a
+# Lightning Bolt so it survives. Zeros when the stack is empty.
+STACK_TOP_DIM = EFFECT_DESCRIPTOR_SIZE + 3
 
 
 class SequentialObservationEncoder(nn.Module):
@@ -77,6 +82,7 @@ class SequentialObservationEncoder(nn.Module):
         #   state) so target selection can be conditioned on what the spell does.
         # + (board_pool) mean+max pool of own & opp board card features (4 * card_dim).
         self.raw_global_dim = (2 + 1 + len(self.phase_order) + 2 + 1 + PENDING_ACTION_DIM
+                               + STACK_TOP_DIM
                                + (4 * self.card_dim if board_pool else 0))
         self.global_mlp = nn.Sequential(
             nn.Linear(self.raw_global_dim, global_dim),
@@ -146,7 +152,7 @@ class SequentialObservationEncoder(nn.Module):
         opp_board_embs = self._encode_slots(opp_board_cards, self.opp_board_size, is_mine=0.0)
 
         # 1. Global Features (+ learned board pool so the decision context sees the board).
-        global_vec = self._encode_global(observation, perspective, opponent, game)
+        global_vec = self._encode_global(observation, perspective, opponent, game, perspective_id)
         if self.board_pool:
             global_vec = torch.cat([
                 global_vec,
@@ -180,7 +186,7 @@ class SequentialObservationEncoder(nn.Module):
         return features
 
     def _encode_global(self, observation: dict, perspective: dict, opponent: dict,
-                       game: Optional[Game] = None) -> Tensor:
+                       game: Optional[Game] = None, perspective_id=None) -> Tensor:
         phase_vector = torch.zeros(len(self.phase_order), dtype=torch.float32, device=self.device)
         phase_name = observation.get("phase")
         phase_idx = self.phase_index.get(phase_name)
@@ -211,8 +217,9 @@ class SequentialObservationEncoder(nn.Module):
         stack = torch.tensor([min(stack_size / 5.0, 1.0)], dtype=torch.float32, device=self.device)
 
         pending = self._encode_pending_action(observation, game)
+        stack_top = self._encode_stack_top(observation, perspective, perspective_id)
 
-        return torch.cat([life, turn, phase_vector, mana, stack, pending], dim=-1)
+        return torch.cat([life, turn, phase_vector, mana, stack, pending, stack_top], dim=-1)
 
     def _zone_pool(self, slot_embs: Tensor, cards: List[Card]) -> Tensor:
         """Mean+max pool of a zone's PRESENT card features -> (2 * card_dim). Gives the
@@ -247,6 +254,32 @@ class SequentialObservationEncoder(nn.Module):
                 vec[off] = 1.0 if "Player" in (card.target_types or ()) else 0.0
                 vec[off + 1] = 1.0 if "Creature" in (card.target_types or ()) else 0.0
                 vec[off + 2] = _estimate_cmc(card.mana_cost) / 6.0
+        return vec
+
+    def _encode_stack_top(self, observation: dict, perspective: dict, perspective_id) -> Tensor:
+        """Encode the spell on TOP of the stack awaiting a response — what is being done TO the
+        agent. effect signature + (is_opponents, targets_my_creature, targets_me). This is what
+        lets the policy learn the removal-response play: see an opponent damage spell aimed at
+        its creature and hold/cast a pump in response so the creature survives. The card data is
+        embedded in observation['stack_top'] (not just an id), so it re-encodes identically with
+        or without the live game (BPTT parity). Zeros when the stack is empty."""
+        vec = torch.zeros(STACK_TOP_DIM, dtype=torch.float32, device=self.device)
+        st = observation.get("stack_top") or None
+        if not st:
+            return vec
+        card = self._card_from_entry(st.get("card") or {})
+        if card is not None:
+            for i, val in enumerate(effect_vector_for(card)):
+                vec[i] = float(val)
+        base = EFFECT_DESCRIPTOR_SIZE
+        vec[base] = 1.0 if st.get("controller_id") != perspective_id else 0.0   # is_opponents
+        tgt_cid = st.get("target_card_id")
+        if tgt_cid is not None:
+            my_bf = (perspective.get("zones", {}) or {}).get("BATTLEFIELD", [])
+            if any(str(e.get("id")) == str(tgt_cid) for e in my_bf):
+                vec[base + 1] = 1.0                                             # targets_my_creature
+        if st.get("target_player_id") is not None and st.get("target_player_id") == perspective_id:
+            vec[base + 2] = 1.0                                                 # targets_me (face)
         return vec
 
     def _encode_slots(self, cards: List[Card], max_slots: int, is_mine: float = 0.0) -> Tensor:
