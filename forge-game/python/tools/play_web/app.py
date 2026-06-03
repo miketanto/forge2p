@@ -84,9 +84,13 @@ class Session:
                 action = legal[0]  # forced — auto-resolve silently
             else:
                 with torch.no_grad():
+                    # Sample from the policy rather than argmax: these policies are trained
+                    # with stochastic rollouts, so their greedy argmax can be degenerate
+                    # (e.g. never selecting "play land" -> the AI durdles, mana-screwed by
+                    # its own inaction). Sampling reproduces the behavior it actually learned.
                     action, _, _, _, self.ai_state, _ = self.policy.act(
                         self.obs, self.info["action_mask"], self.env.game, self.ai_state,
-                        acting, epsilon=0.0, deterministic=True,
+                        acting, epsilon=0.0, deterministic=False,
                     )
                 action = int(action)
                 if len(legal) > 1:
