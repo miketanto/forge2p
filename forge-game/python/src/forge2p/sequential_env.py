@@ -715,14 +715,19 @@ class SequentialForge2PEnv(gym.Env):
         # known cause of an empty mask (game ending during damage resolution) is handled
         # by checking the winner after _update_mask in step(); this guards any other path
         # by clearing stale selections and allowing Pass — you can always pass priority.
-        if (
-            self.game.winner is None
-            and self._interaction_state == InteractionState.NEUTRAL
-            and not self._valid_mask.any()
-        ):
-            self._pending_attackers.clear()
-            self._pending_blocks.clear()
-            self._valid_mask[self.OFFSET_PASS] = True
+        # A selection sub-state (SELECT_ATTACKER_TO_BLOCK, etc.) can also legitimately have
+        # no valid choice; rather than hand the policy an empty mask (which forces it to
+        # sample an illegal action), abandon the half-made selection and fall back to
+        # NEUTRAL, where Pass is always available.
+        if self.game.winner is None and not self._valid_mask.any():
+            if self._interaction_state != InteractionState.NEUTRAL:
+                self._interaction_state = InteractionState.NEUTRAL
+                self._pending_source = None
+                self._compute_mask()
+            if not self._valid_mask.any():
+                self._pending_attackers.clear()
+                self._pending_blocks.clear()
+                self._valid_mask[self.OFFSET_PASS] = True
 
     def _auto_resolve_damage_assignment(self):
         """Auto-resolve all pending damage assignments using default logic.
@@ -993,3 +998,10 @@ class SequentialForge2PEnv(gym.Env):
             
             if is_attacking:
                 self._valid_mask[self.OFFSET_OPP_BOARD + i] = True
+
+        # Escape hatch: if no attacker is selectable (e.g. every attacker sorts past the
+        # OPP_BOARD_SIZE slot limit on a wide board), the agent must still be able to back
+        # out of the block selection — otherwise the mask is empty and the policy is forced
+        # to sample an illegal action. Pass cancels the selection (see _handle_block_step).
+        if not self._valid_mask[self.OFFSET_OPP_BOARD:self.OFFSET_OPP_BOARD + self.OPP_BOARD_SIZE].any():
+            self._valid_mask[self.OFFSET_PASS] = True
