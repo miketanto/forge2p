@@ -46,6 +46,8 @@ class PPOSelfPlayEncoderConfig:
     clip_range: float = 0.2
     value_coef: float = 0.5
     entropy_coef: float = 0.01
+    entropy_coef_final: Optional[float] = None   # if set, anneal entropy_coef -> this over the run
+    entropy_anneal_episodes: Optional[int] = None  # episodes over which to anneal (default: all)
     ppo_epochs: int = 4
     update_every: int = 5
     min_batch_size: int = 128
