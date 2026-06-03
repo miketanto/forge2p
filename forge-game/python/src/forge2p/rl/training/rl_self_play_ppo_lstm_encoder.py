@@ -85,6 +85,12 @@ class PPOSelfPlayEncoderConfig:
     board_pool: bool = False          # True -> pool each board's card features into the decision context
     bptt: bool = False                # True -> truncated BPTT: re-run encoder+LSTM over episode sequences
     bptt_truncation: int = 64         # detach the recurrent state every N steps (bounds the BPTT graph)
+    # |B| (beatdown-index) difficulty curriculum for race_read/race_read_mf: anneal the board
+    # |B| floor from race_b_start (only lopsided, unambiguous boards) down to 1 (the full set,
+    # incl. the pivotal |B|=1 reads) over the first race_curriculum_frac of this run's episodes.
+    race_curriculum: bool = False
+    race_b_start: int = 4
+    race_curriculum_frac: float = 0.5
 
 
 def _build_observation_encoder(
@@ -803,6 +809,20 @@ def _policy_from_checkpoint(
     return policy
 
 
+def compute_race_abs_b_min(cfg: "PPOSelfPlayEncoderConfig", episode: int, start_episode: int) -> int:
+    """|B| difficulty floor for the race curriculum at a given episode. Anneals linearly from
+    cfg.race_b_start down to 1 over the first cfg.race_curriculum_frac of THIS run's episodes
+    (relative to start_episode, so a warm-started run anneals over its own span), then stays 1.
+    Returns 1 when the curriculum is off."""
+    if not cfg.race_curriculum:
+        return 1
+    total = max(1, cfg.episodes - start_episode)
+    span = max(1, int(cfg.race_curriculum_frac * total))
+    progress = min(1.0, max(0, episode - start_episode - 1) / float(span))
+    b = round(cfg.race_b_start - progress * (cfg.race_b_start - 1))
+    return max(1, int(b))
+
+
 def train_self_play(config: Optional[PPOSelfPlayEncoderConfig] = None) -> None:
     cfg = config or PPOSelfPlayEncoderConfig()
     random.seed(cfg.seed)
@@ -884,6 +904,9 @@ def train_self_play(config: Optional[PPOSelfPlayEncoderConfig] = None) -> None:
         if cfg.randomize_env:
             episode_seed = random.randint(0, 2**31 - 1)
         epsilon_value = compute_epsilon(cfg, episode) if cfg.use_epsilon else 0.0
+        # |B| difficulty curriculum: set the board-sampling floor for this episode before reset.
+        if cfg.race_curriculum and cfg.scenario in ("race_read", "race_read_mf"):
+            env._race_abs_b_min = compute_race_abs_b_min(cfg, episode, start_episode)
         opponent_policy: Optional[RecurrentPPOEncoderPolicy] = None
         opponent_path: Optional[str] = None
         sample_roll = random.random()
@@ -1279,6 +1302,19 @@ def main() -> None:
              "degrade to sorcery speed (the control that cannot time interaction). Default off "
              "= RESPONSE_WINDOWS treatment arm.",
     )
+    parser.add_argument(
+        "--race-curriculum",
+        action="store_true",
+        help="|B| difficulty curriculum for race_read/race_read_mf: anneal the board |B| floor "
+             "from --race-b-start down to 1 (full set) over the first --race-curriculum-frac of "
+             "this run's episodes. Starts on lopsided, unambiguous boards; ends on the pivotal "
+             "|B|=1 reads. Role 50/50 is kept at every difficulty.",
+    )
+    parser.add_argument("--race-b-start", type=int, default=PPOSelfPlayEncoderConfig.race_b_start,
+                        help="Initial |B| floor for the race curriculum (default 4).")
+    parser.add_argument("--race-curriculum-frac", type=float,
+                        default=PPOSelfPlayEncoderConfig.race_curriculum_frac,
+                        help="Fraction of this run's episodes over which the |B| floor anneals to 1.")
     args = parser.parse_args()
 
     total_opponent_prob = args.last_opponent_prob + args.random_opponent_prob
@@ -1325,6 +1361,9 @@ def main() -> None:
         board_pool=args.board_pool,
         bptt=args.bptt,
         main_only_instants=args.main_only_instants,
+        race_curriculum=args.race_curriculum,
+        race_b_start=args.race_b_start,
+        race_curriculum_frac=args.race_curriculum_frac,
     )
     train_self_play(config)
 

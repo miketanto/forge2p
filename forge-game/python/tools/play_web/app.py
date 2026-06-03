@@ -38,6 +38,7 @@ from forge2p.zone import ZoneType
 app = FastAPI(title="forge2p — Play vs Policy")
 
 DEFAULT_CHECKPOINT = "policy_stabilized_B_ep650.pt"
+DEFAULT_SCENARIO: Optional[str] = None
 _POLICY_CACHE: Dict[str, Any] = {}
 
 
@@ -48,13 +49,18 @@ def _policy(path: str):
 
 
 class Session:
-    def __init__(self, checkpoint: str, seed: int, human_second: bool) -> None:
+    def __init__(self, checkpoint: str, seed: int, human_second: bool,
+                 scenario: Optional[str] = None) -> None:
         self.checkpoint = checkpoint
         self.seed = seed
+        self.scenario = scenario
         self.policy = _policy(checkpoint)
         random.seed(seed)
         torch.manual_seed(seed)
-        self.env = SelfPlayEnv(seed=seed, alternate_starting_player=False)
+        env_kwargs: Dict[str, Any] = dict(seed=seed, alternate_starting_player=False)
+        if scenario:
+            env_kwargs["scenario"] = scenario
+        self.env = SelfPlayEnv(**env_kwargs)
         self.obs, self.info = self.env.reset(seed=seed)
         self.human_id = self.env.game.players[1].player_id if human_second else self.env.game.players[0].player_id
         self.ai_state = self.policy.initial_state(device=DEVICE)
@@ -142,7 +148,7 @@ _SESSION: Optional[Session] = None
 
 def _new_session(checkpoint: Optional[str], seed: Optional[int], human_second: bool) -> Session:
     global _SESSION
-    s = Session(checkpoint or DEFAULT_CHECKPOINT, seed if seed is not None else random.randint(0, 2**31 - 1), human_second)
+    s = Session(checkpoint or DEFAULT_CHECKPOINT, seed if seed is not None else random.randint(0, 2**31 - 1), human_second, scenario=DEFAULT_SCENARIO)
     s.advance()
     _SESSION = s
     return s
@@ -265,14 +271,17 @@ init();
 def main() -> None:
     import uvicorn
 
-    global DEFAULT_CHECKPOINT
+    global DEFAULT_CHECKPOINT, DEFAULT_SCENARIO
     p = argparse.ArgumentParser(description="Web UI to play against a forge2p policy.")
     p.add_argument("--checkpoint", default=DEFAULT_CHECKPOINT, help="Policy checkpoint to face.")
+    p.add_argument("--scenario", default=None, help="SelfPlayEnv scenario (e.g. race_read_mf). Default: mono-red mirror.")
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8000)
     args = p.parse_args()
     DEFAULT_CHECKPOINT = args.checkpoint
-    print(f"Serving forge2p play-vs-policy at http://{args.host}:{args.port}  (checkpoint: {args.checkpoint})")
+    DEFAULT_SCENARIO = args.scenario
+    print(f"Serving forge2p play-vs-policy at http://{args.host}:{args.port}  "
+          f"(checkpoint: {args.checkpoint}, scenario: {args.scenario or 'mono-red mirror'})")
     uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
 
 

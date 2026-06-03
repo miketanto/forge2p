@@ -579,11 +579,23 @@ def balanced_race_cells(force: bool = False, timing_aware: bool = False) -> Dict
     return _CELL_CACHE[timing_aware]
 
 
-def sample_race_board(rng, timing_aware: bool = False) -> Dict:
-    """Sample a role 50/50 then a board of that role. Returns {role, Ca, opp_powers, La, Lo}."""
+def sample_race_board(rng, timing_aware: bool = False, abs_b_min: int = 1) -> Dict:
+    """Sample a role 50/50 then a board of that role. Returns {role, Ca, opp_powers, La, Lo}.
+
+    abs_b_min restricts each role's pool to boards whose |beatdown index| >= abs_b_min — the
+    "easy", unambiguous boards (clearly winning or clearly losing the race). It is the knob a
+    difficulty curriculum anneals from a high value (only lopsided boards) down to 1 (the full
+    set, including the pivotal |B|=1 boards where the read is hardest). The role 50/50 is kept
+    regardless: if a role has no board at the requested |B| floor (face cells only reach |B|=2),
+    that role falls back to its full pool, so the curriculum never collapses to a single role."""
     cells = balanced_race_cells(timing_aware=timing_aware)
     role = "face" if rng.random() < 0.5 else "creature"
-    pool = cells[role] or cells["creature"] or cells["face"]
+    full = cells[role] or cells["creature"] or cells["face"]
+    if abs_b_min > 1:
+        gated = [c for c in full if abs(beatdown_index(c[2], c[3], c[0], c[1])) >= abs_b_min]
+        pool = gated or full  # fall back to the full role pool when the floor empties it
+    else:
+        pool = full
     Ca, opp, La, Lo = pool[rng.randrange(len(pool))]
     return {"role": role, "Ca": Ca, "opp_powers": list(opp), "La": La, "Lo": Lo}
 

@@ -366,6 +366,9 @@ class SelfPlayEnv(SequentialForge2PEnv):
         super().__init__(game, monotonic_attacker_selection=True, forbid_selection_cancellation=True,
                          decision_point_mode=decision_point_mode, main_only_instants=main_only_instants)
         self._starting_player_index = 0
+        # |B| difficulty floor for race_read board sampling (the trainer anneals this for the
+        # beatdown-index curriculum); 1 = the full board set (default, no curriculum).
+        self._race_abs_b_min = 1
 
     def _build_game(self, seed: int) -> Game:
         random.seed(seed)
@@ -591,7 +594,9 @@ class SelfPlayEnv(SequentialForge2PEnv):
         # Multi-flavor uses TIMING-AWARE cell labels so the 50/50 split is true-face vs
         # true-control (immediate-cast labels over-count face cells -> too little pressure
         # to learn the role switch; see INTUITION_FRAMEWORK).
-        board = intuition.sample_race_board(rng, timing_aware=multi_flavor)
+        # _race_abs_b_min is the difficulty floor a |B| curriculum anneals (see trainer); 1 = full set.
+        abs_b_min = getattr(self, "_race_abs_b_min", 1)
+        board = intuition.sample_race_board(rng, timing_aware=multi_flavor, abs_b_min=abs_b_min)
         flavor = None
         if multi_flavor:
             key = rng.choice(intuition.TRAIN_DAMAGE_FLAVORS)
