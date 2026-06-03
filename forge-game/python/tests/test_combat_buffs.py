@@ -95,10 +95,11 @@ class TestCombatBuffs(unittest.TestCase):
 
         # 1. Alice Attacks
         env.step(10) # Select Goblin
-        env.step(52) # Confirm
-        
-        # Pass Priority (Bob passes to end Declare Attackers phase)
-        env.step(53) 
+        env.step(52) # Confirm attackers
+        # Faithful combat: active player gets priority after declaring, then defender;
+        # both pass to reach DECLARE_BLOCKERS.
+        env.step(53)
+        env.step(53)
 
         # 2. Bob Blocks
         # Bob is priority player now
@@ -148,10 +149,11 @@ class TestCombatBuffs(unittest.TestCase):
 
         # 1. Alice Attacks
         env.step(10) 
-        env.step(52) 
-        
-        # Pass Priority (Bob passes to end Declare Attackers)
-        env.step(53) 
+        env.step(52) # Confirm attackers
+        # Faithful combat: active player gets priority after declaring, then defender;
+        # both pass to reach DECLARE_BLOCKERS.
+        env.step(53)
+        env.step(53)
 
         # 2. Bob Blocks
         env.step(10) 

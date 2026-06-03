@@ -28,6 +28,17 @@ class TestCombatScenarios(unittest.TestCase):
         while game.phase_handler.current_phase != PhaseType.DECLARE_ATTACKERS:
             game.pass_priority()
 
+    def _pass_through(self, env, game):
+        """Pass priority (slot 53) until the combat phase advances. Faithful MTG combat
+        gives the ACTIVE player priority after attackers/blocks are declared, then the
+        defender — so advancing past a combat step takes BOTH players passing, not one.
+        Only valid when neither player has a non-Pass action (no instants to cast)."""
+        start = game.phase_handler.current_phase
+        for _ in range(8):
+            if game.phase_handler.current_phase != start:
+                return
+            env.step(53)
+
     def _create_game(self):
         p1 = Player(1, "Alice")
         p2 = Player(2, "Bob")
@@ -61,14 +72,14 @@ class TestCombatScenarios(unittest.TestCase):
 
         # 1. Alice Attacks
         env.step(10) # Select Bear
-        env.step(52) # Confirm attackers (P2 gets priority)
-        env.step(53) # P2 passes → advance to DECLARE_BLOCKERS
+        env.step(52) # Confirm attackers
+        self._pass_through(env, game)  # active + defender pass → DECLARE_BLOCKERS
 
         # 2. Bob Blocks
         env.step(10) # Select Goblin (Slot 10)
         env.step(30) # Target Bear (Slot 30)
-        env.step(52) # Confirm blocks (P1 gets priority)
-        env.step(53) # P1 passes → advance to COMBAT_DAMAGE
+        env.step(52) # Confirm blocks
+        self._pass_through(env, game)  # active + defender pass → COMBAT_DAMAGE
 
         # Check Damage
         self.assertEqual(attacker.damage_marked, 1, "Bear should have 1 damage")
@@ -110,8 +121,8 @@ class TestCombatScenarios(unittest.TestCase):
         # 1. Alice Attacks with Both
         env.step(10) # Select Bear
         env.step(11) # Select Spider
-        env.step(52) # Confirm attackers (P2 gets priority)
-        env.step(53) # P2 passes → advance to DECLARE_BLOCKERS
+        env.step(52) # Confirm attackers
+        self._pass_through(env, game)  # active + defender pass → DECLARE_BLOCKERS
 
         # 2. Bob Blocks
         # Goblin blocks Bear
@@ -122,8 +133,8 @@ class TestCombatScenarios(unittest.TestCase):
         env.step(11) # Select Wall (Slot 11)
         env.step(31) # Target Spider (Slot 31)
 
-        env.step(52) # Confirm blocks (P1 gets priority)
-        env.step(53) # P1 passes → advance to COMBAT_DAMAGE
+        env.step(52) # Confirm blocks
+        self._pass_through(env, game)  # active + defender pass → COMBAT_DAMAGE
 
         # Check Damage
         self.assertEqual(attacker1.damage_marked, 1, "Bear should have 1 damage")
@@ -132,6 +143,63 @@ class TestCombatScenarios(unittest.TestCase):
         
         self.assertEqual(blocker1.zone.zone_type, ZoneType.GRAVEYARD, "Goblin should be dead")
         self.assertEqual(blocker2.zone.zone_type, ZoneType.BATTLEFIELD, "Wall should survive")
+
+    def test_defender_gets_post_block_priority_window(self):
+        """Faithful MTG: after blocks are declared, the ACTIVE player gets priority, then the
+        DEFENDER — so the defender can cast a combat trick AFTER blocks are locked (the
+        blow-out window). Previously the defender's block confirmation also spent its priority,
+        so no post-block window existed. Here Bob blocks a 2/2 with a 2/2, then pumps it with
+        Giant Growth in the post-block window: his blocker survives and kills the attacker."""
+        game, p1, p2 = self._create_game()
+
+        attacker = Card(card_id=101, owner_id=1, name="Grizzly Bears", types=("Creature",), power=2, toughness=2)
+        attacker.controller_id = 1
+        attacker.summoning_sick = False
+        p1.zone(ZoneType.BATTLEFIELD).add(attacker)
+
+        blocker = Card(card_id=201, owner_id=2, name="Grizzly Bears", types=("Creature",), power=2, toughness=2)
+        blocker.controller_id = 2
+        blocker.summoning_sick = False
+        p2.zone(ZoneType.BATTLEFIELD).add(blocker)
+
+        growth = Card(card_id=2001, owner_id=2, name="Giant Growth", types=("Instant",), mana_cost="G")
+        growth.target_types = ("Creature",)
+        p2.zone(ZoneType.HAND).add(growth)
+        forest = Card(card_id=2002, owner_id=2, name="Forest", types=("Land",), mana_production="G")
+        forest.controller_id = 2
+        p2.zone(ZoneType.BATTLEFIELD).add(forest)
+
+        game.start()
+        self._advance_to_declare_attackers(game)
+        env = SequentialForge2PEnv(game)
+        env.reset()
+
+        # Alice attacks; both pass → declare blockers.
+        env.step(10); env.step(52)
+        self._pass_through(env, game)
+        self.assertEqual(game.phase_handler.current_phase, PhaseType.DECLARE_BLOCKERS)
+
+        # Bob blocks the Bear with his Bear, then confirms.
+        env.step(10)  # blocker (P2 board slot 0)
+        env.step(30)  # target attacker (opp slot 0)
+        env.step(52)  # confirm blocks → ACTIVE (Alice) gets priority first
+        self.assertEqual(game.priority_player.player_id, p1.player_id,
+                         "active player should receive priority after blocks (MTG 509.3)")
+
+        env.step(53)  # Alice passes → DEFENDER (Bob) now has a post-block window
+        self.assertEqual(game.phase_handler.current_phase, PhaseType.DECLARE_BLOCKERS)
+        self.assertEqual(game.priority_player.player_id, p2.player_id,
+                         "defender must get a priority window AFTER blocks are locked")
+        self.assertTrue(env._valid_mask[env.OFFSET_HAND + 0],
+                        "the combat trick must be castable in the post-block window")
+
+        # Bob pumps his blocker post-block.
+        env.step(0)   # Giant Growth
+        env.step(10)  # on his own Bear
+        self._pass_through(env, game)  # resolve Growth, pass to combat damage
+
+        self.assertEqual(blocker.zone.zone_type, ZoneType.BATTLEFIELD, "pumped blocker survives")
+        self.assertEqual(attacker.zone.zone_type, ZoneType.GRAVEYARD, "attacker dies to the 5/5 blocker")
 
     def test_triple_block_ordering(self):
         """
@@ -168,8 +236,8 @@ class TestCombatScenarios(unittest.TestCase):
 
         # 1. Alice Attacks
         env.step(10) # Select Wurm
-        env.step(52) # Confirm attackers (P2 gets priority)
-        env.step(53) # P2 passes → advance to DECLARE_BLOCKERS
+        env.step(52) # Confirm attackers
+        self._pass_through(env, game)  # active + defender pass → DECLARE_BLOCKERS
 
         # 2. Bob Blocks with All
         # Bear (10) -> Wurm (30)
@@ -182,20 +250,20 @@ class TestCombatScenarios(unittest.TestCase):
         env.step(12)
         env.step(30)
 
-        env.step(52) # Confirm blocks (P1 gets priority)
+        env.step(52) # Confirm blocks → Alice (active) gets post-block priority
 
-        # 3. Alice Orders Blockers
-        # P1 passes → ordering interception (Wurm has 3 blockers)
+        # 3. Alice orders the blockers. Faithful MTG: choosing damage-assignment order is a
+        # turn-based action the attacker takes once blocks are locked. Triggered when Alice
+        # first passes post-block (Wurm has 3 blockers).
         env.step(53)
-
         # Order: Wall (32) -> Bear (30) -> Ogre (31)
         # Bob's board from Alice's view: Bear (0->30), Ogre (1->31), Wall (2->32)
         env.step(32) # Wall
         env.step(30) # Bear
         env.step(31) # Ogre
 
-        # P1 passes → advance to COMBAT_DAMAGE
-        env.step(53)
+        # Ordering done → Alice keeps priority; active + defender pass → COMBAT_DAMAGE
+        self._pass_through(env, game)
 
         # Check Damage
         # Wurm (6 Power)
@@ -264,8 +332,8 @@ class TestCombatScenarios(unittest.TestCase):
 
         # 1. Alice Attacks
         env.step(10) # Select Bear (slot 0 of P1 board: Bear=101 < Mountain=1002)
-        env.step(52) # Confirm attackers (P2 gets priority)
-        env.step(53) # P2 passes → advance to DECLARE_BLOCKERS
+        env.step(52) # Confirm attackers
+        self._pass_through(env, game)  # active + defender pass → DECLARE_BLOCKERS
 
         # 2. Bob Blocks
         env.step(10) # Select Wall (slot 0 of P2 board: Wall=201 < Forest=2002)
@@ -352,8 +420,8 @@ class TestCombatScenarios(unittest.TestCase):
         # 1. Alice Attacks with Craw Wurm
         # P1 board sorted by card_id: Wurm(105)=slot0, Mountain(1002)=slot1
         env.step(10) # Select Wurm (slot 0)
-        env.step(52) # Confirm attackers (P2 gets priority)
-        env.step(53) # P2 passes → advance to DECLARE_BLOCKERS
+        env.step(52) # Confirm attackers
+        self._pass_through(env, game)  # active + defender pass → DECLARE_BLOCKERS
 
         # 2. Bob Blocks with Both Bears
         # P2 board sorted by card_id: Bear A(201)=slot0, Bear B(202)=slot1
@@ -362,32 +430,21 @@ class TestCombatScenarios(unittest.TestCase):
         env.step(30) # Target Wurm (opp board slot 0)
         env.step(11) # Select Bear B (P2 board slot 1)
         env.step(30) # Target Wurm (opp board slot 0)
-        env.step(52) # Confirm blocks (P1 gets priority)
+        env.step(52) # Confirm blocks → ACTIVE (Alice) gets the first post-block priority
 
-        # 3. Alice Orders Blockers
-        # P1 passes → ordering interception (Wurm has 2 blockers)
-        env.step(53)
-
+        # 3. Alice "bolts the blocker" in the post-block window. Faithful MTG: the removal/
+        # trick window is now BEFORE the combat-damage step (not after ordering). Bear A dies,
+        # so the Wurm is left with a single blocker and no manual ordering is needed.
         # P1 opp board (P2): Bear A(201)=slot0, Bear B(202)=slot1
-        env.step(30) # Bear A first
-        env.step(31) # Bear B second
-        # Ordering complete → back to NEUTRAL
-
-        # 4. Alice casts Lightning Bolt on Bear A
-        # Mountain available for auto-pay
         env.step(0)  # Select Bolt from hand (slot 0)
         env.step(30) # Target Bear A (opp board slot 0)
-        # Stack: [Bolt]. _register_action(P1) → passes=0
-
-        # 5. Resolve Bolt
-        env.step(53) # P1 passes → P2 gets priority
+        env.step(53) # P1 passes → P2 priority
         env.step(53) # P2 passes → resolve Bolt → Bear A dies
 
         self.assertEqual(bear_a.zone.zone_type, ZoneType.GRAVEYARD, "Bear A should be dead")
 
-        # 6. Advance to Combat Damage
-        env.step(53) # P1 passes
-        env.step(53) # P2 passes → advance to COMBAT_DAMAGE
+        # 4. Both pass → advance to COMBAT_DAMAGE (Wurm now blocked only by Bear B)
+        self._pass_through(env, game)
 
         # 7. Combat Damage: Wurm (6/4) vs Bear B (2/2) only
         # Wurm deals 2 to Bear B (lethal). Bear B deals 2 to Wurm.

@@ -212,10 +212,14 @@ class SequentialForge2PEnv(gym.Env):
         # 1. Pass
         if action == self.OFFSET_PASS:
             # Check for Ordering Interception
+            # Choosing the damage-assignment order is a mandatory turn-based action for the
+            # attacker once blocks are locked (MTG 509.2). Under faithful priority the active
+            # player passes FIRST in the post-block round, so trigger ordering whenever the
+            # active player passes with an unordered multi-blocker group (not only on the
+            # round's final pass).
             if (self.game.phase_handler.current_phase == PhaseType.DECLARE_BLOCKERS and
                 self.game.priority_player.player_id == self.game.active_player.player_id and
-                len(self.game.stack) == 0 and
-                self.game._priority_passes >= len(self.game.players) - 1):
+                len(self.game.stack) == 0):
                 
                 # Check if any attacker has multiple blockers and needs ordering
                 for group in self.game.combat.groups():
@@ -245,7 +249,10 @@ class SequentialForge2PEnv(gym.Env):
                 self.game.declare_attackers(self._pending_attackers)
                 self._pending_attackers.clear()
                 self._attackers_declared = True
-                self.game.pass_priority()
+                # Declaring attackers is a turn-based action, NOT a priority pass: the active
+                # player then receives priority (MTG 508.2 / 117.3c), opening the post-attack
+                # priority round (active, then defender) before blockers are declared.
+                self.game._register_action(self.game.active_player.player_id)
             elif phase == PhaseType.DECLARE_BLOCKERS:
                 # Convert Blocker->Attacker to Attacker->[Blockers]
                 assignments: Dict[int, List[int]] = {}
@@ -256,7 +263,11 @@ class SequentialForge2PEnv(gym.Env):
                 self.game.declare_blocks(assignments)
                 self._pending_blocks.clear()
                 self._blocks_declared = True
-                self.game.pass_priority()
+                # Declaring blocks is a turn-based action, NOT a priority pass: after blocks
+                # the ACTIVE player receives priority first (MTG 509.3 / 117.3c), opening the
+                # post-block priority round where EITHER player may cast with the blocks known
+                # — the combat-trick blow-out window. Combat damage waits until both pass.
+                self.game._register_action(self.game.active_player.player_id)
             return
 
         # 3. Hand Interaction (Play Land / Cast Spell)
