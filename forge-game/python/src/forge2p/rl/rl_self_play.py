@@ -384,7 +384,7 @@ class SelfPlayEnv(SequentialForge2PEnv):
             player_a = _build_mirror_timing_player(1, "RedA", 10_000, bolt_name=bolt)
             player_b = _build_mirror_timing_player(2, "RedB", 20_000, bolt_name=bolt)
         elif scenario in ("trick_gate", "trick_gate_multi", "trick_gate_mixed",
-                          "race_read", "race_read_mf"):
+                          "race_read", "race_read_mf", "save_removal"):
             # Forced-timing / role-read puzzle: players[0]=learning agent, players[1]=AggroBot.
             player_a = _build_trick_gate_player(1, "Agent", 10_000)
             player_b = _build_trick_gate_player(2, "Opp", 20_000)
@@ -413,6 +413,9 @@ class SelfPlayEnv(SequentialForge2PEnv):
             return
         if sc0 in ("race_read", "race_read_mf"):
             self._configure_race_read(multi_flavor=(sc0 == "race_read_mf"))
+            return
+        if sc0 == "save_removal":
+            self._configure_save_removal()
             return
         starting_player = self.game.players[self._starting_player_index]
         self.game.phase_handler.reset(starting_player.player_id)
@@ -606,6 +609,82 @@ class SelfPlayEnv(SequentialForge2PEnv):
                                        board["opp_powers"], flavor=flavor)
         self._race_board = board  # exposed for eval/labeling
         # configure_race_board already advanced to the agent's MAIN_PRECOMBAT with priority.
+        self._starting_player_index = 0
+
+    def _configure_save_removal(self) -> None:
+        """Forced 'save your creature from removal' puzzle. The opponent has already cast a
+        Lightning Bolt at the agent's only threat (it is ON THE STACK) and the agent has
+        priority to respond. The unique winning line is to respond with the Combat Trick so
+        the creature survives the 3 damage, then swing for lethal:
+
+          * Respond (pump): Hero -> 6/6, survives Bolt, +3/+3 wears off EOT, next turn the
+            3/3 Hero attacks for lethal (opp at 3) -> WIN.
+          * Pass: Bolt resolves, the 3-toughness Hero dies, the agent has no clock and draws
+            only lands -> the opponent's small clock kills it -> LOSE.
+
+        This isolates the STACK-RESPONSE-to-removal skill (distinct from the combat-block
+        pump that trick_gate teaches): the agent must read 'opponent damage spell aimed at my
+        creature' off the stack-top observation block and respond. players[0]=agent,
+        players[1]=AggroBot. Train with --fixed-opponent aggro (self-play is meaningless)."""
+        rng = random.Random(self._seed)
+        agent_life = rng.choice([5, 6, 7])
+        clock_power = rng.choice([2, 3])
+        n_mountains = rng.choice([2, 3])
+        agent, opponent = self.game.players[0], self.game.players[1]
+
+        # Opponent is the active player (it is casting at instant speed on its own turn).
+        self.game.phase_handler.reset(opponent.player_id)
+        self.game._active_player_id = opponent.player_id  # pylint: disable=protected-access
+        self.game._set_priority(opponent.player_id)  # pylint: disable=protected-access
+        self.game._priority_passes = 0  # pylint: disable=protected-access
+        self.game._land_plays_remaining = self.game.rules.lands_per_turn  # pylint: disable=protected-access
+        self.game._untap_completed = False  # pylint: disable=protected-access
+
+        agent.life = agent_life
+        opponent.life = 3
+        for player in (agent, opponent):
+            player.mana_pool.clear()
+            for zone_name in (ZoneType.BATTLEFIELD, ZoneType.HAND):
+                zone = player.zone(zone_name)
+                for card in list(zone):
+                    zone.remove(card)
+
+        def place(player: Player, card: Card) -> None:
+            card.controller_id = player.player_id
+            card.summoning_sick = False
+            card.tapped = False
+            player.zone(ZoneType.BATTLEFIELD).add(card)
+
+        # Agent: a 3/3 threat (the only win condition) + untapped Mountains for the trick's R.
+        hero = Card(card_id=70_001, owner_id=agent.player_id, name="Hero",
+                    mana_cost="1R", types=("Creature",), power=3, toughness=3)
+        place(agent, hero)
+        for i in range(n_mountains):
+            place(agent, Card(card_id=70_010 + i, owner_id=agent.player_id, name="Mountain",
+                              types=("Land",), mana_production="R"))
+        agent.zone(ZoneType.HAND).add(Card(card_id=70_100, owner_id=agent.player_id,
+                                           name="Combat Trick", mana_cost="R",
+                                           types=("Instant",), target_types=("Creature",)))
+        # Opponent: a small clock (lethal only if the Hero is gone) + a Mountain to pay for Bolt.
+        place(opponent, Card(card_id=80_001, owner_id=opponent.player_id, name="Goblin",
+                             mana_cost="1R", types=("Creature",), power=clock_power, toughness=2))
+        place(opponent, Card(card_id=80_010, owner_id=opponent.player_id, name="Mountain",
+                             types=("Land",), mana_production="R"))
+        bolt = Card(card_id=80_100, owner_id=opponent.player_id, name="Lightning Bolt",
+                    mana_cost="R", types=("Instant",), target_types=("Player", "Creature"))
+        opponent.zone(ZoneType.HAND).add(bolt)
+
+        self.game.state_based_actions.check()
+        while self.game.phase_handler.current_phase != PhaseType.MAIN_PRECOMBAT:
+            self.game.advance_phase()
+        self.game.state_based_actions.check()
+
+        # Opponent casts the Bolt at the Hero -> it sits on the stack; then it passes priority
+        # so the AGENT holds priority with the Bolt pending (the response window).
+        self.game._set_priority(opponent.player_id)  # pylint: disable=protected-access
+        self.game._priority_passes = 0  # pylint: disable=protected-access
+        self.game.action.cast_spell(bolt, opponent, hero)
+        self.game.pass_priority()  # opponent passes -> agent now has priority, Bolt on stack
         self._starting_player_index = 0
 
     @staticmethod
